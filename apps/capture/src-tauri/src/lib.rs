@@ -43,7 +43,7 @@ mod ffi;
 mod meeting_storage;
 #[cfg(test)]
 mod meeting_stamp_tests;
-// Whether Arvid calls Google itself (Direct mode) instead of the Meenorah server.
+// Whether Arvid calls Google itself (Direct mode) instead of Arvid's server.
 mod direct_mode;
 mod identity;
 // Importing the two setup files that choose the sign-in and the AI vendor (Direct mode).
@@ -128,7 +128,7 @@ mod index_assistants_tests;
 // during a scan is made once when it ends.
 #[cfg(test)]
 mod index_fresh_tests;
-// The sign-in: a Meenorah person's Google account for the design-spec service; status, keychain item, refresh, spec_fetch.
+// The sign-in: the person's Google or Microsoft work account (in the full build, the Google sign-in also reaches the design-spec service); status, keychain item, refresh, spec_fetch.
 mod login;
 // The Microsoft sign-in: Entra's particulars (Direct mode), chosen by the sign-in setup.
 mod microsoft;

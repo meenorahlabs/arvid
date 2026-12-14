@@ -1,4 +1,4 @@
-//! Direct mode: Arvid calls Google (Vertex AI) itself instead of going through the Meenorah server. `on()` is the
+//! Direct mode: Arvid calls Google (Vertex AI) itself instead of going through Arvid's server. `on()` is the
 //! one switch; every caller asks it, never the build flag, so a later setting only changes its answer. Today the
 //! open build is always in Direct mode and the full build never is. The setting that replaces the body will be
 //! read once at launch (a change needs a restart, like `ai.json`). The logic that depends on the mode takes it as
