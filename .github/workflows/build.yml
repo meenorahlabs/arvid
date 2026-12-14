@@ -1,0 +1,64 @@
+# build — the open Arvid checks itself from its own files alone: install, both
+# type checks, the open tests and the open build. Ubuntu only and JavaScript
+# only (the Rust half needs a Mac or Windows runner and is not run here).
+# Every `uses:` is pinned to a commit SHA, the tag in the comment. No secrets.
+
+name: build
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Node 25 (npm cache)
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 25
+          cache: npm
+
+      - name: npm ci
+        run: |
+          set -euo pipefail
+          npm ci
+
+      - name: tsc, open resolver
+        run: |
+          set -euo pipefail
+          npx tsc --noEmit -p apps/capture/tsconfig.open.json
+
+      - name: tsc, packages/core
+        run: |
+          set -euo pipefail
+          npx tsc --noEmit -p packages/core
+
+      - name: vitest, open resolver
+        working-directory: apps/capture
+        run: |
+          set -euo pipefail
+          npx vitest run --config vitest.open.config.ts
+
+      - name: Open build
+        working-directory: apps/capture
+        run: |
+          set -euo pipefail
+          npx vite build --config vite.open.config.ts

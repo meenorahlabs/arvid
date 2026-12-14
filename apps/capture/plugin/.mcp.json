@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "arvid-meetings": {
+      "command": "/Applications/Arvid.app/Contents/MacOS/arvid-index",
+      "args": ["mcp"]
+    }
+  }
+}

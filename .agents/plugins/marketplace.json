@@ -1,0 +1,20 @@
+{
+  "name": "arvid",
+  "interface": {
+    "displayName": "Arvid"
+  },
+  "plugins": [
+    {
+      "name": "arvid",
+      "source": {
+        "source": "local",
+        "path": "./apps/capture/plugin"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity"
+    }
+  ]
+}

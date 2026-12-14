@@ -1,0 +1,161 @@
+{
+  "about": [
+    "What Arvid's app and the platform say to each other about an added sound file: each call with its requests and each of its answers. The same file lies in both repos, byte for byte. Every value is made up.",
+    "A call: `method`, `path` (`{id}` is the event's id, `{source_lang}` and `{put_url}` are from the create's answer), `key` (whether the account's key is sent as a Bearer token), `goes_to` (`server`: the account's own server, which the call may start; `control`: starts no server; `storage`), `requests` (JSON bodies by name, null for none) and `answers` by name.",
+    "A request has exactly the keys of its example, at every level. Those in `request_optional` may be absent.",
+    "An answer: `status`, `headers` that are always there, `to` (which request it answers; the first one when absent) and one of `body` (JSON; null: no body, or one the app does not read), `lines` (one JSON object on each line) and `text`.",
+    "The app may rely on every key of an answer's example. Keys in `optional` may be absent. With `more`, the real answer may hold other keys at any level and the app passes them over; without it the keys are exactly these.",
+    "The answers in `router` can come instead, on every call whose `goes_to` is `server`."
+  ],
+  "id": "m-0123456789abcdef0123456789abcdef",
+  "spoken": {"no": "no", "nb": "no", "da": "da", "sv": "sv", "en": "en", "de": "de", "zh": "zh"},
+  "router": {
+    "token_unknown": {"status": 401, "body": {"error": "token_unknown", "message": "This broadcaster token is not valid."}},
+    "customer_suspended": {"status": 403, "body": {"error": "customer_suspended", "message": "This customer's broadcasting is switched off."}},
+    "no_server_yet": {"status": 423, "body": {"error": "no_server_yet", "message": "This account's server is not set up yet."}},
+    "not_ready": {"status": 503, "headers": {"Retry-After": "2"}, "body": null}
+  },
+  "calls": {
+    "offer": {
+      "part": "1", "method": "GET", "path": "/api/files/offer", "key": true, "goes_to": "control",
+      "requests": {"ask": null},
+      "answers": {
+        "offered": {"status": 200, "optional": ["photo"], "body": {"offered": true, "minute": 7, "photo": 10, "max_minutes": 120, "kinds": ["m4a", "mp3", "wav", "flac", "ogg", "opus", "3gp"], "max_bytes": 1500000000}},
+        "not_offered": {"status": 200, "body": {"offered": false}},
+        "unknown_key": {"status": 404, "body": {"error": "file not found"}}
+      }
+    },
+    "create": {
+      "part": "2", "method": "POST", "path": "/api/events", "key": true, "goes_to": "server",
+      "request_optional": ["credits"],
+      "requests": {
+        "first": {"name": "Leverandørmøte", "mode": "relay", "pipeline": "meeting", "source_lang": "no", "target_languages": [], "file": {"kind": "m4a", "bytes": 21403541, "seconds": 2880, "photos": 6}},
+        "own_credits": {"name": "Leverandørmøte", "mode": "relay", "pipeline": "meeting", "source_lang": "no", "target_languages": [], "credits": "own", "file": {"kind": "m4a", "bytes": 21403541, "seconds": 2880, "photos": 6}},
+        "bokmal": {"name": "Leverandørmøte", "mode": "relay", "pipeline": "meeting", "source_lang": "nb", "target_languages": [], "file": {"kind": "m4a", "bytes": 21403541, "seconds": 2880, "photos": 6}},
+        "length_unknown": {"name": "Talenotat", "mode": "relay", "pipeline": "meeting", "source_lang": "en", "target_languages": [], "file": {"kind": "3gp", "bytes": 290748, "seconds": null, "photos": 0}},
+        "language_not_heard": {"name": "Leverandørmøte", "mode": "relay", "pipeline": "meeting", "source_lang": "is", "target_languages": [], "file": {"kind": "m4a", "bytes": 21403541, "seconds": 2880, "photos": 6}},
+        "another_kind": {"name": "Leverandørmøte", "mode": "relay", "pipeline": "meeting", "source_lang": "no", "target_languages": [], "file": {"kind": "mp4", "bytes": 21403541, "seconds": 2880, "photos": 6}},
+        "too_long": {"name": "Leverandørmøte", "mode": "relay", "pipeline": "meeting", "source_lang": "no", "target_languages": [], "file": {"kind": "m4a", "bytes": 21403541, "seconds": 7201, "photos": 6}},
+        "too_large": {"name": "Leverandørmøte", "mode": "relay", "pipeline": "meeting", "source_lang": "no", "target_languages": [], "file": {"kind": "wav", "bytes": 1500000001, "seconds": 2880, "photos": 6}},
+        "bad_file": {"name": "Leverandørmøte", "mode": "relay", "pipeline": "meeting", "source_lang": "no", "target_languages": [], "file": {"kind": "m4a", "bytes": 0, "seconds": 2880, "photos": 6}},
+        "bad_request": {"name": "Leverandørmøte", "mode": "relay", "pipeline": "meeting", "source_lang": "no", "target_languages": ["en"], "file": {"kind": "m4a", "bytes": 21403541, "seconds": 2880, "photos": 6}}
+      },
+      "answers": {
+        "made": {"status": 200, "more": true, "optional": ["owner.person"], "body": {"id": "m-0123456789abcdef0123456789abcdef", "source_lang": "no", "meeting": true, "access": "made-up-access", "owner": {"account": "t_fjordlys", "person": "17"}, "profile_number": 4, "photos": {"left": 126}, "credits": {"left": 664, "minute": 10, "photo": 10, "limit": 600}, "file": {"put_url": "https://storage.example.test/sounds/t_fjordlys/m-0123456789abcdef0123456789abcdef?signature=made-up", "headers": {"Content-Length": "21403541"}, "expires_s": 900, "go_s": 3600}}},
+        "made_again": {"status": 200, "more": true, "optional": ["owner.person"], "body": {"id": "m-0123456789abcdef0123456789abcdef", "source_lang": "no", "meeting": true, "access": "made-up-access", "owner": {"account": "t_fjordlys", "person": "17"}, "profile_number": 4, "photos": {"left": 126}, "credits": {"left": 664, "minute": 10, "photo": 10, "limit": 600}, "file": {"put_url": "https://storage.example.test/sounds/t_fjordlys/m-0123456789abcdef0123456789abcdef?signature=made-up-too", "headers": {"Content-Length": "21403541"}, "expires_s": 900, "go_s": 3480}}},
+        "made_from_bokmal": {"to": "bokmal", "status": 200, "more": true, "optional": ["owner.person"], "body": {"id": "m-0123456789abcdef0123456789abcdef", "source_lang": "no", "meeting": true, "access": "made-up-access", "owner": {"account": "t_fjordlys", "person": "17"}, "profile_number": 4, "photos": {"left": 126}, "credits": {"left": 664, "minute": 10, "photo": 10, "limit": 600}, "file": {"put_url": "https://storage.example.test/sounds/t_fjordlys/m-0123456789abcdef0123456789abcdef?signature=made-up", "headers": {"Content-Length": "21403541"}, "expires_s": 900, "go_s": 3600}}},
+        "made_length_unknown": {"to": "length_unknown", "status": 200, "more": true, "optional": ["owner.person"], "body": {"id": "m-0123456789abcdef0123456789abcdef", "source_lang": "en", "meeting": true, "access": "made-up-access", "owner": {"account": "t_fjordlys", "person": "17"}, "profile_number": 4, "photos": {"left": 159}, "credits": {"left": 993, "minute": 10, "photo": 10, "limit": 600}, "file": {"put_url": "https://storage.example.test/sounds/t_fjordlys/m-0123456789abcdef0123456789abcdef?signature=made-up", "headers": {"Content-Length": "290748"}, "expires_s": 900, "go_s": 3600}}},
+        "made_payer_pays": {"status": 200, "more": true, "optional": ["owner.person"], "body": {"id": "m-0123456789abcdef0123456789abcdef", "source_lang": "no", "meeting": true, "access": "made-up-access", "owner": {"account": "t_fjordlys", "person": "17"}, "profile_number": 4, "photos": {"left": 126}, "credits": {"left": 664, "minute": 10, "photo": 10, "limit": 600, "payer": "Kari Nordmann"}, "file": {"put_url": "https://storage.example.test/sounds/t_fjordlys/m-0123456789abcdef0123456789abcdef?signature=made-up", "headers": {"Content-Length": "21403541"}, "expires_s": 900, "go_s": 3600}}},
+        "made_own_credits": {"to": "own_credits", "status": 200, "more": true, "optional": ["owner.person"], "body": {"id": "m-0123456789abcdef0123456789abcdef", "source_lang": "no", "meeting": true, "access": "made-up-access", "owner": {"account": "t_fjordlys", "person": "17"}, "profile_number": 4, "photos": {"left": 126}, "credits": {"left": 664, "minute": 10, "photo": 10, "limit": 600}, "file": {"put_url": "https://storage.example.test/sounds/t_fjordlys/m-0123456789abcdef0123456789abcdef?signature=made-up", "headers": {"Content-Length": "21403541"}, "expires_s": 900, "go_s": 3600}}},
+        "older_server": {"status": 200, "more": true, "optional": ["owner.person"], "body": {"id": "m-0123456789abcdef0123456789abcdef", "source_lang": "no", "meeting": true, "access": "made-up-access", "owner": {"account": "t_fjordlys", "person": "17"}, "profile_number": 4, "photos": {"left": 160}, "credits": {"left": 1000, "minute": 10, "photo": 10, "limit": 600}}},
+        "file_credits": {"status": 402, "body": {"error": "file_credits", "needs": 396, "has": 120}},
+        "file_credits_payer": {"status": 402, "body": {"error": "file_credits", "needs": 396, "payer": "Kari Nordmann"}},
+        "payer_unavailable": {"status": 402, "body": {"error": "payer_unavailable", "message": "The account that pays for this account's meetings can't be used right now.", "payer": "Kari Nordmann"}},
+        "payment_due": {"status": 402, "body": {"error": "payment_due", "message": "This customer's plan payment is overdue."}},
+        "customer_suspended": {"status": 403, "body": {"error": "customer_suspended", "message": "This customer's broadcasting is switched off."}},
+        "files_not_offered": {"status": 403, "body": {"error": "files_not_offered"}},
+        "file_busy": {"to": "length_unknown", "status": 409, "body": {"error": "file_busy"}},
+        "file_kind": {"to": "another_kind", "status": 400, "body": {"error": "file_kind"}},
+        "file_too_long": {"to": "too_long", "status": 400, "body": {"error": "file_too_long"}},
+        "file_too_large": {"to": "too_large", "status": 400, "body": {"error": "file_too_large"}},
+        "bad_file": {"to": "bad_file", "status": 400, "body": {"error": "bad_file"}},
+        "bad_request": {"to": "bad_request", "status": 400, "body": {"error": "bad_request"}},
+        "language_not_offered": {"to": "language_not_heard", "status": 422, "body": {"error": "language_not_offered", "message": "That spoken language is not offered for this broadcast."}},
+        "unavailable": {"status": 503, "headers": {"Retry-After": "2"}, "body": {"error": "unavailable", "message": "The platform is unavailable; try again shortly."}}
+      }
+    },
+    "put": {
+      "part": "3", "method": "PUT", "path": "{put_url}", "key": false, "goes_to": "storage",
+      "requests": {"sound": null},
+      "answers": {
+        "stored": {"status": 200, "body": null},
+        "refused": {"status": 403, "body": null}
+      }
+    },
+    "describe": {
+      "part": "4", "method": "POST", "path": "/api/events/{id}/describe", "key": true, "goes_to": "server",
+      "request_optional": ["context.name", "context.topic"],
+      "requests": {
+        "photo": {"mime": "image/jpeg", "image": "/9j/4AAQSkZJRgABAQAAAQABAAA=", "lang": "no", "context": {"transcriptTail": [], "name": "Leverandørmøte", "topic": "Priser"}}
+      },
+      "answers": {
+        "described": {"status": 200, "more": true, "optional": ["photosLeft"], "body": {"description": "En tavle med tre tall.", "model": "made-up-model", "latencyMs": 4900, "photosLeft": 125}},
+        "photos_used": {"status": 429, "body": {"error": "photos used", "reason": "photos_used", "left": 0}},
+        "hour_used": {"status": 429, "optional": ["retryAfterS"], "body": {"error": "photos used this hour", "reason": "hour_used", "limit": 200, "retryAfterS": 1800}},
+        "event_not_found": {"status": 404, "body": {"error": "event not found"}},
+        "vendor_error": {"status": 502, "body": {"error": "vision vendor error"}},
+        "not_configured": {"status": 503, "body": {"error": "vision not configured"}},
+        "timeout": {"status": 504, "body": {"error": "vision timeout"}}
+      }
+    },
+    "go": {
+      "part": "5", "method": "POST", "path": "/api/events/{id}/file/go", "key": true, "goes_to": "server",
+      "request_optional": ["names", "topic"],
+      "requests": {
+        "names_and_topic": {"names": ["Kari Nordmann", "Per Hansen"], "topic": "Priser"},
+        "nothing": {},
+        "bad_names": {"names": "Kari Nordmann", "topic": "Priser"}
+      },
+      "answers": {
+        "working": {"status": 202, "body": {"state": "working"}},
+        "working_without_names": {"to": "nothing", "status": 202, "body": {"state": "working"}},
+        "file_missing": {"status": 409, "body": {"error": "file_missing"}},
+        "event_not_found": {"status": 404, "body": {"error": "event_not_found", "message": "There is no such broadcast running."}},
+        "bad_request": {"to": "bad_names", "status": 400, "body": {"error": "bad_request"}},
+        "unavailable": {"status": 503, "headers": {"Retry-After": "2"}, "body": {"error": "unavailable", "message": "The platform is unavailable; try again shortly."}}
+      }
+    },
+    "end": {
+      "part": "5b", "method": "DELETE", "path": "/api/events/{id}", "key": true, "goes_to": "server",
+      "requests": {"give_up": null},
+      "answers": {
+        "ended": {"status": 200, "more": true, "body": {"id": "m-0123456789abcdef0123456789abcdef"}},
+        "file_working": {"status": 409, "body": {"error": "file_working"}},
+        "event_not_found": {"status": 404, "body": {"error": "event_not_found", "message": "There is no such broadcast running."}}
+      }
+    },
+    "state": {
+      "part": "6", "method": "GET", "path": "/api/events/{id}/file", "key": true, "goes_to": "control",
+      "requests": {"ask": null},
+      "answers": {
+        "working": {"status": 200, "body": {"state": "working"}},
+        "done": {"status": 200, "body": {"state": "done"}},
+        "unreadable": {"status": 200, "body": {"state": "failed", "reason": "unreadable"}},
+        "no_speech": {"status": 200, "body": {"state": "failed", "reason": "no_speech"}},
+        "too_long": {"status": 200, "body": {"state": "failed", "reason": "too_long"}},
+        "failed": {"status": 200, "body": {"state": "failed", "reason": "failed"}},
+        "credits": {"status": 200, "body": {"state": "failed", "reason": "credits", "needs": 336, "has": 120}},
+        "credits_payer": {"status": 200, "body": {"state": "failed", "reason": "credits", "needs": 336, "payer": "Kari Nordmann"}},
+        "unknown": {"status": 404, "body": {"error": "file not found"}}
+      }
+    },
+    "text": {
+      "part": "7", "method": "GET", "path": "/api/events/{id}/transcript.jsonl", "key": true, "goes_to": "control",
+      "requests": {"ask": null},
+      "answers": {
+        "lines": {"status": 200, "lines": [
+          {"id": 1, "ts": 1796655600.33, "start_ms": 330, "end_ms": 4210, "text": "Vi begynner med budsjettet."},
+          {"id": 2, "ts": 1796655604.9, "start_ms": 4900, "end_ms": 2879400, "text": "Kari sender avtalen i morgen."}
+        ]},
+        "none": {"status": 404, "body": {"error": "file not found"}}
+      }
+    },
+    "summary": {
+      "part": "7", "method": "GET", "path": "/api/events/{id}/summary_{source_lang}.txt", "key": true, "goes_to": "control",
+      "requests": {"ask": null},
+      "answers": {
+        "summary": {"status": 200, "text": "Budsjettet ble tatt opp.\n"},
+        "none": {"status": 404, "body": {"error": "file not found"}}
+      }
+    },
+    "saved": {
+      "part": "7", "method": "POST", "path": "/api/events/{id}/saved", "key": true, "goes_to": "control",
+      "requests": {"saved": null},
+      "answers": {
+        "emptied": {"status": 200, "body": {"deleted": 3}},
+        "not_ended": {"status": 409, "headers": {"Retry-After": "2"}, "body": {"error": "not_ended"}},
+        "unknown": {"status": 404, "body": {"error": "file not found"}}
+      }
+    }
+  }
+}

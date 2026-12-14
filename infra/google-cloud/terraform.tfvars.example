@@ -1,0 +1,17 @@
+# Copy to terraform.tfvars and edit. Placeholder values only.
+
+company         = "acme"
+org_domain      = "example.com"
+billing_account = "0X0X0X-0X0X0X-0X0X0X"
+
+# Optional overrides. The defaults are shown.
+# project_id         = "acme-arvid"                # if that id is taken
+# group_email        = "arvid-users@example.com"
+# group_display_name = "Arvid users"
+# create_group       = true                        # false: use a group you already have
+# org_id             = "123456789012"              # instead of the lookup
+# folder_id          = "123456789012"              # a folder instead of the root
+
+# Usage and cost (see the README, "Usage and cost").
+# budget_amount     = 200      # a monthly budget in your billing currency; emails at 50%, 90%, 100%
+# vertex_access_log = true     # who called Vertex AI; default on

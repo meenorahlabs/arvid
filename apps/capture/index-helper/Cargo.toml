@@ -1,0 +1,41 @@
+[package]
+name = "arvid-index"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Arvid's meetings index: reads the meeting folders, keeps a search index of them in SQLite, and answers over JSON lines on stdin and stdout."
+
+# Its own workspace, so the repository's root workspace never takes it in and
+# its libraries live in its own Cargo.lock beside this file. The root
+# Cargo.lock stays as it is.
+[workspace]
+
+[lib]
+name = "arvid_index"
+path = "src/lib.rs"
+
+[[bin]]
+name = "arvid-index"
+path = "src/main.rs"
+
+# Every crate in Cargo.lock is named in allowed-crates.txt, and the two lists
+# must be equal: a new library always gets a human look. No async runtime, no
+# HTTP, TLS or socket library.
+[dependencies]
+# SQLite compiled in (FTS5 included). The default features are off: they pull
+# in a WebAssembly SQLite and a statement cache this program does not use.
+rusqlite = { version = "=0.43.0", default-features = false, features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+# JPEG and PNG only, for the smaller copies of large pictures in each meeting's
+# `.thumbnails` folder. The version is pinned; GIF, WebP and HEIC are not read.
+image = { version = "=0.25.10", default-features = false, features = ["jpeg", "png"] }
+
+# The hidden attribute on the `.thumbnails` folder, on Windows only; the
+# version already in this lock.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "=0.61.2", features = ["Win32_Storage_FileSystem"] }
+
+[dev-dependencies]
+tempfile = "3"

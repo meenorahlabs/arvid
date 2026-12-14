@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "detect",
+  "description": "Meeting-detected card — events only. No fs, no http, no window control; Rust shows and hides it.",
+  "windows": ["detect"],
+  "permissions": ["core:event:default"]
+}

@@ -1,0 +1,15 @@
+# Copy to a private folder outside the repository and edit. Placeholder values only.
+# Run: terraform init -backend-config="path=<private folder>/admin.tfstate"
+#      terraform apply -var-file="<private folder>/admin.tfvars"
+
+company         = "acme"
+org_domain      = "example.com"
+subscription_id = "00000000-0000-0000-0000-000000000000"
+
+# Optional overrides. The defaults are shown.
+# location                       = "swedencentral"
+# resource_group_name            = "acme-arvid"
+# group_display_name             = "Arvid users"
+# app_display_name               = "Arvid"
+# enforce_app_assignment         = false   # true needs Entra ID P1 or P2
+# resource_group_owner_object_id = "00000000-0000-0000-0000-000000000000"   # Owner on the resource group only, for whoever runs the resource-group part; empty: nobody

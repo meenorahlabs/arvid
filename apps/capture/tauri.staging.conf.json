@@ -1,0 +1,147 @@
+{
+  "identifier": "com.meenorah.arvid.staging",
+  "productName": "Arvid Staging",
+  "mainBinaryName": "arvid-staging",
+  "app": {
+    "windows": [
+      {
+        "title": "Arvid Staging",
+        "width": 1180,
+        "height": 740,
+        "minWidth": 960,
+        "minHeight": 640,
+        "dragDropEnabled": false
+      }
+    ],
+    "security": {
+      "capabilities": [
+        "detect",
+        "panel",
+        {
+          "identifier": "open-main",
+          "description": "Capability for the main window",
+          "windows": [
+            "main"
+          ],
+          "permissions": [
+            "core:default",
+            "opener:default",
+            "store:default",
+            "http:default",
+            {
+              "identifier": "http:default",
+              "allow": [
+                {
+                  "url": "http://localhost:*/**"
+                },
+                {
+                  "url": "http://127.0.0.1:*/**"
+                }
+              ]
+            },
+            {
+              "identifier": "http:default",
+              "allow": [
+                {
+                  "url": "https://**:*/**"
+                }
+              ]
+            },
+            "fs:default",
+            {
+              "identifier": "fs:allow-mkdir",
+              "allow": [
+                {
+                  "path": "$DOCUMENT/Arvid Staging"
+                },
+                {
+                  "path": "$DOCUMENT/Arvid Staging/**"
+                }
+              ]
+            },
+            {
+              "identifier": "fs:allow-read-dir",
+              "allow": [
+                {
+                  "path": "$DOCUMENT/Arvid Staging"
+                },
+                {
+                  "path": "$DOCUMENT/Arvid Staging/**"
+                }
+              ]
+            },
+            {
+              "identifier": "fs:allow-read-file",
+              "allow": [
+                {
+                  "path": "$DOCUMENT/Arvid Staging/**"
+                },
+                {
+                  "path": "$DOCUMENT/Arvid Staging/events/*/.thumbnails/*"
+                }
+              ]
+            },
+            {
+              "identifier": "fs:allow-write-text-file",
+              "allow": [
+                {
+                  "path": "$DOCUMENT/Arvid Staging/**"
+                }
+              ]
+            },
+            {
+              "identifier": "fs:allow-write-file",
+              "allow": [
+                {
+                  "path": "$DOCUMENT/Arvid Staging/**"
+                }
+              ]
+            },
+            {
+              "identifier": "fs:allow-rename",
+              "allow": [
+                {
+                  "path": "$DOCUMENT/Arvid Staging/**"
+                }
+              ]
+            },
+            {
+              "identifier": "fs:allow-remove",
+              "allow": [
+                {
+                  "path": "$DOCUMENT/Arvid Staging/adding/**"
+                }
+              ]
+            },
+            "clipboard-manager:allow-write-text",
+            {
+              "identifier": "opener:allow-open-path",
+              "allow": [
+                {
+                  "path": "$DOCUMENT/Arvid Staging/**"
+                }
+              ]
+            },
+            {
+              "identifier": "opener:allow-open-url",
+              "allow": [
+                {
+                  "url": "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "bundle": {
+    "icon": [
+      "icons-staging/32x32.png",
+      "icons-staging/128x128.png",
+      "icons-staging/128x128@2x.png",
+      "icons-staging/icon.icns",
+      "icons-staging/icon.ico"
+    ]
+  }
+}

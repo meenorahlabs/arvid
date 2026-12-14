@@ -1,0 +1,206 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+@import "@fontsource-variable/geist";
+@import "@fontsource-variable/fraunces";
+@import "@fontsource-variable/jetbrains-mono";
+
+@custom-variant dark (&:is(.dark *));
+
+@theme {
+  --font-sans:
+    "Geist Variable", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  --font-mono:
+    "JetBrains Mono Variable", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-display:
+    "Fraunces Variable", ui-serif, Georgia, serif;
+
+  /* Meter palette — single source of truth for the level meter colors.
+     v0.2 is monochrome amber across the full range; v0.3+ can introduce
+     a green→amber→red gradient by swapping the mid/high tokens. */
+  --color-meter-low: oklch(0.72 0.16 65);
+  --color-meter-mid: oklch(0.72 0.16 65);
+  --color-meter-high: oklch(0.72 0.16 65);
+  --shadow-meter-glow: 0 0 8px -2px oklch(0.72 0.16 65 / 0.45);
+  --shadow-live-dot: 0 0 8px oklch(0.72 0.16 65 / 0.55);
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+@theme inline {
+  --font-heading: var(--font-display);
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar: var(--sidebar);
+  --color-chart-5: var(--chart-5);
+  --color-chart-4: var(--chart-4);
+  --color-chart-3: var(--chart-3);
+  --color-chart-2: var(--chart-2);
+  --color-chart-1: var(--chart-1);
+  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-border: var(--border);
+  --color-destructive: var(--destructive);
+  --color-warning: var(--warning);
+  --color-go: var(--go);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent: var(--accent);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-muted: var(--muted);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary: var(--secondary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary: var(--primary);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-popover: var(--popover);
+  --color-card-foreground: var(--card-foreground);
+  --color-card: var(--card);
+  --color-foreground: var(--foreground);
+  --color-background: var(--background);
+  --radius-sm: calc(var(--radius) * 0.5);
+  --radius-md: calc(var(--radius) * 1);
+  --radius-lg: calc(var(--radius) * 1.5);
+  --radius-xl: calc(var(--radius) * 2);
+}
+
+/* arvid-capture — light "studio paper" aesthetic.
+   Warm off-white canvas, white cards lifted by soft shadows, the amber kept as a
+   FILL accent (legibility on white comes from the deeper --primary, not glow).
+   Light only — main.tsx no longer adds the `.dark` class, so `dark:` variants
+   never fire and base styles render. */
+:root {
+  --background: oklch(0.965 0.008 75);       /* warm off-white canvas */
+  --foreground: oklch(0.22 0.012 60);        /* warm near-black ink */
+
+  --card: oklch(1 0 0);                       /* white cards */
+  --card-foreground: oklch(0.22 0.012 60);
+
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.22 0.012 60);
+
+  --primary: oklch(0.72 0.16 65);            /* amber — the brand, as a fill */
+  --primary-foreground: oklch(0.24 0.03 60); /* dark text on the amber fill */
+
+  --secondary: oklch(0.94 0.006 75);
+  --secondary-foreground: oklch(0.28 0.012 60);
+
+  --muted: oklch(0.95 0.006 75);
+  --muted-foreground: oklch(0.5 0.013 60);   /* readable gray on white */
+
+  --accent: oklch(0.935 0.007 75);           /* light hover surface */
+  --accent-foreground: oklch(0.28 0.012 60);
+
+  --destructive: oklch(0.57 0.21 27);        /* red — reads on white */
+  --warning: oklch(0.6 0.16 55);             /* burnt-orange — caution text on white */
+  --go: oklch(0.55 0.14 152);                /* green — Start; same L/C family as
+                                                --destructive so the go/stop pair
+                                                reads as one set, not two accents */
+
+  --border: oklch(0.89 0.006 75);            /* light warm-gray hairline */
+  --input: oklch(0.89 0.006 75);
+  --ring: oklch(0.72 0.16 65);
+
+  --chart-1: oklch(0.72 0.16 65);
+  --chart-2: oklch(0.6 0.13 60);
+  --chart-3: oklch(0.52 0.12 250);
+  --chart-4: oklch(0.62 0.05 75);
+  --chart-5: oklch(0.45 0.04 70);
+
+  --radius: 0.25rem; /* tighter — analog hardware feel */
+
+  --sidebar: oklch(0.975 0.006 75);
+  --sidebar-foreground: oklch(0.22 0.012 60);
+  --sidebar-primary: oklch(0.72 0.16 65);
+  --sidebar-primary-foreground: oklch(0.24 0.03 60);
+  --sidebar-accent: oklch(0.935 0.007 75);
+  --sidebar-accent-foreground: oklch(0.28 0.012 60);
+  --sidebar-border: oklch(0.89 0.006 75);
+  --sidebar-ring: oklch(0.72 0.16 65);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  body {
+    @apply bg-background text-foreground;
+    background-image:
+      radial-gradient(
+        ellipse at 50% -20%,
+        oklch(0.78 0.16 70 / 0.05),
+        transparent 60%
+      );
+    background-attachment: fixed;
+  }
+  html {
+    @apply font-sans;
+  }
+}
+
+/* ───────── Grain texture: tiny SVG noise, very subtle.
+   Gives the window physical presence vs. flat web aesthetic. ───────── */
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 100;
+  opacity: 0.025;
+  mix-blend-mode: multiply; /* dark grain on the light canvas */
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='200' height='200'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 0.5 0'/></filter><rect width='200' height='200' filter='url(%23n)'/></svg>");
+}
+
+/* ───────── Meter scale: hairline ticks behind the level bar.
+   Logarithmic-feeling spacing for dB markers (visual only). ───────── */
+.meter-scale {
+  background-image:
+    linear-gradient(
+      to right,
+      transparent calc(40% - 0.5px),
+      oklch(0 0 0 / 0.08) 40%,
+      oklch(0 0 0 / 0.08) calc(40% + 0.5px),
+      transparent calc(40% + 1px)
+    ),
+    linear-gradient(
+      to right,
+      transparent calc(60% - 0.5px),
+      oklch(0 0 0 / 0.08) 60%,
+      oklch(0 0 0 / 0.08) calc(60% + 0.5px),
+      transparent calc(60% + 1px)
+    ),
+    linear-gradient(
+      to right,
+      transparent calc(75% - 0.5px),
+      oklch(0 0 0 / 0.08) 75%,
+      oklch(0 0 0 / 0.08) calc(75% + 0.5px),
+      transparent calc(75% + 1px)
+    ),
+    linear-gradient(
+      to right,
+      transparent calc(87% - 0.5px),
+      oklch(0 0 0 / 0.08) 87%,
+      oklch(0 0 0 / 0.08) calc(87% + 0.5px),
+      transparent calc(87% + 1px)
+    );
+}
+
+/* The bar of a file whose transcript is being written: a short stretch that slides back and forth. */
+@keyframes added-slide {
+  from { margin-left: 0; }
+  to { margin-left: 72%; }
+}

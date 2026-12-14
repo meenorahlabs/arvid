@@ -1,0 +1,11 @@
+# One Rust for every build of this workspace — the laptop and the release
+# runner alike (MEE-244). rustup reads this file and installs the toolchain
+# it names; without it the runner took whatever `stable` the image shipped
+# and the laptop whatever `rustup update` last left. Bump on purpose.
+#
+# minimal + rustfmt + clippy is the default profile without rust-docs, which
+# the runner would otherwise download and unpack on every release.
+[toolchain]
+channel = "1.95.0"
+profile = "minimal"
+components = ["rustfmt", "clippy"]

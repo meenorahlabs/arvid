@@ -1,0 +1,8 @@
+{
+  "name": "arvid-broadcaster-workspace",
+  "private": true,
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ]
+}

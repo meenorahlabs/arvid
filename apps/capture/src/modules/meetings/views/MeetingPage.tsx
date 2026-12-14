@@ -1,0 +1,237 @@
+// One meeting's page: its title and facts, then each file's text in words-named sections, read through the index. A
+// target (from a hit) marks its lines and scrolls to the first; a file changed since the search says so instead.
+// The text of a file is drawn as text, never markup.
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useShell } from "@/shell/services";
+import type { Locale, Translate } from "@/shell/services";
+import type { IndexClient } from "../lib/client";
+import type { AddedState } from "@/shell/contract";
+import { formatDate, formatLength, sectionLabel, shownName } from "../lib/format";
+import { isHead, spokenLine, timedLine, withoutTime } from "../lib/timedLine";
+import { useAddedMeeting } from "../hooks/useAdded";
+import { AddedBox } from "./AddedBox";
+import { TimedRow } from "./AddedSound";
+import { ImageBlocks, type PictureDeps } from "./ImageBlocks";
+import { RenameTitle } from "./RenameTitle";
+import type { Renamer } from "../lib/rename";
+import type { Lines, MeetingFile, MeetingPage as MeetingData } from "../lib/types";
+
+export interface PageTarget { file: string; line_start: number; line_end: number; fp: string | null }
+
+type FileState = { status: "loading" } | { status: "ok"; lines: Lines } | { status: "gone" } | { status: "failed" };
+
+const ORDER: Record<MeetingFile["source"], number> = { summary: 0, transcript: 1, notes: 2, visual: 3, translation: 4 };
+const notFound = (e: unknown) => typeof e === "object" && e !== null && (e as { message?: unknown }).message === "not_found";
+const GHOST =
+  "rounded-md px-2 py-1 text-sm text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+const MUTED = "text-sm text-muted-foreground";
+
+/** What the page of an added recording does with its files: the transcript is timed lines, and photos not yet described say so. */
+interface Added { describing: string }
+
+function FileBody({ id, file, state, target, t, pictures, added }: { id: string; file: MeetingFile; state: FileState; target: PageTarget | null; t: Translate; pictures?: PictureDeps; added?: Added }) {
+  if (state.status === "loading") return null;
+  if (state.status === "gone") return <p className={MUTED}>{t("meetings.page.fileGone")}</p>;
+  if (state.status === "failed") return <p className={MUTED}>{t("meetings.state.failed")}</p>;
+  const { lines } = state;
+  const mine = target !== null && target.file === file.name;
+  const changed = mine && lines.fp !== target.fp;
+  const hit = mine && !changed;
+  return (
+    <>
+      {changed && <p role="status" className="mb-2 text-sm text-warning">{t("meetings.page.changed")}</p>}
+      {file.source === "visual" ? (
+        <ImageBlocks id={id} lines={lines} hit={hit ? { from: target.line_start, to: target.line_end } : null} t={t} pictures={pictures} pending={added?.describing} />
+      ) : (
+        lines.lines.map((text, i) => {
+          const n = lines.from + i;
+          const on = hit && n >= target.line_start && n <= target.line_end;
+          const timed = added && file.source === "transcript" ? timedLine(text) : null;
+          if (added && file.source === "transcript" && isHead(lines.lines, i)) return null;
+          if (timed) return <TimedRow key={n} n={n} time={timed.time} text={timed.text} on={on} />;
+          const shown = added && file.source === "notes" ? withoutTime(text) : text;
+          const { head, words } = spokenLine(shown);
+          const body = <>{head}<span dir="auto">{words}</span></>;
+          return (
+            <p key={n} data-line={n} className={`min-h-[1.5em] py-px text-sm leading-6 text-foreground ${on ? "border-l-2 border-primary bg-primary/10 pl-2" : ""}`}>
+              {on ? <mark className="bg-transparent text-inherit">{body}</mark> : body}
+            </p>
+          );
+        })
+      )}
+      {lines.truncated && <p className="mt-2 text-xs italic text-muted-foreground">{t("meetings.page.truncated")}</p>}
+    </>
+  );
+}
+
+function Section({ id, file, state, target, t, locale, pictures, added }: {
+  file: MeetingFile; state: FileState; target: PageTarget | null; t: Translate; locale: Locale; id: string; pictures?: PictureDeps; added?: Added;
+}) {
+  // An added recording has one summary, in the sound file's own language: it is just "Summary".
+  const label = added && file.source === "summary" ? t("meetings.file.summary") : sectionLabel(file, t, locale);
+  const body = (
+    <section aria-label={label} className="border-t border-border/70 py-3">
+      {file.source !== "translation" && <h3 className="mb-2 font-mono text-[10px] font-medium uppercase tracking-[0.22em] text-muted-foreground">{label}</h3>}
+      <FileBody id={id} file={file} state={state} target={target} t={t} pictures={pictures} added={added} />
+    </section>
+  );
+  if (file.source !== "translation") return body;
+  const holds = target !== null && target.file === file.name;
+  return (
+    <details open={holds} className="border-t border-border/70">
+      <summary className="cursor-pointer py-3 font-mono text-[10px] font-medium uppercase tracking-[0.22em] text-muted-foreground">{label}</summary>
+      {body}
+    </details>
+  );
+}
+
+/** What of an added file's state makes the page read the meeting again: each described photo, and the end. */
+function followKey(state: AddedState): string {
+  switch (state.at) {
+    case "working": return `working ${state.photos.done}`;
+    case "stopped": return `stopped ${state.why}`;
+    default: return state.at;
+  }
+}
+
+export function MeetingPage({ client, id, target, onBack, openFolder, pictures, rename, onRenamed }: {
+  client: IndexClient; id: string; target: PageTarget | null; onBack: () => void; openFolder: (id: string) => void; pictures?: PictureDeps;
+  /** Renaming is offered when given; `onRenamed` resolves when the index has been scanned after a rename (and after a change of an added file). */
+  rename?: Renamer; onRenamed?: () => Promise<void>;
+}) {
+  const { t, locale } = useShell();
+  const [meeting, setMeeting] = useState<MeetingData | null>(null);
+  // A name just saved shows at once; the meeting is read again after the scan.
+  const [saved, setSaved] = useState<string | null>(null);
+  const open = useRef(true);
+  useEffect(() => {
+    open.current = true;
+    return () => { open.current = false; };
+  }, []);
+  const lastRename = useRef(0);
+  const renamed = (name: string) => {
+    setSaved(name === "" ? null : name);
+    const mine = ++lastRename.current;
+    void (onRenamed?.() ?? Promise.resolve()).then(() => {
+      if (!open.current || mine !== lastRename.current) return;
+      client.meeting(id).then((m) => {
+        if (!open.current || mine !== lastRename.current) return;
+        setMeeting(m);
+        // Once the index has the name, its own answer is the one shown.
+        if (name !== "" && m.meeting.title === name) setSaved(null);
+      }, () => {});
+    });
+  };
+  const [failure, setFailure] = useState<"gone" | "failed" | null>(null);
+  const [states, setStates] = useState<Record<string, FileState>>({});
+  const root = useRef<HTMLElement>(null);
+  const scrolled = useRef(false);
+  // What each file's lines were read at, and which read is the latest: a meeting read again keeps its place, and an older answer never replaces a newer one.
+  const read = useRef<Record<string, string>>({});
+  const latest = useRef(0);
+
+  const readFiles = (m: MeetingData, current: () => boolean) => {
+    for (const f of m.files) {
+      if (read.current[f.name] === f.fp) continue;
+      client.lines({ id, file: f.name }).then(
+        (lines) => {
+          if (!current()) return;
+          read.current[f.name] = f.fp;
+          setStates((s) => ({ ...s, [f.name]: { status: "ok", lines } }));
+        },
+        (e: unknown) => current() && setStates((s) => ({ ...s, [f.name]: { status: notFound(e) ? "gone" : "failed" } })),
+      );
+    }
+  };
+
+  useEffect(() => {
+    const mine = ++latest.current;
+    const current = () => open.current && mine === latest.current;
+    client.meeting(id).then((m) => {
+      if (!current()) return;
+      setMeeting(m);
+      readFiles(m, current);
+    }, (e: unknown) => current() && setFailure(notFound(e) ? "gone" : "failed"));
+    return () => { latest.current += 1; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [client, id]);
+
+  // An added recording: its box and the meeting read again as the file's text comes.
+  const added = useAddedMeeting(id);
+  const isAdded = added !== null && (added.sound !== null || added.state !== null);
+  const follow = added?.state ? followKey(added.state) : null;
+  const followed = useRef<string | null>(null);
+  useEffect(() => {
+    const was = followed.current;
+    followed.current = follow;
+    if (was === null || follow === null || follow === was) return;
+    const mine = ++latest.current;
+    const current = () => open.current && mine === latest.current;
+    void (onRenamed?.() ?? Promise.resolve()).then(() => (current() ? client.meeting(id) : null)).then((m) => {
+      if (!m || !current()) return;
+      setMeeting(m);
+      readFiles(m, current);
+    }, () => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [follow]);
+
+  const files = useMemo(() => (meeting ? [...meeting.files].sort((a, b) => ORDER[a.source] - ORDER[b.source] || a.name.localeCompare(b.name)) : []), [meeting]);
+
+  const settled = target !== null && states[target.file] !== undefined;
+  useEffect(() => {
+    if (!settled || scrolled.current || target === null || root.current === null) return;
+    scrolled.current = true;
+    const wrap = Array.from(root.current.querySelectorAll("[data-file]")).find((e) => e.getAttribute("data-file") === target.file);
+    const els = wrap ? wrap.querySelectorAll("[data-line]") : [];
+    const first = Array.from(els).find((e) => e.getAttribute("data-line") === String(target.line_start)) ?? els[els.length - 1];
+    first?.scrollIntoView({ block: "center" });
+  }, [settled, target]);
+
+  const back = <button type="button" onClick={onBack} className={GHOST}>{t("meetings.page.back")}</button>;
+  if (failure) {
+    return (
+      <div className="flex flex-col gap-3 p-6">
+        <div>{back}</div>
+        <p className={MUTED}>{t(failure === "gone" ? "meetings.page.gone" : "meetings.state.failed")}</p>
+      </div>
+    );
+  }
+  if (!meeting) return <div className="p-6">{back}</div>;
+  const m = meeting.meeting;
+  const shown = saved ?? shownName(m);
+  const working = added?.state?.at === "working" || added?.state?.at === "waiting";
+  const page: Added | undefined = isAdded ? { describing: working ? t("meetings.added.describing") : "" } : undefined;
+  const state = added?.state ?? null;
+  return (
+    <article ref={root} aria-label={shown} className="flex flex-col px-6 pb-6">
+      <header className="sticky top-0 z-10 flex flex-col gap-1 bg-background pb-3 pt-6">
+        <div><button type="button" onClick={onBack} className={GHOST}>{t("meetings.page.back")}</button></div>
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <RenameTitle id={id} shown={shown} renamer={rename} onRenamed={renamed} />
+            <p className="break-words text-xs text-muted-foreground">
+              {[formatDate(m.date, locale), formatLength(m.length_s, t), ...(m.people.length > 0 ? [m.people.join(", ")] : []), ...(isAdded && added.sound ? [added.sound] : [])].join(" · ")}
+            </p>
+          </div>
+          <button type="button" onClick={() => openFolder(m.id)} className="shrink-0 rounded-md border border-input px-3 py-1.5 text-sm text-foreground hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+            {t("meetings.page.openFolder")}
+          </button>
+        </div>
+      </header>
+      {added !== null && state !== null && state.at !== "done" && (
+        <AddedBox
+          state={state}
+          before={added.before}
+          onTopUp={added.service.topUp}
+          onAgain={() => added.service.tryAgain(id)}
+          onOwn={() => added.service.tryAgain(id, { ownCredits: true })}
+        />
+      )}
+      {files.map((f) => (
+        <div key={f.name} data-file={f.name}>
+          <Section id={id} file={f} state={states[f.name] ?? { status: "loading" }} target={target} t={t} locale={locale} pictures={pictures} added={page} />
+        </div>
+      ))}
+    </article>
+  );
+}

@@ -1,0 +1,26 @@
+[package]
+name = "capture-core"
+version = "0.1.0"
+edition = "2021"
+description = "Shared audio-capture engine for arvid Tauri apps (system-audio tap sidecar + meeting commands)."
+
+[features]
+# Import from a link (`url_fetch`: yt-dlp, deno). On by default; an app that leaves it out builds without that module.
+default = ["link-import"]
+link-import = []
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "io-util", "sync", "process", "time"] }
+tokio-util = "0.7"
+time = { version = "0.3", features = ["parsing", "formatting"] }
+
+# Only the macOS sidecar uses libc (`libc::kill`); it does not exist on Windows.
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+# WASAPI loopback for the Windows "them" leg (MEE-177 slice 4); the macOS tap stays the Swift sidecar.
+[target.'cfg(windows)'.dependencies]
+wasapi = "0.24"

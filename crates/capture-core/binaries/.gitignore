@@ -1,0 +1,7 @@
+# All sidecar binaries here are built (arvid-capture-helper via native build.sh)
+# or fetched at build (yt-dlp, deno via native/url-fetch/fetch-binaries.sh).
+# Ignore every binary; keep only this file + the license scaffolding tracked.
+*
+!.gitignore
+!THIRD-PARTY-LICENSES/
+!THIRD-PARTY-LICENSES/**

@@ -1,0 +1,57 @@
+// The sidebar's bottom line: who is signed in, or that nobody is. Name and email
+// are all it ever renders from the view. Nothing while loading, on a computer
+// without the sign-in. In Direct mode with no valid setup it shows "Set up sign-in" (opens Settings → Account).
+import { Button } from "@/components/ui/button";
+import type { Translate } from "../i18n";
+import type { LoginView } from "./useLogin";
+import { shortSiteName } from "./siteName";
+
+const BASE = "h-auto w-full justify-start whitespace-normal px-2 py-1 text-left text-xs";
+
+export function AccountLine({ view, site, t, onOpenSettings }: { view: LoginView | null; site?: string | null; t: Translate; onOpenSettings: () => void }) {
+  const setup = view?.direct === true ? view.setup : null;
+  // An Arvid account has no sign-in: the line names the account. This comes before the "no setup" line below.
+  if (setup?.state === "account" && view?.supported) {
+    const name = shortSiteName(site);
+    return (
+      <Button variant="ghost" size="sm" className={`${BASE} text-muted-foreground`} onClick={onOpenSettings}>
+        {name ? t("shell.sidebar.accountArvid", { host: name }) : t("shell.sidebar.accountArvidPlain")}
+      </Button>
+    );
+  }
+  if (setup && setup.state !== "ready" && view?.supported) {
+    return (
+      <Button variant="ghost" size="sm" className={`${BASE} text-muted-foreground`} title={t("shell.sidebar.accountSetUpTitle")} onClick={onOpenSettings}>
+        {t("shell.sidebar.accountSetUp")}
+      </Button>
+    );
+  }
+  switch (view?.status) {
+    case "signedIn": {
+      const name = view.name ?? "";
+      const email = view.email ?? "";
+      return (
+        <Button variant="ghost" size="sm" className={`${BASE} flex-col items-start gap-0 text-muted-foreground`} title={t("shell.sidebar.accountSignedInTitle", { name, email })} onClick={onOpenSettings}>
+          <span className="w-full truncate text-foreground">{name}</span>
+          {email !== name && <span className="w-full truncate">{email}</span>}
+        </Button>
+      );
+    }
+    case "signedOut":
+      return (
+        <Button variant="ghost" size="sm" className={`${BASE} text-muted-foreground`} title={t(view.direct ? "shell.sidebar.accountSignedOutTitleDirect" : "shell.sidebar.accountSignedOutTitle")} onClick={onOpenSettings}>
+          {t("shell.sidebar.accountSignedOut")}
+        </Button>
+      );
+    case "signingIn":
+      return <p className="px-2 py-1 text-xs text-muted-foreground">{t("shell.sidebar.accountSigningIn")}</p>;
+    case "needsSignIn":
+      return (
+        <Button variant="ghost" size="sm" className={`${BASE} text-amber-700`} title={view.reason ?? undefined} onClick={onOpenSettings}>
+          {t("shell.sidebar.accountNeedsSignIn")}
+        </Button>
+      );
+    default:
+      return null;
+  }
+}

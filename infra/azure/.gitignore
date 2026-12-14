@@ -1,0 +1,15 @@
+.terraform/
+*.tfstate
+*.tfstate.*
+crash.log
+*.log
+*.tfvars
+*.auto.tfvars
+*.tfvars.json
+*.tfplan
+tfplan
+plan.*
+.venv/
+ai.json
+clip.*
+oauth-clients.json

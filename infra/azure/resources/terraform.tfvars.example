@@ -1,0 +1,36 @@
+# Copy to a private folder outside the repository and edit. Placeholder values only.
+# Run: terraform init -backend-config="path=<private folder>/resources.tfstate"
+#      terraform apply -var-file="<private folder>/resources.tfvars"
+
+# From the admin part's outputs (resource_group_name, group_id).
+subscription_id     = "00000000-0000-0000-0000-000000000000"
+resource_group_name = "acme-arvid"
+group_object_id     = "00000000-0000-0000-0000-000000000000"
+
+company    = "acme"
+org_domain = "example.com"
+
+# Required: the budget alerts reach someone from day one. Monthly, in whole
+# units of the subscription's billing currency.
+budget_amount = 200
+budget_emails = ["it@example.com"]
+
+# Optional overrides. The defaults are shown.
+# location              = "swedencentral"
+# ai_account_name       = "acme-arvid-ai"          # if that name is taken
+# storage_account_name  = "acmearvidmeetings"      # 3-24 lowercase letters and digits; set it when company makes the derived name too long
+# ai_user_role          = "Cognitive Services User"
+
+# The chat model. Capacity is in units of 1,000 tokens per minute.
+# chat_model            = "gpt-5.6-terra"          # or "gpt-5.4-mini" while terra has no quota
+# chat_capacity         = 100
+# deploy_chat_model     = true                     # false: first run without quota; the model comes with a later run
+
+# Live transcription (Voice Live). No quota needed.
+# phrase_list           = ["Acme", "Arvid"]        # names and terms to get right
+
+# Usage and cost.
+# log_retention_days    = 90
+# log_reader_object_ids = ["00000000-0000-0000-0000-000000000000"]
+
+# lock_resource_group   = true                     # false: no delete lock

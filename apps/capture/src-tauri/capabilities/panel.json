@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "panel",
+  "description": "Meeting panel — events only. No fs, no http, no window control; it is a view of main's state.",
+  "windows": ["panel"],
+  "permissions": ["core:event:default"]
+}

@@ -1,0 +1,90 @@
+[package]
+name = "arvid-capture"
+version = "0.1.0"
+description = "A Tauri App"
+authors = ["you"]
+edition = "2021"
+
+# See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
+
+[lib]
+# The `_lib` suffix may seem redundant but it is necessary
+# to make the lib name unique and wouldn't conflict with the bin name.
+# This seems to be only an issue on Windows, see https://github.com/rust-lang/cargo/issues/8519
+name = "arvid_capture_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[features]
+# The full Arvid is the default. The open build is `--no-default-features`.
+default = ["full"]
+full = ["capture-core/link-import"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-opener = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tauri-plugin-http = "2.5.9"
+tauri-plugin-store = "2.4.3"
+tauri-plugin-fs = "2"
+tauri-plugin-clipboard-manager = "2"
+# In-app self-update (MEE-238): the Rust side alone checks, downloads, installs
+# and restarts (shell.rs); the webview never imports the JS half, and no window
+# is granted `updater:*` — the two commands there are the whole surface.
+tauri-plugin-updater = "2.11.0"
+# OAuth for calendar providers (MEE-275): PKCE S256 (src/oauth/); versions already in Cargo.lock.
+sha2 = "0.10"
+base64 = "0.22"
+# The system CSPRNG for PKCE and `state` on every platform (0.3.4 is already in Cargo.lock, so no new transitive crate).
+getrandom = "0.3"
+# The live transcriber's socket (src/ai/google/live.rs): rustls with the system's roots, no OpenSSL and no native-tls.
+tokio-tungstenite = { version = "0.28", default-features = false, features = ["connect", "rustls-tls-native-roots"] }
+# The TLS config is built here, not left to a default: the ring provider and the system's roots, explicitly. All three
+# are already in Cargo.lock (reqwest and rustls-platform-verifier use them).
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+rustls-native-certs = "0.8"
+# Split the socket into a sender and a reader.
+futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
+# The live transport's tasks, channels and timers (already in Cargo.lock through tauri).
+tokio = { version = "1", default-features = false, features = ["rt", "sync", "time", "net", "macros", "fs"] }
+# The Blob uploader (src/meeting_storage/): Content-MD5 of each file, the upload's `x-ms-date`, the file streamed from
+# disk as the request body. chrono, tokio-util and reqwest are already in Cargo.lock (reqwest through tauri-plugin-http,
+# which re-exports it; the direct entry only turns on its `stream` feature).
+md-5 = "0.10"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+tokio-util = { version = "0.7", features = ["io"] }
+reqwest = { version = "0.12", default-features = false, features = ["stream"] }
+# The turned copy of a sideways photo (src/ai/photo_up.rs): JPEG only. Already in Cargo.lock through the clipboard
+# plugin, and so are the two crates its JPEG part needs.
+image = { version = "0.25", default-features = false, features = ["jpeg"] }
+# Shared audio-capture engine (system-audio tap sidecar + meeting commands).
+capture-core = { path = "../../../crates/capture-core", default-features = false }
+
+# macOS only (the NSPanel crate is objc2); other platforms compile panel_stub.rs instead (MEE-177).
+[target.'cfg(target_os = "macos")'.dependencies]
+# The floating meeting panel (MEE-212) is an NSPanel: non-activating, key-when-
+# needed, floating over full-screen spaces. Not on crates.io — pinned by rev to
+# the v2.1 branch head (objc2-based; the v2 branch is the old objc/cocoa stack).
+# NOTE: this crate enables tauri's `macos-private-api` feature for the whole
+# build (Cargo unifies features). Gate B in the MEE-212 plan records the smoke.
+tauri-nspanel = { git = "https://github.com/ahkohd/tauri-nspanel", rev = "c9ec2130422200f0863b23dfdad02b133a529b07" }
+# The refresh token lives in the keychain (MEE-275). Already in Cargo.lock via
+# rustls-platform-verifier; a direct dependency so `passwords::*` is reachable.
+security-framework = "3"
+
+# Windows only. Version already in Cargo.lock; a feature is not written to the lock. Win32_Security_Cryptography:
+# DPAPI seals the saved sign-in (src/keychain_file.rs). Win32_System_DataExchange: the clipboard's sequence number
+# (the screenshot reads a picture only when it moved). Win32_System_Threading, Win32_UI_Input_KeyboardAndMouse and
+# Win32_UI_WindowsAndMessaging: the global shortcut's message thread, its hot key and its message loop, and
+# ShowWindow (the screenshot's quiet minimise and restore of the main window).
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Security_Cryptography", "Win32_System_DataExchange", "Win32_System_Threading", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging"] }
+
+[dev-dependencies]
+# The saved-sign-in store's tests write to a temp folder (version already in Cargo.lock).
+tempfile = "3"
+# Paused time for the live transport's timers.
+tokio = { version = "1", default-features = false, features = ["rt", "sync", "time", "macros", "test-util"] }

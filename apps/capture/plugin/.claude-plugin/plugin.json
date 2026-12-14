@@ -1,0 +1,10 @@
+{
+  "name": "arvid",
+  "displayName": "Arvid",
+  "version": "1.1.0",
+  "description": "Search and read your Arvid meetings on this computer. Works in Cowork tasks that run on your computer; tasks that run in the cloud are not promised to reach Arvid.",
+  "author": {
+    "name": "Arvid"
+  },
+  "homepage": "https://arvid.help"
+}

@@ -1,0 +1,14 @@
+{
+  "name": "arvid",
+  "owner": {
+    "name": "Arvid"
+  },
+  "description": "Arvid's plugin for Claude Cowork, Claude Code and Codex: search and read your Arvid meetings on this computer.",
+  "plugins": [
+    {
+      "name": "arvid",
+      "source": "./apps/capture/plugin",
+      "description": "Search and read your Arvid meetings on this computer. Works in Cowork tasks that run on your computer; tasks that run in the cloud are not promised to reach Arvid."
+    }
+  ]
+}
