@@ -102,6 +102,8 @@ export interface ModuleStatus {
   stopLabel?: string;
   /** Something typed is not saved yet: the whole sentence the quit question says (it names the thing). Absent when nothing waits. */
   unsaved?: string;
+  /** One sentence the session strip shows under the module's label while it is busy; absent when there is nothing to say. */
+  notice?: string;
 }
 
 export interface HomeCard {

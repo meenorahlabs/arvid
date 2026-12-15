@@ -195,6 +195,7 @@ export const en = {
   // ("connecting", "live", …) is rendered as-is beside these.
   "capture.status.starting": "starting…",
   "capture.status.finalizing": "finalizing",
+  "capture.recordingNotice": "Let everyone in the meeting know they are being recorded.",
   // Hjem contributions (index.ts `home`, views/home-cards.tsx). The primary
   // action NAVIGATES to the live view; it does not start a meeting (§7.2).
   // The last-meeting card reuses the recap's and the header's sync copy for what it

@@ -645,3 +645,27 @@ describe("PanelView — Images tab", () => {
     ).toBe(false);
   });
 });
+
+describe("PanelView — recording notice", () => {
+  const NOTICE = "Let everyone in the meeting know they are being recorded.";
+
+  it.each(["live", "reconnecting", "interrupted"] as const)("shows the recording notice while %s", (phase) => {
+    setup({ snapshot: snap({ phase }) });
+    expect(screen.getByText(NOTICE)).toBeTruthy();
+  });
+
+  it.each(["idle", "starting", "finalizing", "ended"] as const)("shows no recording notice while %s", (phase) => {
+    setup({ snapshot: snap({ phase }) });
+    expect(screen.queryByText(NOTICE)).toBeNull();
+  });
+
+  it("keeps the recording notice when contact with main is lost", () => {
+    setup({ snapshot: snap({ phase: "live" }), stale: true });
+    expect(screen.getByText(NOTICE)).toBeTruthy();
+  });
+
+  it("lets the recording notice wrap instead of cutting it", () => {
+    setup({ snapshot: snap({ phase: "live" }) });
+    expect(screen.getByText(NOTICE).className).not.toMatch(/truncate/);
+  });
+});

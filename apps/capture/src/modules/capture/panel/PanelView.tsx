@@ -41,6 +41,9 @@ import { PanelNotes } from "./PanelNotes";
 import { PanelTranscript } from "./PanelTranscript";
 import { usePanelImages } from "./usePanelImages";
 
+// Phases in which a meeting is being recorded; the notice is shown only then.
+const RECORDING_PHASES: ReadonlySet<PanelPhase> = new Set<PanelPhase>(["live", "reconnecting", "interrupted"]);
+
 // A word only when the phase is worth a word — `live` is the normal state and
 // labelling it just adds noise to a strip that has none to spare.
 const PHASE_WORD: Record<PanelPhase, MessageKey | null> = {
@@ -264,6 +267,11 @@ export function PanelView({
         {phaseWord && (
           <p className="font-mono text-[10px] uppercase tracking-[0.13em] text-muted-foreground">
             {t(phaseWord)}
+          </p>
+        )}
+        {RECORDING_PHASES.has(snapshot.phase) && (
+          <p className="text-[11px] leading-snug text-muted-foreground">
+            {t("capture.recordingNotice")}
           </p>
         )}
       </header>

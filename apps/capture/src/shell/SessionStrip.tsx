@@ -41,7 +41,7 @@ export function SessionStrip({
       className="flex shrink-0 flex-wrap items-center gap-x-6 gap-y-2 border-b border-border/70 px-6 py-2"
     >
       {busy.map(({ module, status }) => (
-        <div key={module.id} className="flex items-center gap-2">
+        <div key={module.id} className="flex flex-wrap items-center gap-2">
           <span className="font-mono text-[11px] uppercase tracking-[0.15em] text-muted-foreground">
             {module.title}
           </span>
@@ -53,6 +53,7 @@ export function SessionStrip({
               {status.stopLabel}
             </Button>
           )}
+          {status.notice && <p className="basis-full text-xs text-muted-foreground">{status.notice}</p>}
         </div>
       ))}
     </div>

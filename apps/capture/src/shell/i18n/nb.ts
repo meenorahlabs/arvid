@@ -52,6 +52,7 @@ export const nb: Partial<Record<MessageKey, string>> = {
   "shell.settings.assistantsCopyClaude": "Kopier for Claude Code",
   "shell.settings.assistantsCopyCodex": "Kopier for Codex",
   "shell.settings.assistantsCopied": "Kopiert",
+  "capture.recordingNotice": "Si fra til alle i møtet at de blir tatt opp.",
   "capture.home.meetings": "Møter",
   "capture.home.openMeetingsFolder": "Åpne møtemappen",
   "shell.sidebar.accountArvid": "Arvid-konto på {host}",

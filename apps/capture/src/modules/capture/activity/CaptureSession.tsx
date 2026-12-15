@@ -1385,9 +1385,11 @@ export function CaptureSession({ children }: { children: ReactNode }) {
     ? undefined
     : starting ? t("capture.header.cancel") : t("capture.header.stop");
   const unsavedWords = addDraft.waiting === null ? undefined : t("capture.add.quit", { name: addDraft.waiting });
+  const recording = !starting && (state === "live" || state === "reconnecting" || state === "interrupted") && captions.phase !== "finalizing" && captions.phase !== "ended";
   useEffect(() => {
     const busy = state !== "disconnected" || draining;
     reportStatus({
+      notice: recording ? t("capture.recordingNotice") : undefined,
       busy,
       label: statusLabel,
       // `starting` = the relay is up but no genuine `live` yet (MEE-123): the
@@ -1406,7 +1408,7 @@ export function CaptureSession({ children }: { children: ReactNode }) {
     void traceRef.current?.log("status", {
       busy, label: statusLabel ?? null, gatewayLocked: captionStreamOpen, draining, rollupDone, syncStatus,
     });
-  }, [reportStatus, state, draining, statusLabel, starting, stopLabel, captionStreamOpen, rollupDone, syncStatus, unsavedWords]);
+  }, [reportStatus, state, draining, statusLabel, starting, stopLabel, captionStreamOpen, rollupDone, syncStatus, unsavedWords, recording, t]);
 
   // Every identifier the View's JSX references, in the order it reads them.
   // Not memoised: one component, one render is what App did too (§3.2).
