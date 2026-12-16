@@ -4,7 +4,7 @@ import { kindKey } from "../lib/format";
 import type { Kind } from "../lib/types";
 import type { FilterState, ListSort, Order, SearchSort } from "../lib/params";
 
-const LABEL = "font-mono text-[10px] font-medium uppercase tracking-[0.22em] text-muted-foreground";
+const LABEL = " text-xs font-medium text-muted-foreground";
 const CONTROL =
   "h-8 w-full rounded-md border border-input bg-background px-2 text-[13px] text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 

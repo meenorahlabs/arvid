@@ -148,7 +148,7 @@ fn a_press_of_arvid_s_key_calls_the_app_once_and_other_messages_do_nothing() {
     let win = FakeWin::new();
     let (n, rx, press) = presses();
     let held = WinRegistrar::new(win.clone()).register_win(WINDOWS_KEY, press).expect("registered");
-    win.send(WinMessage::Hotkey(HOTKEY_ID + 1));
+    win.send(WinMessage::Hotkey(HOTKEY_ID + 100));
     win.send(WinMessage::Other);
     win.send(WinMessage::Hotkey(HOTKEY_ID));
     rx.recv_timeout(BOUND).expect("the press arrives");
@@ -252,7 +252,7 @@ fn asked_twice_during_a_meeting_windows_starts_one_thread() {
         assert_eq!(state.register(Some(&reg), WINDOWS_KEY, Box::new(|| {})), Registration::Registered { key: "Ctrl+Shift+2" });
     }
     assert_eq!(win.log().iter().filter(|l| *l == "prepare").count(), 1);
-    assert!(state.unregister());
+    assert!(state.unregister(HOTKEY_ID));
     assert!(win.wait_for("unregister 1"));
 }
 

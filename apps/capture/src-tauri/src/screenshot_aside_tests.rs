@@ -147,6 +147,41 @@ async fn a_meeting_that_ends_during_the_snip_brings_main_back_with_the_keyboard_
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_panel_the_person_hides_during_the_snip_stays_hidden_when_the_snip_ends() {
+    for platform in [Platform::Mac, Platform::Windows] {
+        let aside = FakeAside::with(true, MAIN_BEHIND);
+        let work = async {
+            aside.note("work");
+            // The person presses the panel key (or its Hide button) while the tool is open.
+            aside.state.set_panel_by_hand(true);
+        };
+        tokio::time::timeout(Duration::from_secs(30), aside_while(platform, Origin::Shortcut, &aside.state, &aside, work))
+            .await
+            .expect("the windows came back within the bound");
+        assert!(!aside.ops().contains(&"show_panel"), "{platform:?}: the person's hide is not undone: {:?}", aside.ops());
+        assert!(aside.ops().contains(&"hide_panel"), "{platform:?}: the panel did step aside at the press");
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_panel_the_person_showed_again_or_a_new_meeting_comes_back_after_the_snip_as_before() {
+    let aside = FakeAside::with(true, MAIN_BEHIND);
+    aside.state.set_panel_by_hand(true);
+    aside.state.set_panel_by_hand(false);
+    assert!(moves(Platform::Mac, Origin::Panel, &aside).await.contains(&"show_panel"));
+}
+
+#[test]
+fn the_person_s_hide_is_set_by_conceal_and_cleared_by_reveal_show_and_the_meeting_s_end_in_both_real_arms() {
+    for (file, src) in [("panel.rs", include_str!("panel.rs")), ("panel_win.rs", include_str!("panel_win.rs"))] {
+        assert!(body(file, src, "panel_conceal").contains("panel_by_hand(&app, true)"), "{file}: conceal sets it");
+        for f in ["panel_reveal", "panel_show", "panel_hide"] {
+            assert!(body(file, src, f).contains("panel_by_hand(&app, false)"), "{file}: {f} clears it");
+        }
+    }
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_meeting_that_ends_as_main_comes_back_keeps_the_panel_away() {
     let cases: [(Platform, &'static str, &[&str]); 2] = [
         (Platform::Mac, "show_main", &["hide_panel", "hide_main", "work", "show_main", "show_panel refused"]),

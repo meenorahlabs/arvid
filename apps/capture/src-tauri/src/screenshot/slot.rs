@@ -2,7 +2,7 @@
 //! meeting ends, so a screenshot that finishes later does not bring the panel back).
 #![allow(dead_code)] // the platform flows take the slot
 
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use tokio::sync::watch;
@@ -14,6 +14,7 @@ type Cancel = Arc<watch::Sender<bool>>;
 pub struct ScreenshotState {
     running: Arc<Mutex<Option<Cancel>>>,
     panel_epoch: AtomicU64,
+    panel_by_hand: AtomicBool,
 }
 
 /// The running screenshot. The slot is free again when this drops, a panic included.
@@ -51,6 +52,15 @@ impl ScreenshotState {
 
     pub fn panel_put_away(&self) {
         self.panel_epoch.fetch_add(1, Ordering::SeqCst);
+    }
+
+    /// The person hid the panel (its Hide button or the panel key): a screenshot that finishes later leaves it hidden.
+    pub fn set_panel_by_hand(&self, hidden: bool) {
+        self.panel_by_hand.store(hidden, Ordering::SeqCst);
+    }
+
+    pub fn panel_by_hand(&self) -> bool {
+        self.panel_by_hand.load(Ordering::SeqCst)
     }
 
     pub fn panel_epoch(&self) -> u64 {

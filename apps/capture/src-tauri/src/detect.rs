@@ -3,8 +3,8 @@
 //! the microphone); this file is everything around it: the poll thread, the
 //! busy gate read LIVE from the shell's registry and the tap sidecar, the
 //! settings on disk, the card's events, and the one entrance the card's
-//! [Start Arvid] shares with MEE-86's menu bar item — `shell:start-meeting`,
-//! which the shell answers by invoking the registered `home.primaryAction`.
+//! [Start recording] uses — `shell:record-meeting`, which the shell answers by
+//! invoking the registered `home.primaryAction`, which opens the setup box.
 //!
 //! The card WINDOW is `detect_card.rs` (macOS only). Off macOS nothing polls,
 //! no window exists, and `detect_settings_get` says `supported: false`.
@@ -34,15 +34,15 @@ use crate::detect_calendar::{self, CardSource, EventSummary};
 use crate::panel;
 use crate::shell::ShellState;
 
-/// Rust → main: "the user wants to start a meeting" — from the card here, from
-/// the menu bar item (MEE-86) later. Payload-free; the shell invokes the
-/// registered primary action.
-pub const START_MEETING_EVENT: &str = "shell:start-meeting";
+/// Rust → main: the card's [Start recording]. Payload-free; the shell invokes the
+/// registered primary action, telling it the card asked, and the setup box
+/// opens with the calendar's event and the last choices already in it.
+pub const RECORD_MEETING_EVENT: &str = "shell:record-meeting";
 /// Rust → card, payload `CardPayload`.
 pub const CARD_SHOW_EVENT: &str = "detect:show";
 /// Card → Rust (global emits, `listen_any`, like the panel's `panel:show-main`).
 pub const CARD_READY_EVENT: &str = "detect:ready";
-pub const CARD_START_EVENT: &str = "detect:start";
+pub const CARD_RECORD_EVENT: &str = "detect:record";
 pub const CARD_NOT_NOW_EVENT: &str = "detect:not-now";
 pub const CARD_MUTE_EVENT: &str = "detect:mute";
 pub const CARD_CLOSED_EVENT: &str = "detect:closed";
@@ -321,8 +321,9 @@ fn hide_card_if_shown(app: &AppHandle, key: &str) {
     }
 }
 
-/// The card's five global emits. Ready → deliver anything pending; Start → the
-/// one entrance; Not now / closed → hide; mute → remember + hide.
+/// The card's five global emits. Ready → deliver anything pending; Record → the
+/// one entrance, `shell:record-meeting`; Not now / closed → hide; mute →
+/// remember + hide.
 #[cfg(target_os = "macos")]
 fn register_card_events(app: &AppHandle) {
     let h = app.clone();
@@ -334,12 +335,12 @@ fn register_card_events(app: &AppHandle) {
         }
     });
     let h = app.clone();
-    app.listen_any(CARD_START_EVENT, move |event| {
+    app.listen_any(CARD_RECORD_EVENT, move |event| {
         if let Ok(e) = serde_json::from_str::<CardEvent>(event.payload()) {
             let is_shown = card_matches(&lock(&h.state::<DetectState>().card).shown, &e.key);
             if is_shown {
                 h.state::<CalendarState>().set_picked(e.event_id.clone());
-                start_meeting(&h);
+                start_meeting(&h, RECORD_MEETING_EVENT);
             }
         }
     });
@@ -373,15 +374,15 @@ fn register_card_events(app: &AppHandle) {
     });
 }
 
-/// [Start Arvid]: the card goes, main comes forward (it may be hidden — S9 hid
-/// it at a live close, or ⌘H did), and the shell is told. All on the main
+/// [Start recording]: the card goes, main comes forward (it may be
+/// hidden — S9 hid it at a live close, or ⌘H did), and the shell is told. All on the main
 /// thread; `show_main` is `show` + `set_focus` on MAIN, never on the card.
-fn start_meeting(app: &AppHandle) {
+fn start_meeting(app: &AppHandle, main_event: &'static str) {
     hide_card(app);
     let h = app.clone();
     let _ = app.run_on_main_thread(move || {
         panel::show_main(&h);
-        let _ = h.emit_to(panel::MAIN_LABEL, START_MEETING_EVENT, ());
+        let _ = h.emit_to(panel::MAIN_LABEL, main_event, ());
     });
 }
 

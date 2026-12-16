@@ -27,6 +27,24 @@ describe("useDirectReady", () => {
     expect(makeT("en")(result.current.notReadyHintKey)).toBe("Sign in in Settings ⌘, to use AI, and add the project");
   });
 
+  it("is known only once an answer or a failed ask has come, and unknown again after a sign-in event", async () => {
+    const answers: Array<(v: unknown) => void> = [];
+    const r = rig(() => new Promise((res) => { answers.push(res); }));
+    const { result } = renderHook(() => useDirectReady(SETTINGS, r.deps));
+    await flush();
+    expect(result.current.known).toBe(false);
+    await act(async () => { answers[0]({ ready: false, reason: "Sign in in Settings to use AI" }); await Promise.resolve(); });
+    expect(result.current.known).toBe(true);
+    act(() => { r.emit({ status: "signingIn" }); });
+    expect(result.current.known).toBe(false);
+    await act(async () => { answers[1]({ ready: true, reason: null }); await Promise.resolve(); });
+    expect([result.current.known, result.current.ready]).toEqual([true, true]);
+    const failed = rig(async () => { throw new Error("no"); });
+    const f = renderHook(() => useDirectReady(SETTINGS, failed.deps));
+    await flush();
+    expect([f.result.current.known, f.result.current.ready]).toEqual([true, false]);
+  });
+
   it("signed out: not ready", async () => {
     const r = rig(async () => ({ ready: false, reason: "Sign in in Settings to use AI" }));
     const { result } = renderHook(() => useDirectReady(SETTINGS, r.deps));

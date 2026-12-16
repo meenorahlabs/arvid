@@ -1,4 +1,4 @@
-//! The screenshot shortcut (Rulings 3 and 5): one fixed key, ⇧⌘2 on the Mac and Ctrl+Shift+2 on Windows (never a
+//! The shortcuts (the screenshot's: Rulings 3 and 5; and the panel's hide/show key, ⇧⌘1 / Ctrl+Shift+1): one fixed key, ⇧⌘2 on the Mac and Ctrl+Shift+2 on Windows (never a
 //! Windows-key combination), registered with the operating system by hand (Carbon on the Mac, `RegisterHotKey` on
 //! Windows: no crate) only while a meeting runs. Main asks at the meeting's start (`hotkey_register`) and end
 //! (`hotkey_unregister`); the key is registered once however often it is asked, released once, and a key the system
@@ -14,7 +14,7 @@ use serde_json::json;
 
 use crate::hotkey::{
     Carbon, Held, HotkeyState, Key, MacRegistrar, OnPress, Refused, Registrar, Registration, EXCLUSIVE, HOTKEY_ID,
-    MAC_KEY, MAC_SIGNATURE, PRESS_EVENT, WINDOWS_KEY,
+    MAC_KEY, MAC_PANEL_KEY, MAC_SIGNATURE, PANEL_HOTKEY_ID, PANEL_PRESS_EVENT, PRESS_EVENT, WINDOWS_KEY, WINDOWS_PANEL_KEY,
 };
 
 /// A press the app hands over, counting how often it is called.
@@ -74,9 +74,9 @@ impl Registrar for FakeSystem {
 #[test]
 fn the_key_is_shift_command_2_on_the_mac_and_ctrl_shift_2_on_windows() {
     // Carbon (Events.h): kVK_ANSI_2 = 0x13, cmdKey = 1 << 8, shiftKey = 1 << 9.
-    assert_eq!(MAC_KEY, Key { code: 0x13, modifiers: (1 << 8) | (1 << 9), label: "⇧⌘2" });
+    assert_eq!(MAC_KEY, Key { id: HOTKEY_ID, code: 0x13, modifiers: (1 << 8) | (1 << 9), label: "⇧⌘2" });
     // Win32 (windows-sys 0.61.2): VK_2 = 0x32, MOD_CONTROL = 0x2, MOD_SHIFT = 0x4, MOD_NOREPEAT = 0x4000.
-    assert_eq!(WINDOWS_KEY, Key { code: 0x32, modifiers: 0x0002 | 0x0004 | 0x4000, label: "Ctrl+Shift+2" });
+    assert_eq!(WINDOWS_KEY, Key { id: HOTKEY_ID, code: 0x32, modifiers: 0x0002 | 0x0004 | 0x4000, label: "Ctrl+Shift+2" });
 }
 
 #[test]
@@ -96,7 +96,7 @@ fn the_meeting_s_start_registers_the_key_and_answers_registered() {
     assert_eq!(state.register(Some(&sys), MAC_KEY, counted(&n)), Registration::Registered { key: "⇧⌘2" });
     assert_eq!(sys.log(), ["register 19 768"]);
     assert_eq!(sys.held(), 1);
-    assert!(state.is_registered());
+    assert!(state.is_registered(HOTKEY_ID));
     sys.press();
     assert_eq!(n.load(Ordering::SeqCst), 1, "the press reaches what the app handed over");
 }
@@ -120,9 +120,9 @@ fn a_key_the_system_refuses_answers_refused_holds_nothing_and_the_next_meeting_t
     let n = Arc::new(AtomicUsize::new(0));
     sys.refuse.store(true, Ordering::SeqCst);
     assert_eq!(state.register(Some(&sys), MAC_KEY, counted(&n)), Registration::Refused { key: "⇧⌘2" });
-    assert!(!state.is_registered());
+    assert!(!state.is_registered(HOTKEY_ID));
     assert_eq!(sys.held(), 0);
-    assert!(!state.unregister(), "nothing to release");
+    assert!(!state.unregister(HOTKEY_ID), "nothing to release");
     sys.refuse.store(false, Ordering::SeqCst);
     assert_eq!(state.register(Some(&sys), MAC_KEY, counted(&n)), Registration::Registered { key: "⇧⌘2" });
     assert_eq!(sys.log(), ["register 19 768", "register 19 768"]);
@@ -134,10 +134,10 @@ fn the_meeting_s_end_releases_the_key_once_and_a_second_end_does_nothing() {
     let state = HotkeyState::default();
     let n = Arc::new(AtomicUsize::new(0));
     state.register(Some(&sys), MAC_KEY, counted(&n));
-    assert!(state.unregister());
-    assert!(!state.is_registered());
+    assert!(state.unregister(HOTKEY_ID));
+    assert!(!state.is_registered(HOTKEY_ID));
     assert_eq!(sys.held(), 0);
-    assert!(!state.unregister());
+    assert!(!state.unregister(HOTKEY_ID));
     assert_eq!(sys.log(), ["register 19 768", "release"]);
     sys.press();
     assert_eq!(n.load(Ordering::SeqCst), 0, "a released key presses nothing");
@@ -150,8 +150,8 @@ fn a_computer_without_a_shortcut_answers_unsupported_and_holds_nothing() {
     let state = HotkeyState::default();
     let n = Arc::new(AtomicUsize::new(0));
     assert_eq!(state.register(None, WINDOWS_KEY, counted(&n)), Registration::Unsupported);
-    assert!(!state.is_registered());
-    assert!(!state.unregister());
+    assert!(!state.is_registered(HOTKEY_ID));
+    assert!(!state.unregister(HOTKEY_ID));
 }
 
 #[test]
@@ -166,7 +166,8 @@ fn every_answer_has_one_serialized_shape() {
 fn a_press_tells_main_only_as_hotkey_screenshot() {
     assert_eq!(PRESS_EVENT, "hotkey:screenshot");
     let src = include_str!("hotkey/command.rs");
-    assert!(src.contains("emit_to(crate::panel::MAIN_LABEL, PRESS_EVENT, ())"), "the press goes to main's webview");
+    assert!(src.contains("emit_to(crate::panel::MAIN_LABEL, event, ())"), "the press goes to main's webview");
+    assert!(src.contains("press_to_main(&app, PRESS_EVENT)"));
     assert!(!src.contains(".emit("), "a global emit would reach the panel's webview too");
 }
 
@@ -300,4 +301,90 @@ fn a_mac_press_reaches_the_app_until_the_key_is_released() {
 #[test]
 fn the_mac_build_registers_shift_command_2() {
     assert_eq!(crate::hotkey::platform_key(), MAC_KEY);
+}
+
+#[test]
+fn the_panel_key_is_shift_command_1_on_the_mac_and_ctrl_shift_1_on_windows_and_never_the_screenshot_s() {
+    // Carbon: kVK_ANSI_1 = 0x12. Win32: VK_1 = 0x31.
+    assert_eq!(MAC_PANEL_KEY, Key { id: PANEL_HOTKEY_ID, code: 0x12, modifiers: (1 << 8) | (1 << 9), label: "⇧⌘1" });
+    assert_eq!(WINDOWS_PANEL_KEY, Key { id: PANEL_HOTKEY_ID, code: 0x31, modifiers: 0x0002 | 0x0004 | 0x4000, label: "Ctrl+Shift+1" });
+    assert_ne!(PANEL_HOTKEY_ID, HOTKEY_ID, "the system tells the two presses apart by id");
+    assert_eq!(WINDOWS_PANEL_KEY.modifiers & 0x0008, 0, "never a Windows-key combination");
+    assert!((0..=0xBFFF).contains(&PANEL_HOTKEY_ID));
+    assert_eq!(PANEL_PRESS_EVENT, "hotkey:panel");
+    assert_ne!(PANEL_PRESS_EVENT, PRESS_EVENT);
+}
+
+#[test]
+fn the_panel_key_is_held_beside_the_screenshot_key_each_once_and_released_on_its_own() {
+    let sys = FakeSystem::default();
+    let state = HotkeyState::default();
+    let shots = Arc::new(AtomicUsize::new(0));
+    let panels = Arc::new(AtomicUsize::new(0));
+    assert_eq!(state.register(Some(&sys), MAC_KEY, counted(&shots)), Registration::Registered { key: "⇧⌘2" });
+    assert_eq!(state.register(Some(&sys), MAC_PANEL_KEY, counted(&panels)), Registration::Registered { key: "⇧⌘1" });
+    assert_eq!(state.register(Some(&sys), MAC_PANEL_KEY, counted(&panels)), Registration::Registered { key: "⇧⌘1" });
+    assert_eq!(sys.log(), ["register 19 768", "register 18 768"], "one registration per key");
+    assert_eq!(sys.held(), 2);
+    assert!(state.unregister(PANEL_HOTKEY_ID));
+    assert!(!state.unregister(PANEL_HOTKEY_ID), "a second end does nothing");
+    assert!(state.is_registered(HOTKEY_ID), "the screenshot key is still held");
+    assert!(!state.is_registered(PANEL_HOTKEY_ID));
+    assert_eq!(sys.held(), 1);
+    assert!(state.unregister(HOTKEY_ID));
+    assert_eq!(sys.held(), 0);
+}
+
+#[test]
+fn a_panel_key_the_system_refuses_leaves_the_screenshot_key_alone_and_is_tried_again_next_meeting() {
+    let sys = FakeSystem::default();
+    let state = HotkeyState::default();
+    let n = Arc::new(AtomicUsize::new(0));
+    assert_eq!(state.register(Some(&sys), WINDOWS_KEY, counted(&n)), Registration::Registered { key: "Ctrl+Shift+2" });
+    sys.refuse.store(true, Ordering::SeqCst);
+    assert_eq!(state.register(Some(&sys), WINDOWS_PANEL_KEY, counted(&n)), Registration::Refused { key: "Ctrl+Shift+1" });
+    assert!(state.is_registered(HOTKEY_ID));
+    assert!(!state.is_registered(PANEL_HOTKEY_ID));
+    assert!(!state.unregister(PANEL_HOTKEY_ID), "nothing to release");
+    sys.refuse.store(false, Ordering::SeqCst);
+    assert_eq!(state.register(Some(&sys), WINDOWS_PANEL_KEY, counted(&n)), Registration::Registered { key: "Ctrl+Shift+1" });
+}
+
+#[test]
+fn the_mac_registers_the_panel_key_under_its_own_id() {
+    let c = FakeCarbon::default();
+    let held = MacRegistrar(c.clone()).register(MAC_PANEL_KEY, Box::new(|| {})).ok().expect("registered");
+    let sig = format!("{MAC_SIGNATURE:#x}");
+    assert_eq!(c.log(), [format!("install {sig} 2"), format!("register 18 768 {sig} 2 options 1")]);
+    held.release();
+}
+
+#[test]
+fn the_panel_commands_are_registered_and_a_panel_press_tells_main_only() {
+    let lib = include_str!("lib.rs");
+    for c in ["hotkey::hotkey_panel_register", "hotkey::hotkey_panel_unregister", "panel::panel_conceal", "panel::panel_reveal"] {
+        assert!(lib.contains(&format!("            {c},\n")), "lib.rs registers {c}");
+    }
+    let cmd = include_str!("hotkey/command.rs");
+    assert!(cmd.contains("pub fn hotkey_panel_register(app: AppHandle) -> Registration"));
+    assert!(cmd.contains("pub fn hotkey_panel_unregister(app: AppHandle)"));
+    assert!(cmd.contains("press_to_main(&app, PANEL_PRESS_EVENT)"));
+    assert!(cmd.contains("emit_to(crate::panel::MAIN_LABEL, event, ())"), "the press goes to main's webview");
+    assert!(!cmd.contains(".emit("), "a global emit would reach the panel's webview too");
+    assert!(!cmd.contains("async fn"));
+}
+
+#[test]
+fn hiding_and_showing_the_panel_never_brings_main_forward_on_any_platform() {
+    for (name, src) in [
+        ("panel.rs", include_str!("panel.rs")),
+        ("panel_win.rs", include_str!("panel_win.rs")),
+        ("panel_stub.rs", include_str!("panel_stub.rs")),
+    ] {
+        for f in ["pub fn panel_conceal(", "pub fn panel_reveal("] {
+            let at = src.find(f).unwrap_or_else(|| panic!("{name} has {f}"));
+            let body = &src[at..at + src[at..].find("\n}").unwrap_or(0).max(1)];
+            assert!(!body.contains("show_main") && !body.contains("set_focus"), "{name} {f} leaves main and the focus alone");
+        }
+    }
 }

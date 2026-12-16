@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // The meeting page (Ruling 19) over the fake client: a hit opens its meeting's page with every file read through the
-// index; the sections in words and in order (summaries, transcript, notes, images, translations folded); the hit's
+// index; the sections in words and in order (summaries, notes, images, transcript, translations folded); the hit's
 // lines marked and the first scrolled into view; a file changed since the search says so, is scrolled to and has no
 // line marked; a list row, a group's own button and a title hit open at the top; a screenshot's reading is drawn as
 // its parts; a translation holding the hit is unfolded; Open folder opens the meeting's own folder; Back returns to the
@@ -8,6 +8,9 @@
 // has no refused state: the helper reads a file's lines from the index only (the text as of the last scan).
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, screen, within } from "@testing-library/react";
+
+const writeText = vi.hoisted(() => vi.fn(async (_text: string) => {}));
+vi.mock("@tauri-apps/plugin-clipboard-manager", () => ({ writeText }));
 import { MeetingsScreen } from "@/modules/meetings/views/MeetingsScreen";
 import { formatDate } from "@/modules/meetings/lib/format";
 import { renderInShell } from "../../../helpers/renderInShell";
@@ -90,7 +93,7 @@ describe("the meeting page", () => {
   it("the sections in words and in order, translations folded, no file name shown", async () => {
     await fromList();
     const names = within(page()).getAllByRole("region", { hidden: true }).map((r) => r.getAttribute("aria-label"));
-    expect(names).toEqual(["Summary · English", "Transcript", "Notes", "Images", "Translation · Norwegian Bokmål"]);
+    expect(names).toEqual(["Summary · English", "Notes", "Images", "Transcript", "Translation · Norwegian Bokmål"]);
     const details = section("Translation · Norwegian Bokmål").closest("details");
     expect(details).not.toBeNull();
     expect(details!.open).toBe(false);
@@ -103,7 +106,9 @@ describe("the meeting page", () => {
     await click(hitButton(/^Transcript, 00:14:05, lines 212–215/));
     expect(marked(section("Transcript"))).toEqual(["212", "213", "214", "215"]);
     expect(marked(page())).toEqual(["212", "213", "214", "215"]);
-    expect(section("Transcript").querySelector('[data-line="212"]')!.textContent).toBe(TRANSCRIPT[211]);
+    // THEM before the words is the speaker mark; the rest of the line is as written.
+    expect(section("Transcript").querySelector('[data-line="212"]')!.textContent).toBe(TRANSCRIPT[211].replace("THEM: ", "Them"));
+    expect(section("Transcript").querySelector('[data-line="212"] [data-slot="speaker-mark"]')!.getAttribute("data-speaker")).toBe("them");
     expect(scrolled).toEqual(["212"]);
   });
 
@@ -165,10 +170,33 @@ describe("the meeting page", () => {
     expect(scrolled).toEqual(["2"]);
   });
 
-  it("Open folder opens the meeting's own folder", async () => {
+  it("Open folder, under ⋯, opens the meeting's own folder", async () => {
     await fromList();
-    await click(within(page()).getByRole("button", { name: "Open folder" }));
+    expect(within(page()).queryByRole("button", { name: "Open folder" })).toBeNull();
+    await click(within(page()).getByRole("button", { name: "More" }));
+    await click(within(page()).getByRole("menuitem", { name: "Open folder" }));
     expect(openFolder.mock.calls).toEqual([[FJORDLYS.id]]);
+    expect(within(page()).queryByRole("menu")).toBeNull();
+  });
+
+  it("the jump row names the parts the meeting has, with the images counted, and Copy summary copies the summary", async () => {
+    await fromList();
+    const row = within(page()).getByRole("navigation", { name: "Parts of the meeting" });
+    expect(within(row).getAllByRole("button").map((b) => b.textContent)).toEqual(["Summary", "Notes", expect.stringMatching(/^Images \d+$/), "Transcript"]);
+    await click(within(page()).getByRole("button", { name: "Copy summary" }));
+    expect(writeText).toHaveBeenCalledTimes(1);
+    expect(String(writeText.mock.calls[0][0]).length).toBeGreaterThan(0);
+    expect(within(page()).getByRole("button", { name: "Copied" })).toBeTruthy();
+  });
+
+  it("a jump scrolls the page's own scroll area so the part starts under the header", async () => {
+    await fromList();
+    const area = page().closest<HTMLElement>("[data-near-root]")!;
+    const calls: number[] = [];
+    area.scrollTo = ((o: ScrollToOptions) => { calls.push(o.top ?? -1); }) as typeof area.scrollTo;
+    const row = within(page()).getByRole("navigation", { name: "Parts of the meeting" });
+    await click(within(row).getByRole("button", { name: "Transcript" }));
+    expect(calls).toHaveLength(1);
   });
 
   it("Back returns to the hits as they were, without asking again", async () => {

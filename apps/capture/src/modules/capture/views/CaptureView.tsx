@@ -19,30 +19,33 @@
 // gate that hid the tabs while live is gone too: navigation while a meeting
 // runs is the point (§3.3), and the tabs are just navigation inside Capture.
 import { useEffect, useRef, useState } from "react";
+import { listen } from "@tauri-apps/api/event";
 import { Popover } from "radix-ui";
-import { LegStatusDot, legDegraded } from "@/components/blocks/leg-status-dot";
+import { CircleAlertIcon } from "lucide-react";
 import { cn } from "@arvid/core/lib/utils";
-import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import { CaptionsSection } from "@/modules/capture/views/captions";
 import { NotesSection } from "@/modules/capture/views/notes";
 import { VisualsSection } from "@/modules/capture/views/visuals";
 import { IMAGE_ROW_LINES } from "@/modules/capture/lib/panelBridge";
 import { BalanceLine } from "@/modules/capture/views/balance";
-import { SetupBox, SetupSummary, type SetupHint } from "@/modules/capture/views/setup-box";
+import { SetupBox, SetupSummary } from "@/modules/capture/views/setup-box";
+import { setupHint, taken } from "@/modules/capture/lib/setupPlan";
 import { UploadView } from "@/modules/capture/views/UploadView";
 import { AddFileView } from "@/modules/capture/views/AddFileView";
+import { PanelHiddenLine, PanelKeyRefusedLine } from "@/modules/capture/views/panel-hidden";
 import { AddFileButton } from "@/modules/capture/views/add-button";
 import { meetingHasPage } from "@/modules/capture/hooks/useAddDraft";
 import { APP_LANGUAGES } from "@/modules/capture/lib/languages";
 import { shownButtons } from "@/modules/capture/lib/myLanguages";
 import { LinkView, LINK_IMPORT } from "@/modules/capture/views/LinkView";
+import { NotConnectedLine } from "@/modules/capture/views/not-connected-line";
+import { useSetupPicks } from "@/modules/capture/hooks/useSetupPicks";
+import { useSetupRequest } from "@/modules/capture/hooks/useSetupRequest";
+import { useNeedsConnect } from "@/modules/capture/views/connect-step";
 import type { ViewProps } from "@/shell/contract";
 import { useShell } from "@/shell/services";
 import { useCaptureSession } from "../activity/useCaptureSession";
-
-const sectionLabel =
-  "block font-mono text-[10px] font-medium uppercase tracking-[0.22em] text-muted-foreground";
 
 const TABS = ["live", "upload", "link"] as const;
 type Tab = (typeof TABS)[number];
@@ -56,13 +59,13 @@ export function CaptureView({ params }: ViewProps) {
     // setup summary + popover
     inSession, dualMode, setDualMode, yourLang, theirLang, myLanguages,
     translateTo, setTranslateTo, devices, deviceId, setDeviceId,
-    serverUrl, token, ready, notReadyHintKey, arvidAccount, openSettings, meetingOver, onClearAll, onStart,
-    // live meters
-    dual, legStatus, micMuted, meterRef, themMeterRef, error, warning, accountBalance, buyPhotos, noCreditsToStart,
-    startPayer, onStartOwn, ownCreditsNext,
+    serverUrl, token, ready, readyKnown, notReadyHintKey, arvidAccount, openSettings, meetingOver, onClearAll, onStart,
+    // the live bar
+    error, warning, accountBalance, buyPhotos, noCreditsToStart,
+    startPayer, onStartOwn, ownCreditsNext, notConnectedToStart,
     // work area
     details, patchDetails, prefillFromCalendar, startedAt, notes, setNotes, notesSave, visuals, addImage, openCamera,
-    takeScreenshot, screenshotNotice, openScreenSettings, shortcutRefusedKey, shortcutKey, screenshotsRead, openImages,
+    takeScreenshot, screenshotNotice, openScreenSettings, shortcutRefusedKey, shortcutKey, panelHidden, showPanel, panelKey, panelKeyRefused, screenshotsRead, openImages,
     // upload / from-a-link tabs
     uploadJobs, uploadSubmit, uploadAppendJob, syncLibraryFolder,
     // sync state + Open folder (header)
@@ -77,55 +80,63 @@ export function CaptureView({ params }: ViewProps) {
   // stays on screen after the meeting while there is something to show.
   const imagesEnabled = inSession && !meetingOver;
   const showCaptions = isLiveOrFinalizing || captions.history.length > 0;
-  // The setup box. Start opens it rather than starting: the languages go to
-  // the server at create time (the recognizer is picked for them) and cannot
-  // change once the meeting runs, so every meeting gets one look at them. The
-  // box's own Start is what starts.
+  // The setup box. The languages go to the server at create time (the
+  // recognizer is picked for them) and cannot change once the meeting runs, so
+  // every meeting gets one look at them: as the words beside Start, or in the
+  // box. Start starts only when the box has everything; otherwise it opens the
+  // box, whose own "Start recording" starts.
   const [setupOpen, setSetupOpen] = useState(false);
   // What depends on the MEETING — where it is, what the other side speaks — is
-  // picked afresh for every meeting; what belongs to the user (their own
-  // language, mic, translation target) is remembered. The stored `dualMode` /
-  // `theirLang` are untouched: these flags only say whether THIS meeting's
-  // choice has been made, and the box's Start waits for it. Reset when the
-  // meeting goes live — not at the click, so a start that fails keeps them
-  // for the retry and the summary stays truthful while connecting — and by
-  // the View remounting. Going live also closes the box: a stale
-  // `setupOpen` would pop it open unasked when the meeting ends.
-  const [pickedWhere, setPickedWhere] = useState(false);
-  const [pickedTheir, setPickedTheir] = useState(false);
+  // preset for every meeting (useSetupPicks: the calendar, else the last
+  // meeting) and marked as such in the box, one click from changing; what
+  // belongs to the user (their own language, mic, translation target) is
+  // remembered. The box's Start waits for both. Going live presets them again
+  // for the next meeting and closes the box: a stale `setupOpen` would pop it
+  // open unasked when the meeting ends.
+  const picks = useSetupPicks({ dualMode, setDualMode, theirSaved: theirLang !== null, inSession });
+  const pickedWhere = picks.whereFrom !== null;
+  const pickedTheir = picks.theirFrom !== null;
   // What is pressed is the choice, if the service in use takes it. What they speak is also picked for this meeting.
   const { mine, offered } = myLanguages;
-  const takes = (code: string | null) => (code !== null && offered.some((l) => l.code === code) ? code : null);
-  const youPressed = takes(yourLang);
-  const theirPressed = pickedTheir ? takes(theirLang) : null;
+  const youPressed = taken(yourLang, offered);
+  const theirPressed = pickedTheir ? taken(theirLang, offered) : null;
   // The first thing still missing, in the order it is asked.
-  const hint: SetupHint | null = !pickedWhere ? "capture.setup.pickWhere"
-    : youPressed === null ? "capture.setup.pickYours"
-    : dualMode && theirPressed === null ? "capture.setup.pickTheir" : null;
+  const needsConnect = useNeedsConnect();
+  const hint = setupHint({ needsConnect, pickedWhere, dual: dualMode, youPressed, theirPressed });
   const setupReady = hint === null;
-  const openSetup = () => { void prefillFromCalendar(); setSetupOpen(true); };
+  const openSetup = () => { void prefillFromCalendar().then(picks.fromEvent); setSetupOpen(true); };
   // A language pressed for a recording that waits on the Add page is not given up to a new button either.
   const waiting = addDraft.draft.language;
   const pickYour = (code: string) => myLanguages.choose("your", code, [dualMode ? theirPressed : null, waiting], offered);
   // A language found on the Add page is the recording's own and never changes "You speak".
   const pickAdded = (code: string) => { myLanguages.choose("added", code, [youPressed, theirPressed], APP_LANGUAGES); addDraft.set({ language: code }); };
-  const pickTheir = (code: string) => { myLanguages.choose("their", code, [youPressed, waiting], offered); setPickedTheir(true); };
-  useEffect(() => {
-    if (!inSession) return;
-    setSetupOpen(false);
-    setPickedWhere(false);
-    setPickedTheir(false);
-  }, [inSession]);
+  const pickTheir = (code: string) => { myLanguages.choose("their", code, [youPressed, waiting], offered); picks.chooseTheir(); };
+  useEffect(() => { if (inSession) setSetupOpen(false); }, [inSession]);
   const canStart = ready && !starting;
 
   // Sub-navigation by route params (§3.4): Hjem's primary action lands on the
-  // live tab with `{ view: "live" }`. Applied on mount and whenever the param
+  // live tab with `{ view: "live", setup: "open" }` (the box, below). Applied on mount and whenever the param
   // changes; a navigation without the param (the sidebar entry) leaves the tab
   // where the user left it, since `view` is Activity state.
   const requestedTab = params?.view;
   useEffect(() => {
     if (isTab(requestedTab)) setView(requestedTab);
   }, [requestedTab, setView]);
+  // Hjem's primary action opens the box; the meeting-detected card's "Start recording" opens it too, with the calendar's event applied first.
+  // Idle, the calendar's event is already in the choices, so the words beside Start say what Start records: applied when
+  // the page opens, when the meeting ends, and whenever the calendar's status changes.
+  const fromEventRef = useRef(picks.fromEvent);
+  fromEventRef.current = picks.fromEvent;
+  useEffect(() => {
+    if (inSession) return;
+    const apply = () => { void prefillFromCalendar().then((event) => fromEventRef.current(event)); };
+    apply();
+    let alive = true;
+    let unlisten: (() => void) | null = null;
+    listen("calendar:status", apply).then((un) => { if (alive) unlisten = un; else un(); }, () => {});
+    return () => { alive = false; unlisten?.(); };
+  }, [inSession, prefillFromCalendar]);
+  useSetupRequest({ params, inSession, canStart, prefill: prefillFromCalendar, onEvent: picks.fromEvent, openBox: openSetup });
   // Upload is not offered on an Arvid account, and the answer comes after mount: a route parameter that opened it
   // before is closed again.
   const addOffered = addedFiles !== null && addDraft.offer.offered;
@@ -194,18 +205,18 @@ export function CaptureView({ params }: ViewProps) {
               title={t("capture.footer.syncOffTitle")}
               aria-label={t("capture.footer.syncOffLabel")}
               onClick={openSettings}
-              className="rounded-md border border-amber-700/40 bg-amber-500/15 px-2 py-0.5 font-mono text-[10px] uppercase tracking-widest text-amber-700 transition-colors hover:border-amber-700"
+              className="rounded-md border border-amber-700/40 bg-amber-500/15 px-2 py-0.5 text-xs text-amber-700 transition-colors hover:border-amber-700"
             >
               {t("capture.footer.syncOff")}
             </button>
           )}
           {folderName !== null && syncStatus !== "idle" && syncStatus !== "off" && (
-            <span className="font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
+            <span className="text-xs text-muted-foreground">
               {syncStatus === "syncing" ? t("capture.footer.syncing") : syncStatus === "synced" ? t("capture.footer.synced") : t("capture.footer.syncPartial")}
             </span>
           )}
           {startedAt != null && transcriptPath && (
-            <button onClick={openFolder} className="rounded-md border border-border/60 px-2 py-0.5 font-mono text-[10px] uppercase tracking-[0.15em] text-muted-foreground transition-colors hover:text-foreground">
+            <button onClick={openFolder} className="rounded-md border border-border/60 px-2 py-0.5 text-xs text-muted-foreground transition-colors hover:text-foreground">
               {t("capture.footer.openFolder")}
             </button>
           )}
@@ -218,29 +229,34 @@ export function CaptureView({ params }: ViewProps) {
              exists only while idle, so none of them is editable in session
              (MEE-126: a field editable mid-meeting re-keyed the SSE and killed
              captions for the rest of the session). */
-          <Popover.Root open={setupOpen} onOpenChange={setSetupOpen}>
+          <Popover.Root open={setupOpen} onOpenChange={(open) => (open ? openSetup() : setSetupOpen(false))}>
           {/* The box anchors on the whole actions block, so it opens under
               Start and the summary alike. */}
           <Popover.Anchor asChild>
           <div className="ml-auto flex min-w-[560px] flex-1 items-center justify-end gap-2">
+            {/* Not ready (full build: the gateway URL or token unset; open build: no sign-in or setup files): the
+                reason Start is grey, in words, with the way in to Settings beside it. Without it a fresh install shows
+                a disabled Start and no explanation. The precise reason is its tooltip. First in the block and pushed
+                left, so it never moves Start. Shown only once the answer has come: the open build asks Rust at launch,
+                and a line that flashes on every start would say something false. */}
+            {!ready && readyKnown && (
+              <p className="mr-auto flex min-w-0 items-center gap-1.5 text-xs text-amber-700" title={t(notReadyHintKey)}>
+                <CircleAlertIcon className="size-3.5 shrink-0" aria-hidden />
+                <span className="truncate">{t("capture.setup.notConnected")}</span>
+                <Button variant="link" size="xs" className="h-auto p-0 text-xs text-foreground underline" onClick={openSettings}>
+                  {t("capture.setup.openSettings")}
+                </Button>
+              </p>
+            )}
             <AddFileButton />
+            {/* What the next meeting will use, as quiet words; a click opens the box, also while Start cannot start
+                (the choices can be made while the service gets ready). */}
             <SetupSummary
               pickedWhere={pickedWhere} dualMode={dualMode}
               youPressed={youPressed} theirPressed={theirPressed}
               translateTo={arvidAccount ? null : translateTo} devices={devices} deviceId={deviceId}
+              hint={hint} ready={ready}
             />
-            {/* Server and token live in Settings (⌘,) — see MEE-126 for why
-                a modal and not a second window. This is the way IN while
-                the pipeline is not ready (full build: the gateway URL or
-                token unset): without it a fresh install shows a disabled
-                Start and no explanation. Hidden once configured; beside
-                Start because that is where the user is looking when the
-                tooltip on Start's wrapper sends them here. */}
-            {!ready && (
-              <Button variant="outline" size="sm" onClick={openSettings}>
-                {t("capture.setup.settings")}
-              </Button>
-            )}
             {/* Clear's home since the details bar was deleted — without
                 it onClearAll is unreachable and nothing can empty the
                 notes body or the captions panel. Ghost + an extra margin
@@ -260,26 +276,24 @@ export function CaptureView({ params }: ViewProps) {
                 {t("capture.setup.clear")}
               </Button>
             )}
-            {/* The tooltip lives on this SPAN, not on the Button: the
-                Button base class carries `disabled:pointer-events-none`,
-                so a disabled Start receives no hover at all and its own
-                `title` could never render — the one state where the
-                explanation is the whole point. */}
+            {/* Start opens (and, pressed again, closes) the box, with the calendar's event and the last meeting's choices already in it; the box's own
+                Start records. The tooltip lives on this SPAN, not on the Button: the Button base class carries
+                `disabled:pointer-events-none`, so a disabled Start receives no hover at all and its own `title` could
+                never render — the one state where the explanation is the whole point. Disabled while starting: a
+                second start() on an in-flight session. Green (--go), not the default primary: Start and Stop are a
+                go/stop pair. */}
             <span
               className="inline-flex shrink-0"
               title={!ready ? t(notReadyHintKey) : undefined}
             >
-              {/* Opens the setup box; the box's Start starts. Disabled while
-                  starting: a second start() on an in-flight session. Green
-                  (--go), not the default primary: Start and Stop are a
-                  go/stop pair. */}
               <Button
                 size="sm"
                 className="bg-go text-white hover:bg-go/90"
                 disabled={!canStart}
                 aria-haspopup="dialog"
                 aria-expanded={setupOpen}
-                onClick={openSetup}
+                data-setup-toggle
+                onClick={() => (setupOpen ? setSetupOpen(false) : openSetup())}
               >
                 {t("capture.setup.start")}
               </Button>
@@ -288,7 +302,8 @@ export function CaptureView({ params }: ViewProps) {
           </Popover.Anchor>
           <SetupBox
             pickedWhere={pickedWhere}
-            dualMode={dualMode} setDualMode={(dual) => { setDualMode(dual); setPickedWhere(true); }}
+            dualMode={dualMode} setDualMode={picks.chooseWhere} whereFrom={picks.whereFrom} theirFrom={picks.theirFrom}
+            title={details.name} onTitle={(name) => patchDetails({ name })} participants={details.participants}
             youPressed={youPressed} theirPressed={theirPressed} onYour={pickYour} onTheir={pickTheir}
             mine={mine} offered={offered}
             translateTo={translateTo} setTranslateTo={setTranslateTo} arvidAccount={arvidAccount}
@@ -309,67 +324,11 @@ export function CaptureView({ params }: ViewProps) {
       {view === "live" ? (
         <>
           {/* ── LIVE BAR ──────────────────────────────────────────────
-              Idle, the setup is a summary line in the header; live, the
-              meters take this row — all that's still actionable once a
-              meeting is running. Errors and warnings show in either state. */}
+              Idle, the setup is a summary line in the header. Live, how the sound is doing is the session strip's
+              (the recording line, on every page), so this row only carries what is left to act on: the
+              balance, errors and warnings. */}
           {(inSession || error || warning || ownCreditsNext) && (
-          <div className="shrink-0 border-b border-border/70 px-6 py-3">
-            {inSession && (
-              <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
-                {dual ? (
-                  <>
-                    <section className="min-w-[200px] flex-1 space-y-1">
-                      {/* The dot, not the meter, is the pipeline truth: the
-                          meter reads the WORKLET and keeps bouncing through a
-                          dead leg (MEE-162, option C). */}
-                      <span className="flex items-center gap-1.5">
-                        <LegStatusDot
-                          side="you"
-                          up={legStatus.you}
-                          degraded={legDegraded(captions.sttDegradedLegs, "you")}
-                          muted={micMuted}
-                        />
-                        <Label className={sectionLabel}>{t("capture.setup.you")}</Label>
-                      </span>
-                      <div className="h-2 w-full overflow-hidden rounded bg-muted">
-                        <div ref={meterRef} className="h-full bg-primary" style={{ width: "0%" }} />
-                      </div>
-                    </section>
-                    <section className="min-w-[200px] flex-1 space-y-1">
-                      <span className="flex items-center gap-1.5">
-                        <LegStatusDot
-                          side="them"
-                          up={legStatus.them}
-                          degraded={legDegraded(captions.sttDegradedLegs, "them")}
-                        />
-                        <Label className={sectionLabel}>{t("capture.setup.them")}</Label>
-                      </span>
-                      <div className="h-2 w-full overflow-hidden rounded bg-muted">
-                        <div ref={themMeterRef} className="h-full bg-blue-600" style={{ width: "0%" }} />
-                      </div>
-                    </section>
-                    <p className="font-mono text-[10px] leading-snug text-amber-700">
-                      {t("capture.live.headphonesLine1")}<br />{t("capture.live.headphonesLine2")}
-                    </p>
-                  </>
-                ) : (
-                  <section className="min-w-[240px] flex-1 space-y-1">
-                    <span className="flex items-center gap-1.5">
-                      <LegStatusDot
-                        side="you"
-                        up={legStatus.you}
-                        degraded={legDegraded(captions.sttDegradedLegs, "you")}
-                        muted={micMuted}
-                      />
-                      <Label className={sectionLabel}>{t("capture.live.inputLevel")}</Label>
-                    </span>
-                    <div className="h-2 w-full overflow-hidden rounded bg-muted">
-                      <div ref={meterRef} className="h-full bg-primary" style={{ width: "0%" }} />
-                    </div>
-                  </section>
-                )}
-              </div>
-            )}
+          <div className="shrink-0 border-b border-border/70 px-6 py-3 empty:hidden">
             {inSession && <BalanceLine balance={accountBalance} onBuyPhotos={buyPhotos} />}
             {error && (startPayer !== null ? (
               <p className="pt-2 font-mono text-xs text-destructive">
@@ -385,11 +344,16 @@ export function CaptureView({ params }: ViewProps) {
                   {t("capture.balance.buyCredits")}
                 </Button>
               </p>
-            ) : <p className="pt-2 font-mono text-xs text-destructive">{error}</p>)}
+            ) : notConnectedToStart ? <NotConnectedLine kind={notConnectedToStart} error={error} />
+              : <p className="pt-2 font-mono text-xs text-destructive">{error}</p>)}
             {ownCreditsNext && <p className="pt-2 font-mono text-xs text-muted-foreground">{t("capture.balance.ownCreditsNext")}</p>}
             {warning && <p className="pt-2 font-mono text-xs text-amber-700">{warning}</p>}
           </div>
           )}
+
+          {/* ── The panel was hidden by the person: say so, and give the way back. ── */}
+          {panelKeyRefused && <PanelKeyRefusedLine shortcut={panelKeyRefused} />}
+          {panelHidden && <PanelHiddenLine onShow={showPanel} shortcut={panelKey} />}
 
           {/* ── VISUAL CONTEXT — photos for the running meeting ──────── */}
           {(imagesEnabled || visuals.length > 0 || screenshotNotice !== null) && (
@@ -423,7 +387,7 @@ export function CaptureView({ params }: ViewProps) {
             />
 
             {showCaptions && (
-              <div className="min-h-0 overflow-y-auto pr-1">
+              <div className="flex min-h-0 flex-col">
                 <CaptionsSection captions={captions} isLive={isLiveOrFinalizing} />
               </div>
             )}

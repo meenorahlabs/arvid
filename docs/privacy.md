@@ -18,7 +18,7 @@ The summary and the description of each photo or screenshot are written by the s
 
 On your own Azure, when `ai.json` has a `meetingStorage` block, Arvid copies each finished meeting to that storage account with the person's own Microsoft sign-in. There is no shared key. For example, a meeting recorded by `ola@acme.com` goes to `ola@acme.com/<meeting folder>/` in the `meetings` container. The first level is the person's sign-in name, which for a guest looks like `ola_example.org#EXT#@acme.onmicrosoft.com`. Settings, Account shows the storage account and container.
 
-- **What goes up:** `meeting.json`, the transcript, the notes, the summaries, the photo descriptions and the photos. Audio goes up only with `"audio": true`.
+- **What goes up:** `meeting.json`, the transcript, the notes, the summaries, the photo descriptions and the photos. Sound files never go up, whatever the setup says (an old `"audio"` key in the `meetingStorage` block is accepted and has no effect).
 - **When:** at the end of a meeting, and once at launch for meetings that are not up yet. Meetings recorded before sync was set up on that computer are left alone.
 - **What it never does:** delete anything in the storage, or upload a folder that this build did not record.
 - **When it stops:** if the storage refuses (no permission, or no such container), sync is off until the person signs in again or restarts Arvid. Network errors are retried.

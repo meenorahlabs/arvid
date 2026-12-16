@@ -2,6 +2,7 @@
 // app's language; lengths and kinds go through the `meetings.*` keys.
 import type { Locale, MessageKey, Translate } from "@/shell/services";
 import type { Hit, Kind, MeetingFile } from "./types";
+import { pictureNumber } from "@/lib/pictureNumber";
 
 const tag = (locale: Locale) => (locale === "nb" ? "nb-NO" : "en-GB");
 
@@ -77,9 +78,15 @@ export function hitLabel(hit: Hit, t: Translate, locale: Locale): string {
     case "translation": return place(withLang("meetings.file.translation"));
     case "summary": return withLang("meetings.file.summary");
     case "visual":
-      if (hit.photo) return `${t(hit.visual_kind === "screenshot" ? "meetings.file.screenshot" : "meetings.file.photo")} ${hit.photo}`;
+      if (hit.photo) return photoWord(t(hit.visual_kind === "screenshot" ? "meetings.file.screenshot" : "meetings.file.photo"), hit.photo);
       return [t("meetings.file.images"), lines].join(", ");
   }
+}
+
+/** A picture in words, "Photo 3" or "Screenshot 3", from the number in its file name; the word alone when there is none. */
+export function photoWord(word: string, file: string | null): string {
+  const n = pictureNumber(file);
+  return n === null ? word : `${word} ${n}`;
 }
 
 /** A file's name in words for the meeting page: never the file's own name. */

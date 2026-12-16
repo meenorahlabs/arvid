@@ -14,6 +14,7 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@arvid/core/lib/utils";
 import { useShell } from "@/shell/services";
+import { pictureWord } from "@/modules/capture/lib/pictureWord";
 import {
   pendingKey, photoLimitText, readingText, type VisualEntry,
 } from "@/modules/capture/lib/visualContext";
@@ -118,23 +119,23 @@ export function ImagesView({
               <li key={e.id} className="flex gap-4 px-6 py-4">
                 <div className="flex aspect-[8/5] w-[200px] shrink-0 items-center justify-center overflow-hidden rounded-lg bg-muted">
                   {url ? (
-                    <img src={url} alt={e.file} className="h-full w-full object-contain" />
+                    <img src={url} alt={pictureWord(e, t)} className="h-full w-full object-contain" />
                   ) : url === null ? (
-                    <p className="px-3 text-center font-mono text-[10px] text-muted-foreground">{t("capture.images.noPicture")}</p>
+                    <p className="px-3 text-center text-xs text-muted-foreground">{t("capture.images.noPicture")}</p>
                   ) : null}
                 </div>
                 <div className="min-w-0 flex-1 space-y-1.5">
-                  <div className="font-mono text-[11px] text-muted-foreground">
+                  <div className="text-xs text-muted-foreground">
                     <span className="mr-2 tabular-nums text-muted-foreground/60">{`${pad(e.takenAt.getHours())}:${pad(e.takenAt.getMinutes())}`}</span>
-                    <span>{e.file}</span>
+                    <span>{pictureWord(e, t)}</span>
                   </div>
                   <div className="space-y-0.5 break-words text-sm text-foreground">
                     {lines.map((line, i) => (
                       <p
                         key={i}
                         className={cn(
-                          muted && "font-mono text-[11px] text-muted-foreground",
-                          !muted && i > 0 && "font-mono text-[11px]",
+                          muted && " text-xs text-muted-foreground",
+                          !muted && i > 0 && " text-xs",
                         )}
                       >
                         {line}
@@ -150,3 +151,4 @@ export function ImagesView({
     </div>
   );
 }
+

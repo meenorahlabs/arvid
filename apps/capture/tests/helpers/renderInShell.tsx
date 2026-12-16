@@ -21,6 +21,7 @@ export function stubShell(overrides: Partial<ShellServices> = {}): ShellServices
     t: makeT("en"),
     onDiagnostic: () => () => {},
     meeting: createMeetingBus(),
+    account: { state: "none", site: null, connect: () => {}, cancel: () => {} },
     ...overrides,
   };
 }

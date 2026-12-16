@@ -19,6 +19,9 @@ export interface MeetingMetadata {
   // MEE-46 sync fields — auto-captured, JSON only
   endedAt?: string; // ISO, set by the stop-flush finalize patch
   durationSeconds?: number;
+  /** Written (true) only when the server ended the meeting because transcription was lost. Arvid then keeps the voice
+   *  files of the meeting, so the person still has the sound. */
+  transcriptLost?: boolean;
   /** Wall-clock seconds the mic track was reported muted by the UA — the
    *  source stopped supplying audio. The consumer rounds, so 0 means tracked
    *  and under half a second; absent means an older file that never knew. */
@@ -209,6 +212,7 @@ export function metadataToJson(meta: MeetingMetadata): string {
   if (meta.yourLang) out.yourLang = meta.yourLang;
   if (meta.theirLang) out.theirLang = meta.theirLang;
   if (meta.endedAt) out.endedAt = meta.endedAt;
+  if (meta.transcriptLost === true) out.transcriptLost = true;
   if (typeof meta.durationSeconds === "number") out.durationSeconds = meta.durationSeconds;
   if (typeof meta.micMutedSeconds === "number") out.micMutedSeconds = meta.micMutedSeconds;
   if (meta.eventId) out.eventId = meta.eventId;

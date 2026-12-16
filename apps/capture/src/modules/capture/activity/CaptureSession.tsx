@@ -24,12 +24,12 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { useCaptions, sseUrlFromBaseUrl, clampEndReason } from "@arvid/core/hooks/useCaptions";
 import { useAssistFrames, useAssistSave, postEventAsk } from "./assistSeam";
 import { isTerminal, mergeAssist, type AssistFrame } from "@/modules/capture/lib/assistFrame";
-import { useMeter } from "@arvid/core/hooks/useMeter";
 import { useTranscriptSave } from "@arvid/core/hooks/useTranscriptSave";
 import { useTranslationSave } from "@arvid/core/hooks/useTranslationSave";
 import { useSummarySave } from "@arvid/core/hooks/useSummarySave";
 import { useAudioRecord } from "@arvid/core/hooks/useAudioRecord";
 import { eventFolderName, parseNotesFile } from "@arvid/core/lib/transcript";
+import { useVoiceFilesRemoval } from "@/modules/capture/hooks/useVoiceFilesRemoval";
 import { micMutedMs } from "@arvid/core/lib/mic-mute";
 import { LANGUAGES } from "@arvid/core/lib/languages";
 import { documentDir } from "@tauri-apps/api/path";
@@ -42,18 +42,21 @@ import { openTrace, openAppTrace, type TraceWriter } from "@/modules/capture/lib
 import * as storage from "@/modules/capture/storage";
 import { useUploadJobs } from "@/modules/capture/hooks/useUploadJobs";
 import { usePanelBridge } from "@/modules/capture/hooks/usePanelBridge";
-import { useAddDraft } from "@/modules/capture/hooks/useAddDraft";
+import { useCardLine } from "@/modules/capture/hooks/useCardLine";
+import { useSessionHealth } from "@/modules/capture/hooks/useSessionHealth";
+import { meetingHasPage, useAddDraft } from "@/modules/capture/hooks/useAddDraft";
 import { useMyLanguages } from "@/modules/capture/hooks/useMyLanguages";
 import { useDropAnywhere } from "@/modules/capture/hooks/useDropAnywhere";
 import { useVisualContext } from "@/modules/capture/hooks/useVisualContext";
 import { useCamera } from "@/modules/capture/hooks/useCamera";
 import { useScreenshot } from "@/modules/capture/hooks/useScreenshot";
 import { useScreenshotShortcut } from "@/modules/capture/hooks/useScreenshotShortcut";
+import { usePanelHide } from "@/modules/capture/hooks/usePanelHide";
 import { visualsProvenance } from "@/modules/capture/lib/visualContext";
 import { stopAtLimit } from "@/modules/capture/lib/credits";
 import { useCalendarLink } from "@/modules/capture/hooks/useCalendarLink";
 import {
-  SCREENSHOTS_READ, makeDescribeImage, armOwnCredits, noCreditsToStart, openAccountBilling, payerRefusedStart, resetVisionLatch, useAccountBalance, useAccountFolder, useEventStream, useOwnCreditsHeld, usePipelineReady, useRelayConnection, visionDisabled, useAccountStart, useAddedFiles,
+  SCREENSHOTS_READ, makeDescribeImage, armOwnCredits, noCreditsToStart, notConnectedToStart, openAccountBilling, payerRefusedStart, resetVisionLatch, useAccountBalance, useAccountFolder, useEventStream, useOwnCreditsHeld, usePipelineReady, useRelayConnection, visionDisabled, useAccountStart, useAddedFiles,
 } from "./pipelineSeam";
 import { useMeetingStamp } from "@/modules/capture/hooks/useMeetingStamp";
 import { stampOf } from "@/lib/meetingStamp";
@@ -62,6 +65,7 @@ import { type MeetingDetailsValue } from "@/modules/capture/views/notes";
 import { useMeetingMetadataSave } from "../hooks/useMeetingMetadataSave";
 import { metadataToHeader, type MeetingMetadata, type MeetingVisual } from "@/lib/meeting-metadata";
 import { useShell } from "@/shell/services";
+import { copyText } from "@/lib/copyText";
 import { RecapModal } from "@/modules/capture/views/recap-modal";
 import { CountdownModal } from "@/modules/capture/views/countdown-modal";
 import { CameraModal } from "@/modules/capture/views/camera-modal";
@@ -129,7 +133,7 @@ export function CaptureSession({ children }: { children: ReactNode }) {
   // send the user there.
   const { settings, appVersion, openSettings, reportStatus, onDiagnostic, t, meeting, navigate } = useShell();
   const { serverUrl, token } = settings;
-  const { ready, notReadyHintKey, account, languages } = usePipelineReady(settings);
+  const { ready, known: readyKnown, notReadyHintKey, account, languages } = usePipelineReady(settings);
   const accountBalance = useAccountBalance();
   const ownCreditsNext = useOwnCreditsHeld();
   // --- The trace writers: declared FIRST, ahead of every effect and hook that
@@ -222,6 +226,8 @@ export function CaptureSession({ children }: { children: ReactNode }) {
   const [startedAt, setStartedAt] = useState<Date | null>(null);
   const [endedAt, setEndedAt] = useState<Date | null>(null);
   const [recapDismissed, setRecapDismissed] = useState(false);
+  // The meeting's name as it was when it ended; see `endedName` in context.ts.
+  const [endedName, setEndedName] = useState("");
   const [notes, setNotes] = useState<NoteEntry[]>([]);
   // Declared up here with the other session state because both the notes writer
   // and the draft-header effect below depend on it. Latched in the effect beside
@@ -285,6 +291,8 @@ export function CaptureSession({ children }: { children: ReactNode }) {
       setDeviceId((cur) => cur || list[0]?.deviceId || "");
     })();
   }, []);
+  // The meeting-detected card asks what its "Start recording" would record.
+  useCardLine({ ready, yourLang, theirLang, offered: myLanguages.offered, devices, deviceId });
 
   // Rehydrate pre-Start notes left on disk from a previous app session (the
   // holding file — e.g. an agenda written the day before). Mount-once and
@@ -558,6 +566,9 @@ export function CaptureSession({ children }: { children: ReactNode }) {
   // the stream still open, before the never-live effect closes it).
   const transcriptEnabled = state === "live"
     || (sawLive && state === "disconnected" && captionStreamOpen);
+  // What each sound writer says when its file is whole on disk; the voice files are removed only after both.
+  const soundClosedRef = useRef<() => Promise<void>>(async () => {});
+  const themSoundClosedRef = useRef<() => Promise<void>>(async () => {});
   const transcriptPath = useTranscriptSave(captions, folderSeed, startedAt, transcriptEnabled, ROOT, metadataHeader,
     (type, data) => { void traceRef.current?.log(type, data); });
   useSummarySave(captions.summaries, folderSeed, startedAt, liveEventId !== null, ROOT,
@@ -610,6 +621,10 @@ export function CaptureSession({ children }: { children: ReactNode }) {
       // nor the trace's. The alternative is holding meeting.json open past the
       // meeting's end, which is worse: the file exists to be final.
       micMutedSeconds: Math.round(micMutedMs(micMute, end.getTime()) / 1000),
+      // Transcription was lost and had not come back when the meeting ended (the server ended it, or a side was still
+      // down at Stop, as in Direct mode): the voice files are then kept (Rust reads this key). A gap that recovered
+      // has cleared `sttDegraded` by then.
+      ...(captions.endReason === "stt_lost" || captions.sttDegraded ? { transcriptLost: true } : {}),
     };
   };
   const metadataSave = useMeetingMetadataSave(meta, folderSeed, startedAt,
@@ -647,6 +662,7 @@ export function CaptureSession({ children }: { children: ReactNode }) {
     setStartedAt(null);
     setEndedAt(null);
     setRecapDismissed(false);
+    setEndedName("");
     // Detach the just-ended event's SSE stream so a late reconnect/replay can't
     // repopulate the panel we just cleared. Sticks: the liveEventId effect only
     // re-sets on a new eventId or state==="connecting", neither true at Clear.
@@ -704,6 +720,7 @@ export function CaptureSession({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (meetingOver && resetArmedRef.current) {
       resetArmedRef.current = false;
+      setEndedName(details.name.trim());
       resetDetails();
       calendar.clear();
     }
@@ -804,29 +821,13 @@ export function CaptureSession({ children }: { children: ReactNode }) {
     audioNode, folderSeed, startedAt, recordEnabled, ROOT,
     dual ? "audio_you.mp3" : "audio_source.mp3",
     (type, data) => { void traceRef.current?.log(type, data); },
+    soundClosedRef,
   );
   useAudioRecord(
     themNode, folderSeed, startedAt, dual && recordEnabled, ROOT, "audio_them.mp3",
     (type, data) => { void traceRef.current?.log(type, data); },
+    themSoundClosedRef,
   );
-
-  const peakRef = useMeter(audioNode);
-  const themPeakRef = useMeter(themNode); // useMeter(null) no-ops in mono mode
-  const meterRef = useRef<HTMLDivElement>(null);
-  const themMeterRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (state === "disconnected") return;
-    let raf = 0;
-    const tick = () => {
-      if (meterRef.current)
-        meterRef.current.style.width = `${Math.min(100, peakRef.current * 100)}%`;
-      if (themMeterRef.current)
-        themMeterRef.current.style.width = `${Math.min(100, themPeakRef.current * 100)}%`;
-      raf = requestAnimationFrame(tick);
-    };
-    raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
-  }, [state, peakRef, themPeakRef]);
 
   // Session phase, derived. The distinction that matters is NOT live vs
   // not-live but "has this meeting ever been confirmed live" — because a drop
@@ -843,6 +844,13 @@ export function CaptureSession({ children }: { children: ReactNode }) {
   const inSession = state !== "disconnected" && sawLive;
   const isLiveOrFinalizing = inSession || captions.phase === "finalizing";
   const folderName = startedAt ? eventFolderName(folderSeed, startedAt) : null;
+  // Arvid keeps no voice files: removed once the meeting is over and its transcript is saved (the hook decides when).
+  const { pending: voiceFilesPending } = useVoiceFilesRemoval({
+    meetingOver, state, folderName, rollupDone,
+    writers: () => [soundClosedRef.current(), themSoundClosedRef.current()],
+    trace: (type, data) => { void traceRef.current?.log(type, data); },
+    appTrace: (type, data) => { void lifecycleLog(type, data); },
+  });
   // An Arvid account meeting's folder carries a mark with its event id (the full build: nothing).
   // After a clean end it also tells the platform the text is saved (the full build: nothing).
   useAccountFolder({
@@ -1187,6 +1195,12 @@ export function CaptureSession({ children }: { children: ReactNode }) {
     onTrace: (type, data) => { void lifecycleLog(type, data); },
   });
 
+  // Hiding the floating panel by hand (its Hide button, or the panel key): main holds the fact, both windows follow.
+  const panelHide = usePanelHide({
+    shown: state !== "disconnected",
+    onTrace: (type, data) => { void lifecycleLog(type, data); },
+  });
+
   // The floating meeting panel (MEE-212) is a VIEW of this component's state
   // in a second webview. Everything it shows is projected from values already
   // in scope here; everything it can do comes back as one of three handlers.
@@ -1211,7 +1225,8 @@ export function CaptureSession({ children }: { children: ReactNode }) {
       micMuted: micMute.muted,
       dual, startedAt, name: details.name, folderSeed, eventId: liveEventId,
       source: captions.source, history: captions.history, notes, visuals: visual.entries,
-      assistEnabled: assistEnabledLatched, assists: allAssists, screenshotsRead: SCREENSHOTS_READ },
+      assistEnabled: assistEnabledLatched, assists: allAssists, screenshotsRead: SCREENSHOTS_READ,
+      panelHideKey: panelHide.key },
     { onStop: stop,
       onNote: (text) => setNotes((prev) => [...prev, { id: crypto.randomUUID(), at: new Date(), text }]),
       onCamera: camera.open,
@@ -1248,6 +1263,7 @@ export function CaptureSession({ children }: { children: ReactNode }) {
         });
       },
       onOpenAssist: () => navigate({ module: "assist" }),
+      onHide: panelHide.hide,
       onTrace: (type, data) => { void lifecycleLog(type, data); } },
   );
 
@@ -1271,6 +1287,7 @@ export function CaptureSession({ children }: { children: ReactNode }) {
     setStartedAt(at);
     setEndedAt(null);
     setRecapDismissed(false);
+    setEndedName("");
     // BEFORE start(): its first startup_step is emitted synchronously, so the
     // writer has to be current already. Same instant `startedAt` is set, and
     // derived from the same Date, so the trace file and the event folder can
@@ -1318,6 +1335,15 @@ export function CaptureSession({ children }: { children: ReactNode }) {
     captions.phase === "ended" && !recapDismissed && folderName !== null;
   const durationSeconds =
     startedAt && endedAt ? Math.round((endedAt.getTime() - startedAt.getTime()) / 1000) : 0;
+  // Whether Meetings can open the meeting the recap is about: only while "Index my meetings" is on. Asked each time the
+  // recap opens; until the answer, the recap offers the folder as its main way on.
+  const [recapHasPage, setRecapHasPage] = useState(false);
+  useEffect(() => {
+    if (!showRecap) { setRecapHasPage(false); return; }
+    let live = true;
+    void meetingHasPage().then((has) => { if (live) setRecapHasPage(has); });
+    return () => { live = false; };
+  }, [showRecap]);
 
 
   // Spec §3.2: the Activity REPORTS its status to the shell rather than being
@@ -1368,7 +1394,8 @@ export function CaptureSession({ children }: { children: ReactNode }) {
     const t = setTimeout(() => setDrainExpired(true), DRAIN_MAX_MS);
     return () => clearTimeout(t);
   }, [meetingOver]);
-  const draining = meetingOver && !drainExpired && (!rollupDone || syncStatus === "syncing");
+  // The removal job holds the wait on its own too: after a Clear `meetingOver` is false, and the job is bounded by its own timers.
+  const draining = (meetingOver && !drainExpired && (!rollupDone || syncStatus === "syncing")) || voiceFilesPending;
   // The session word — the old header badge's text, now the shell's (sidebar
   // badge, session strip, quit prompt). The relay's own state
   // ("live", "reconnecting", "interrupted") is shown as-is; the two client-side
@@ -1386,10 +1413,18 @@ export function CaptureSession({ children }: { children: ReactNode }) {
     : starting ? t("capture.header.cancel") : t("capture.header.stop");
   const unsavedWords = addDraft.waiting === null ? undefined : t("capture.add.quit", { name: addDraft.waiting });
   const recording = !starting && (state === "live" || state === "reconnecting" || state === "interrupted") && captions.phase !== "finalizing" && captions.phase !== "ended";
+  // The recording line: the time, the name and how each side's sound is doing.
+  const sides = useSessionHealth({ t, recording, dual, legStatus, degradedLegs: captions.sttDegradedLegs, micMuted: micMute.muted });
+  const recordingSince = recording && startedAt ? startedAt.getTime() : undefined;
+  const shownName = details.name.trim() || undefined;
   useEffect(() => {
     const busy = state !== "disconnected" || draining;
     reportStatus({
       notice: recording ? t("capture.recordingNotice") : undefined,
+      startedAt: recordingSince,
+      name: busy ? shownName : undefined,
+      health: sides.health,
+      warning: sides.warning,
       busy,
       label: statusLabel,
       // `starting` = the relay is up but no genuine `live` yet (MEE-123): the
@@ -1408,20 +1443,20 @@ export function CaptureSession({ children }: { children: ReactNode }) {
     void traceRef.current?.log("status", {
       busy, label: statusLabel ?? null, gatewayLocked: captionStreamOpen, draining, rollupDone, syncStatus,
     });
-  }, [reportStatus, state, draining, statusLabel, starting, stopLabel, captionStreamOpen, rollupDone, syncStatus, unsavedWords, recording, t]);
+  }, [reportStatus, state, draining, statusLabel, starting, stopLabel, captionStreamOpen, rollupDone, syncStatus, unsavedWords, recording, t, recordingSince, shownName, sides]);
 
   // Every identifier the View's JSX references, in the order it reads them.
   // Not memoised: one component, one render is what App did too (§3.2).
   const value: CaptureContextValue = {
     // header (the tabs) and the Hjem current-meeting card
-    isLiveOrFinalizing, starting, view, setView, stop, captions, state, statusLabel, stopLabel,
+    isLiveOrFinalizing, starting, view, setView, stop, captions, state, stopLabel,
     // setup summary + box
     inSession, dualMode, setDualMode, yourLang, theirLang, myLanguages,
     translateTo, setTranslateTo, devices, deviceId, setDeviceId,
-    serverUrl, token, ready, notReadyHintKey, arvidAccount: account, openSettings, meetingOver, onClearAll, onStart,
-    // live meters
-    dual, legStatus, micMuted: micMute.muted, meterRef, themMeterRef, error, warning,
-    accountBalance, buyPhotos: () => { void openAccountBilling(); }, noCreditsToStart: noCreditsToStart(error),
+    serverUrl, token, ready, readyKnown, notReadyHintKey, arvidAccount: account, openSettings, meetingOver, onClearAll, onStart,
+    // the live bar
+    error, warning,
+    accountBalance, buyPhotos: () => { void openAccountBilling(); }, noCreditsToStart: noCreditsToStart(error), notConnectedToStart: notConnectedToStart(error),
     startPayer: payerRefusedStart(error), onStartOwn: () => { armOwnCredits(); onStart(); }, ownCreditsNext,
     // work area
     details, patchDetails, prefillFromCalendar: calendar.prefillFromCalendar, startedAt, notes, setNotes, notesSave,
@@ -1429,13 +1464,14 @@ export function CaptureSession({ children }: { children: ReactNode }) {
     takeScreenshot: () => { void screenshot.take("main"); },
     screenshotNotice: screenshot.notice, openScreenSettings: screenshot.openSettings,
     shortcutRefusedKey: shortcut.refusedKey, shortcutKey: shortcut.registeredKey,
+    panelHidden: panelHide.hidden, showPanel: panelHide.show, panelKey: panelHide.key, panelKeyRefused: panelHide.refusedKey,
     screenshotsRead: SCREENSHOTS_READ, openImages: () => { if (visual.entries.length > 0) setImagesViewOpen(true); },
     assists: allAssists, assistEnabled: assistEnabledLatched,
     // upload / from-a-link tabs
     uploadJobs, uploadSubmit, uploadAppendJob, addedFiles, addDraft,
     syncLibraryFolder: (folder: string) => { meeting.folderComplete(folder); syncLibraryFolder(folder); },
     // header sync state, and the Hjem last-meeting card
-    syncStatus, folderName, transcriptPath, openFolder, durationSeconds,
+    syncStatus, folderName, transcriptPath, openFolder, durationSeconds, endedName,
   };
   return (
     <CaptureContext.Provider value={value}>
@@ -1451,7 +1487,7 @@ export function CaptureSession({ children }: { children: ReactNode }) {
         readImage={visual.readImage} onClose={() => setImagesViewOpen(false)} />
       {showRecap && folderName && (
         <RecapModal
-          folderName={folderName}
+          name={endedName}
           durationSeconds={durationSeconds}
           summaries={captions.summaries}
           sourceLang={yourLang ?? ""}
@@ -1460,6 +1496,9 @@ export function CaptureSession({ children }: { children: ReactNode }) {
           creditsStop={stopAtLimit(accountBalance, captions.endReason, endedAt?.getTime() ?? Date.now())}
           assists={allAssists}
           onOpenFolder={openFolder}
+          onCopySummary={copyText}
+          // The meeting's own page, where everything about it is; the recap steps aside so it does not cover it.
+          onOpenMeeting={recapHasPage ? () => { setRecapDismissed(true); navigate({ module: "meetings", params: { id: folderName } }); } : undefined}
           // Open is a way out of the recap as well: this dialog is rendered
           // by the Activity on EVERY route, so left standing it would cover
           // the Arvid Help page it just sent the user to.

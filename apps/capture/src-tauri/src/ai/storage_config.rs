@@ -1,5 +1,5 @@
 //! The `meetingStorage` block of `ai.json`: where the open build copies finished meetings.
-//! `{ "vendor": "azure", "account": "<storage account>", "container": "<container>", "audio": false }`.
+//! `{ "vendor": "azure", "account": "<storage account>", "container": "<container>" }` (an old `audio` key is accepted and has no effect).
 //! Absent means sync is off. The upload address is built here (`https://<account>.blob.core.windows.net/<container>/`),
 //! never taken from the file, because the bearer token goes to that host: the account and container names are checked,
 //! not trusted, so a full URL, a dot or a path can never be given.
@@ -12,8 +12,6 @@ use super::config::ConfigError;
 pub(crate) struct MeetingStorage {
     pub account: String,
     pub container: String,
-    /// Whether `audio_*` files go up too. Off unless the file says so.
-    pub audio: bool,
 }
 
 impl MeetingStorage {
@@ -58,12 +56,12 @@ pub(crate) fn parse_value(v: &Value) -> Result<Option<MeetingStorage>, ConfigErr
     let Some(container) = b["container"].as_str().filter(|c| container_ok(c)) else {
         return invalid("meetingStorage: the container must be 3 to 63 lowercase letters, digits and single hyphens, starting and ending with a letter or digit");
     };
-    let audio = match &b["audio"] {
-        Value::Null if b.get("audio").is_none() => false,
-        Value::Bool(a) => *a,
-        _ => return invalid("meetingStorage: audio must be true or false"),
-    };
-    Ok(Some(MeetingStorage { account: account.to_string(), container: container.to_string(), audio }))
+    // Accepted and ignored: an old setup file may carry `audio`, and sound files never go up.
+    match b.get("audio") {
+        None | Some(Value::Bool(_)) => {}
+        Some(_) => return invalid("meetingStorage: audio must be true or false"),
+    }
+    Ok(Some(MeetingStorage { account: account.to_string(), container: container.to_string() }))
 }
 
 #[cfg(test)]
@@ -89,11 +87,11 @@ mod tests {
 
     #[test]
     fn the_meeting_storage_table() {
-        let good = |audio| Ok(Some(MeetingStorage { account: "acmearvidmeetings".into(), container: "meetings".into(), audio }));
+        let good = Ok(Some(MeetingStorage { account: "acmearvidmeetings".into(), container: "meetings".into() }));
         assert_eq!(parse("{}"), Ok(None), "absent: sync is off");
         assert_eq!(parse(r#"{"meetingStorage":null}"#), Ok(None), "null is absent");
-        assert_eq!(parse(&block("acmearvidmeetings", "meetings")), good(false), "audio defaults to off");
-        assert_eq!(parse(r#"{"meetingStorage":{"vendor":"azure","account":"acmearvidmeetings","container":"meetings","audio":true}}"#), good(true));
+        assert_eq!(parse(&block("acmearvidmeetings", "meetings")), good, "no audio key");
+        assert_eq!(parse(r#"{"meetingStorage":{"vendor":"azure","account":"acmearvidmeetings","container":"meetings","audio":true}}"#), good, "audio is accepted and ignored");
         let rows: Vec<(String, &str)> = vec![
             (block("Acme", "meetings"), ACCOUNT_WHY),
             (block("ab", "meetings"), ACCOUNT_WHY),
@@ -128,7 +126,7 @@ mod tests {
 
     #[test]
     fn the_base_url_is_built_from_the_two_names() {
-        let s = MeetingStorage { account: "acmearvidmeetings".into(), container: "meetings".into(), audio: false };
+        let s = MeetingStorage { account: "acmearvidmeetings".into(), container: "meetings".into() };
         assert_eq!(s.base_url(), "https://acmearvidmeetings.blob.core.windows.net/meetings/");
     }
 
@@ -148,7 +146,7 @@ mod tests {
             "meetingStorage": { "vendor": "azure", "account": "acmearvidmeetings", "container": "meetings", "audio": false }
         }"#;
         let file = crate::ai::config::parse(json).expect("the whole ai.json parses");
-        assert_eq!(file.meeting_storage, Some(MeetingStorage { account: "acmearvidmeetings".into(), container: "meetings".into(), audio: false }));
+        assert_eq!(file.meeting_storage, Some(MeetingStorage { account: "acmearvidmeetings".into(), container: "meetings".into() }));
     }
 
     #[test]

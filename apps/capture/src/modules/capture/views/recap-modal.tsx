@@ -1,23 +1,23 @@
 // src/modules/capture/views/recap-modal.tsx
-// One-time "Meeting saved" confirmation that pops when a meeting ends. Tells
-// the presenter what was written and where, and offers to open the folder.
-// Pure display — the open-folder action and dismissal are handed in from
-// App.tsx; the recap summaries remain visible behind it. The card is never taller
-// than the window: the heading and the buttons stay, the file rows scroll between them.
+// One-time "Meeting saved" card that pops when a meeting ends: the meeting's name, the summary itself (short, with
+// Show more) and the way on: Open meeting (the meeting's page in Meetings) as the main button, Copy summary, and the
+// folder as a quiet link. With "Index my meetings" off Meetings cannot open the meeting, so the caller gives no
+// `onOpenMeeting` and the folder is the main button. Pure display — the actions and dismissal are handed in by the
+// Activity. The card is never taller than the window: the heading and the buttons stay, the summaries scroll between.
 
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { languageLabel } from "@/modules/capture/lib/languages";
-import { formatDuration, summaryFileName } from "@arvid/core/lib/transcript";
+import { formatDuration } from "@arvid/core/lib/transcript";
 import { isTerminal, type AssistFrame } from "@/modules/capture/lib/assistFrame";
 import { formatCredits } from "@/modules/capture/lib/credits";
 import { Button } from "@/components/ui/button";
 import { useShell, type MessageKey } from "@/shell/services";
 import type { Summary } from "../activity/context";
 
-interface SavedFile {
-  name: string;
-  label: string;
-}
+/** A summary longer than this (characters or lines) is shown cut, with Show more. */
+const SHORT_CHARS = 280;
+const SHORT_LINES = 4;
+const isLong = (text: string) => text.length > SHORT_CHARS || text.split("\n").length > SHORT_LINES;
 
 /** Human-readable notice for an automatic (non-operator) end. Stage words only,
  *  no vendor names. null reasons / a normal operator stop show no notice. */
@@ -26,7 +26,7 @@ const END_REASON_NOTICE: Record<string, MessageKey> = {
 };
 
 export function RecapModal({
-  folderName,
+  name = "",
   durationSeconds,
   summaries,
   sourceLang,
@@ -35,10 +35,13 @@ export function RecapModal({
   transcriptSaved = true,
   assists,
   onOpenFolder,
+  onOpenMeeting,
+  onCopySummary,
   onOpenAssist,
   onClose,
 }: {
-  folderName: string;
+  /** The meeting's name as it was when it ended; "" for none, and the card then says "Meeting saved" alone. */
+  name?: string;
   durationSeconds: number;
   summaries: Summary[];
   sourceLang: string;
@@ -50,6 +53,10 @@ export function RecapModal({
   /** The meeting's Arvid Help asks (MEE-236); the terminal ones are counted. */
   assists: AssistFrame[];
   onOpenFolder?: () => void;
+  /** Opens the meeting's page in Meetings; absent where Meetings cannot open it ("Index my meetings" off). */
+  onOpenMeeting?: () => void;
+  /** Puts a text on the clipboard; resolves true when it took it. */
+  onCopySummary?: (text: string) => Promise<boolean>;
   /** The Activity's navigate to the assist module, where the answers are read. */
   onOpenAssist: () => void;
   onClose: () => void;
@@ -78,19 +85,17 @@ export function RecapModal({
   const targets = summaries.filter((s) => s.lang !== sourceLang);
   const orderedSummaries = source ? [source, ...targets] : targets;
 
-  // The transcript is created on the first final line, so a meeting with no
-  // speech has none. Listed first when there is one, then one summary file per
-  // language.
-  const files: SavedFile[] = [
-    ...(transcriptSaved ? [{ name: "transcript.txt", label: t("capture.recap.sourceTranscript") }] : []),
-    ...orderedSummaries.map((s) => ({
-      name: summaryFileName(s.lang),
-      label:
-        s.lang === sourceLang
-          ? t("capture.recap.summarySource", { language: languageLabel(s.lang, t) })
-          : t("capture.recap.summary", { language: languageLabel(s.lang, t) }),
-    })),
-  ];
+  // The source-language summary first, then the others; each cut to a few lines until Show more.
+  const [more, setMore] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const first = orderedSummaries[0];
+  const copy = first && onCopySummary
+    ? () => { void onCopySummary(first.text).then((ok) => setCopied(ok)); }
+    : undefined;
+  const labelOf = (lang: string) => lang === sourceLang
+    ? t("capture.recap.summarySource", { language: languageLabel(lang, t) })
+    : t("capture.recap.summary", { language: languageLabel(lang, t) });
+  const canMore = !more && orderedSummaries.some((s) => isLong(s.text));
 
   const langCount = orderedSummaries.length;
   const meta = langCount === 0
@@ -116,12 +121,15 @@ export function RecapModal({
       >
         <div className="shrink-0 space-y-1 px-6 pt-6 pb-5">
           <h2 className="text-base font-medium text-foreground">
-            {t("capture.recap.heading")}
+            {name ? t("capture.recap.headingNamed", { name }) : t("capture.recap.heading")}
           </h2>
-          <p className="truncate font-mono text-[11px] tracking-wide text-muted-foreground">
-            {folderName}
-          </p>
-          <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground">
+          {/* A meeting with no name reads "Untitled meeting", never its folder's name. */}
+          {!name && (
+            <p className="truncate text-xs text-muted-foreground">
+              {t("capture.notes.titlePlaceholder")}
+            </p>
+          )}
+          <p className="text-xs text-muted-foreground">
             {meta}
           </p>
           {endNotice && (
@@ -136,24 +144,20 @@ export function RecapModal({
           )}
         </div>
 
-        {(files.length > 0 || assistCount > 0) && (
+        {(orderedSummaries.length > 0 || assistCount > 0) && (
           <div data-testid="recap-scroll" className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain px-6 pb-5">
-            {files.length > 0 && (
-              <ul className="space-y-1.5">
-                {files.map((f) => (
-                  <li
-                    key={f.name}
-                    className="flex items-baseline justify-between gap-3 text-sm"
-                  >
-                    <span className="font-mono text-[13px] text-foreground">
-                      {f.name}
-                    </span>
-                    <span className="truncate text-right text-xs text-muted-foreground">
-                      {f.label}
-                    </span>
-                  </li>
-                ))}
-              </ul>
+            {orderedSummaries.map((s) => (
+              <article key={s.lang} className="space-y-1">
+                <h3 className="text-xs font-medium text-muted-foreground">{labelOf(s.lang)}</h3>
+                <p dir="auto" className={!more ? "line-clamp-4 whitespace-pre-wrap text-sm leading-relaxed text-foreground" : "whitespace-pre-wrap text-sm leading-relaxed text-foreground"}>
+                  {s.text}
+                </p>
+              </article>
+            ))}
+            {canMore && (
+              <button type="button" onClick={() => setMore(true)} className="text-xs font-medium text-foreground hover:underline">
+                {t("capture.recap.showMore")}
+              </button>
             )}
 
             {assistCount > 0 && (
@@ -169,12 +173,27 @@ export function RecapModal({
           </div>
         )}
 
-        <div className="flex shrink-0 justify-end gap-2 px-6 pt-1 pb-6">
+        <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 px-6 pt-1 pb-6">
+          {/* With a page to open, the folder is a quiet link at the left; without one it is the main way on. */}
+          {onOpenMeeting && onOpenFolder && (
+            <button type="button" onClick={onOpenFolder} className="mr-auto text-xs text-muted-foreground hover:text-foreground hover:underline">
+              {t("capture.recap.openFolder")}
+            </button>
+          )}
           <Button variant="ghost" size="sm" onClick={onClose}>
             {t("capture.recap.close")}
           </Button>
-          {onOpenFolder && (
-            <Button variant="outline" size="sm" onClick={onOpenFolder}>
+          {copy && (
+            <Button variant="outline" size="sm" onClick={copy}>
+              {copied ? t("capture.recap.copied") : t("capture.recap.copySummary")}
+            </Button>
+          )}
+          {onOpenMeeting ? (
+            <Button size="sm" onClick={onOpenMeeting}>
+              {t("capture.recap.openMeeting")}
+            </Button>
+          ) : onOpenFolder && (
+            <Button size="sm" onClick={onOpenFolder}>
               {t("capture.recap.openFolder")}
             </Button>
           )}

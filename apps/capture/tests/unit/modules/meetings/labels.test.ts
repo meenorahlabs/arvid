@@ -39,7 +39,7 @@ describe("hitLabel", () => {
   });
   it("an image by its kind and file, a summary by its language, the title passage", () => {
     expect([SCREENSHOT, PHOTO, IMAGES, SUMMARY, SUMMARY_NO_LANG, TITLE].map((x) => hitLabel(x, tEn, "en"))).toEqual([
-      "Screenshot photo_03.png", "Photo photo_01.jpg", "Images, line 2", "Summary · English", "Summary", "Meeting details",
+      "Screenshot 3", "Photo 1", "Images, line 2", "Summary · English", "Summary", "Meeting details",
     ]);
   });
   it("in Norwegian", () => {
@@ -47,8 +47,8 @@ describe("hitLabel", () => {
       "Transkripsjon, 00:14:05, linje 212–215",
       "Notater, 00:20:11, linje 4",
       "Oversettelse · norsk bokmål, 00:14:05, linje 3",
-      "Skjermbilde photo_03.png",
-      "Bilde photo_01.jpg",
+      "Skjermbilde 3",
+      "Bilde 1",
       "Sammendrag · engelsk",
       "Møtedetaljer",
     ]);

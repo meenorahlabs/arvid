@@ -19,12 +19,11 @@ export interface ViewProps {
 
 export interface ModuleDefinition {
   id: ModuleId;
-  /** Sidebar label ("Capture"). A plain string, not a `MessageKey`, on
-   *  purpose: a module's title is a product name, like "Arvid" — the same word
-   *  in every locale — not copy. It is the one user-visible string in the
-   *  contract that does not go through `t`; the quit prompt, the sidebar and
-   *  the session strip all render it as-is. */
-  title: string;
+  /** Sidebar label, a `MessageKey` ("capture.title" reads "Meeting"). The
+   *  quit prompt, the sidebar and the session strip render it through `t`, so
+   *  it follows the locale like every other word; the module id stays as it
+   *  is. */
+  title: MessageKey;
   /** lucide-react is already a dependency. */
   icon: LucideIcon;
   /** The main-area UI, mounted only while this module is the current route.
@@ -104,6 +103,22 @@ export interface ModuleStatus {
   unsaved?: string;
   /** One sentence the session strip shows under the module's label while it is busy; absent when there is nothing to say. */
   notice?: string;
+  /** When what runs began (epoch ms): the session strip counts the time from it. Absent until it really runs. */
+  startedAt?: number;
+  /** The name of what runs (a meeting's name), shown in the session strip; absent when it has none. */
+  name?: string;
+  /** Whether each source of what runs is getting through, in the module's words and order ("Your mic", "Call audio"). */
+  health?: readonly SideHealth[];
+  /** One sentence the session strip shows as a warning while something is wrong (a side dropped out); absent when all is well. */
+  warning?: string;
+}
+
+/** One source of what a module runs and how it is doing: `ok`, `degraded` (partly heard), `muted` (silenced by the
+ *  system) or `down` (not getting through). The module decides the state; the shell only draws it. */
+export interface SideHealth {
+  id: string;
+  label: string;
+  state: "ok" | "degraded" | "muted" | "down";
 }
 
 export interface HomeCard {
@@ -116,7 +131,9 @@ export interface HomeCard {
 export interface PrimaryAction {
   /** A key in the module's own `<id>.*` copy; Hjem renders it through `t`. */
   label: MessageKey;
-  onInvoke: (nav: Navigate) => void;
+  /** `how` is `"record"` when the meeting-detected card's "Start recording" asked: the module opens its setup box
+   *  with the calendar's event applied, as it does without it. */
+  onInvoke: (nav: Navigate, how?: "record") => void;
 }
 
 /** e.g. `{ label: "panel", sourceDir: "modules/capture/panel" }`. `label` is
@@ -166,6 +183,20 @@ export interface MeetingRef {
 export interface MeetingFrame {
   type: string;
   [key: string]: unknown;
+}
+
+/** Whether this computer is connected to the Arvid account, for a module that shows a "not connected" line: the
+ *  shell's own connect (Settings → Account) behind one button. `none` is every setup without an account website
+ *  (the team build, a key file, an own cloud), where there is nothing to connect. */
+export type AccountConnectState = "none" | "notConnected" | "connecting" | "connected";
+export interface AccountConnectService {
+  state: AccountConnectState;
+  /** The account website's short name (`arvid.help`), or null; never the full address. */
+  site: string | null;
+  /** Starts the same connect as Settings: the browser opens the account's website. */
+  connect: () => void;
+  /** Stops waiting for the browser, as Settings' Cancel. */
+  cancel: () => void;
 }
 
 export interface MeetingService {

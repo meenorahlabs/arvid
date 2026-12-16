@@ -56,12 +56,12 @@ describe("the way to the page (open build)", () => {
     expect([button(ADD) !== null, button("Start meeting") !== null, button("Live") !== null, button("Upload a file")]).toEqual([true, true, true, null]);
     await press(ADD);
     expect([onPage(), onCapture()]).toEqual([true, false]);
-    await press("Back to Capture");
+    await press("Back to Meeting");
     expect([onPage(), onCapture()]).toEqual([false, true]);
     await menu(/Home/);
     await press(ADD);
     expect(onPage()).toBe(true);
-    await menu(/Capture/);
+    await menu(/^Meeting(?!s)/);
     expect([onPage(), onCapture()], "the side menu opens Capture itself").toEqual([false, true]);
   });
 
@@ -84,7 +84,7 @@ describe("the way to the page (open build)", () => {
   it("what is not added yet waits with a dot, on both buttons", async () => {
     await mount();
     await withFile();
-    await menu(/Capture/);
+    await menu(/^Meeting(?!s)/);
     expect(button(/Not added yet/)).not.toBeNull();
     await menu(/Home/);
     await press(/Not added yet/);
@@ -116,7 +116,7 @@ describe("the way to the page (open build)", () => {
     await menu(/Home/);
     expect(button(ADD)).toBeNull();
     tauri.relay!.set("disconnected");
-    await menu(/Capture/);
+    await menu(/^Meeting(?!s)/);
     expect(onPage()).toBe(false);
     await press(ADD);
     expect((screen.getByRole("textbox", { name: "Name" }) as HTMLInputElement).value).toBe("Memo");
@@ -147,7 +147,7 @@ describe("quitting with something not added yet (open build)", () => {
     await settle();
     tauri.emit("menu:quit");
     const words = screen.getByRole("dialog").textContent;
-    expect(words).toContain("Capture is still running. End it and quit?");
+    expect(words).toContain("Meeting is still running. End it and quit?");
     expect(words).toContain(QUESTION);
   });
 

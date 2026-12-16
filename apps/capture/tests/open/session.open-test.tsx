@@ -102,7 +102,7 @@ describe("a whole meeting in the open build", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /start meeting/i }));
     fireEvent.click(screen.getByRole("button", { name: "In the room" }));
-    const startButtons = screen.getAllByRole("button", { name: /start meeting/i });
+    const startButtons = screen.getAllByRole("button", { name: /start recording/i });
     fireEvent.click(startButtons[startButtons.length - 1]);
 
     await waitFor(() => expect(fakes.calls).toContain("ai_live_start"));
@@ -132,7 +132,7 @@ describe("a whole meeting in the open build", () => {
     await settle();
     fireEvent.click(screen.getByRole("button", { name: /start meeting/i }));
     fireEvent.click(screen.getByRole("button", { name: "In the room" }));
-    const startButtons = screen.getAllByRole("button", { name: /start meeting/i });
+    const startButtons = screen.getAllByRole("button", { name: /start recording/i });
     fireEvent.click(startButtons[startButtons.length - 1]);
     await waitFor(() => expect(fakes.handlers.has("ai:live")).toBe(true));
     await settle();
@@ -157,7 +157,7 @@ describe("a whole meeting in the open build", () => {
     await settle();
     fireEvent.click(screen.getByRole("button", { name: /start meeting/i }));
     fireEvent.click(screen.getByRole("button", { name: "In the room" }));
-    const startButtons = screen.getAllByRole("button", { name: /start meeting/i });
+    const startButtons = screen.getAllByRole("button", { name: /start recording/i });
     fireEvent.click(startButtons[startButtons.length - 1]);
     await waitFor(() => expect(fakes.handlers.has("ai:live")).toBe(true));
     await settle();
@@ -199,7 +199,7 @@ describe("a whole meeting in the open build", () => {
       fireEvent.click(screen.getByRole("button", { name: /start meeting/i }));
       fireEvent.click(screen.getByRole("button", { name: "Online call" }));
       fireEvent.click(screen.getAllByRole("button", { name: "English" }).at(-1)!);
-      const startButtons = screen.getAllByRole("button", { name: /start meeting/i });
+      const startButtons = screen.getAllByRole("button", { name: /start recording/i });
       fireEvent.click(startButtons[startButtons.length - 1]);
       await waitFor(() => expect(workers.length).toBe(2));
       await say("you", "final", "Hei.");

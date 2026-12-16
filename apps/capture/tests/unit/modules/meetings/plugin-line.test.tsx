@@ -39,7 +39,6 @@ describe("the Meetings screen's Claude line", () => {
   it("sits right under the search box, before the filters, while the box is empty", async () => {
     await mount();
     const hint = line()!.closest('[data-slot="plugin-hint"]')!;
-    expect(hint.getAttribute("data-form")).toBe("line");
     expect(box().nextElementSibling).toBe(hint);
     expect(hint.compareDocumentPosition(screen.getByRole("group", { name: "Filters" })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });

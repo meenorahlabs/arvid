@@ -253,7 +253,8 @@ export function useUploadJobs(baseUrl: string, token: string, deps: Deps = {}): 
         } catch { /* a missing summary is non-fatal */ }
       }
       try {
-        await save.saveUploadResult(job.folderName, { transcript, translations, summaries });
+        const kept = await save.saveUploadResult(job.folderName, { transcript, translations, summaries });
+        if (kept) trace({ step: "voice_files", jobId: job.id, ...kept });
       } catch (e) {
         fail(job.id, "save-result", e);   // a local write error: retrying every 2 s would not help
         return;

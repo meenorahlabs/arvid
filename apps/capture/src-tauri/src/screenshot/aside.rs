@@ -104,7 +104,7 @@ pub(crate) async fn aside_while<A: Aside, T>(
             }
         }
     }
-    if hid_panel && !ended {
+    if hid_panel && !ended && !state.panel_by_hand() {
         aside.show_panel_if(epoch).await;
     }
     match done {

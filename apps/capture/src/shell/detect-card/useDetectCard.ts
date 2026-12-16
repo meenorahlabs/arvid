@@ -1,8 +1,14 @@
 // The card webview's whole state and wire (MEE-276): one payload in
-// (`detect:show`, from Rust), five GLOBAL emits out (Rust `listen_any`s them —
+// (`detect:show`, from Rust), six GLOBAL emits out (Rust `listen_any`s them —
 // main is not involved, so the card works with main hidden or closed), and
 // the 15 s timeout. Rust owns the authoritative hides (session ended,
 // Arvid busy, a 30 s belt); this timer only says "nobody answered".
+//
+// The line: when a card shows it asks main what the setup box
+// will have chosen (`detect:line-wanted`, global, with its key and whether its event has
+// a video link) and main answers to this window (`detect:line`, the same key
+// and the line, or `null`). An answer for another key is an old card's and is
+// dropped. No answer leaves the card as it was without one.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { emit, listen } from "@tauri-apps/api/event";
 
@@ -18,13 +24,17 @@ export const CARD_TIMEOUT_MS = 15_000;
 
 export interface DetectCardState {
   payload: CardPayload | null;
-  start: () => void;
+  /** What the box will have chosen, from main; `null` until it answers, or when a new meeting is missing a choice. */
+  line: string | null;
+  /** [Start meeting]: open the box with the choices already in it. */
+  record: () => void;
   notNow: () => void;
   mute: () => void;
 }
 
 export function useDetectCard(): DetectCardState {
   const [payload, setPayload] = useState<CardPayload | null>(null);
+  const [line, setLine] = useState<string | null>(null);
   const payloadRef = useRef<CardPayload | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -36,6 +46,7 @@ export function useDetectCard(): DetectCardState {
     clearTimer();
     payloadRef.current = null;
     setPayload(null);
+    setLine(null);
     if (p) void emit(event, { key: p.key, ...(p.event ? { eventId: p.event.id } : {}), ...extra }).catch(() => {});
   }, []);
   /** Rust took the window down (the app let go, Arvid got busy, Settings
@@ -44,6 +55,7 @@ export function useDetectCard(): DetectCardState {
     clearTimer();
     payloadRef.current = null;
     setPayload(null);
+    setLine(null);
   }, []);
 
   useEffect(() => {
@@ -54,10 +66,17 @@ export function useDetectCard(): DetectCardState {
         listen<CardPayload>("detect:show", (e) => {
           payloadRef.current = e.payload;
           setPayload(e.payload);
+          setLine(null);
           clearTimer();
           timer.current = setTimeout(() => close("detect:closed"), CARD_TIMEOUT_MS);
+          void emit("detect:line-wanted", { key: e.payload.key, online: (e.payload.source ?? "mic") === "mic" || e.payload.event?.conference != null }).catch(() => {});
         }),
         listen("detect:hide", drop),
+        listen<unknown>("detect:line", (e) => {
+          const p = e.payload as { key?: unknown; line?: unknown } | null;
+          if (!p || p.key !== payloadRef.current?.key) return;
+          setLine(typeof p.line === "string" && p.line !== "" ? p.line : null);
+        }),
       ]);
       if (disposed) { for (const un of uns) un(); return; }
       unlistens = uns;
@@ -70,7 +89,8 @@ export function useDetectCard(): DetectCardState {
 
   return {
     payload,
-    start: useCallback(() => close("detect:start"), [close]),
+    line,
+    record: useCallback(() => close("detect:record"), [close]),
     notNow: useCallback(() => close("detect:not-now"), [close]),
     // A calendar card has no ⋯ and Rust refuses its key; this is the webview's half.
     mute: useCallback(() => {

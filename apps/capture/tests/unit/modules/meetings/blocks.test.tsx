@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // The Images section of the meeting page as picture blocks (Ruling 7) over the fake client: one block per visual.txt
-// line, in order, each with its heading (time · file name) and a divider before every block but the first; a photo is
+// line, in order, each with its heading (time · "Photo n", never the file name) and a divider before every block but the first; a photo is
 // one paragraph; a screenshot's naming line, its text lines and its look are separate parts, the look in a quieter
 // style; two parts are a naming line and a text line; an empty body is a heading alone; a line without the head is a
 // block without a heading; the text is drawn as text, never markup; a hit on a picture's line marks that block's parts
@@ -58,7 +58,7 @@ async function fromHit(h: ReturnType<typeof hit>) {
   await act(async () => { fireEvent.change(screen.getByRole("searchbox", { name: "Search meetings" }), { target: { value: "basic" } }); });
   await act(async () => { await vi.advanceTimersByTimeAsync(250); });
   await flush();
-  await click(within(screen.getByRole("list", { name: "Hits" })).getByRole("button", { name: /^Screenshot photo_02\.png/ }));
+  await click(within(screen.getByRole("list", { name: "Hits" })).getByRole("button", { name: /^Screenshot 2(?!\d)/ }));
 }
 const images = () => within(screen.getByRole("article", { name: FJORDLYS.title })).getByRole("region", { name: "Images" });
 const blocks = () => Array.from(images().querySelectorAll<HTMLElement>("[data-line]"));
@@ -74,7 +74,7 @@ describe("the picture blocks", () => {
   it("each line of the file is its own block, in order, with its heading and a divider before every block but the first", async () => {
     await fromList();
     expect(blocks().map((b) => b.getAttribute("data-line"))).toEqual(["1", "2", "3", "4", "5"]);
-    expect(blocks().map(heading)).toEqual(["00:20:00 · photo_01.jpg", "00:31:10 · photo_02.png", "00:35:00 · photo_03.png", null, "00:41:00 · photo_05.jpg"]);
+    expect(blocks().map(heading)).toEqual(["00:20:00 · Photo 1", "00:31:10 · Photo 2", "00:35:00 · Photo 3", null, "00:41:00 · Photo 5"]);
     expect(images().querySelectorAll("hr")).toHaveLength(4);
     for (const b of blocks().slice(1)) expect(b.previousElementSibling?.tagName, b.getAttribute("data-line")!).toBe("HR");
     expect(blocks()[0].previousElementSibling?.tagName).not.toBe("HR");
@@ -109,7 +109,7 @@ describe("the picture blocks", () => {
 
   it("an empty body is its heading alone", async () => {
     await fromList();
-    expect(heading(block(5))).toBe("00:41:00 · photo_05.jpg");
+    expect(heading(block(5))).toBe("00:41:00 · Photo 5");
     expect(parts(block(5))).toEqual([]);
   });
 

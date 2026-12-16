@@ -22,7 +22,7 @@ const wait = async (ms: number) => {
 };
 
 const REFUSED = "Arvid cannot read your meetings folder. On a Mac, allow it in System Settings > Privacy & Security > Files & Folders by turning on Arvid there.";
-const EMPTY = "No meetings yet. Meetings you record or upload in Capture show up here.";
+const EMPTY = "No meetings yet. Meetings you record or add show up here.";
 const UNAVAILABLE = "Search is not available right now. Restart Arvid to try again.";
 const FAILED = "Arvid could not read the search index just now. Try again in a moment.";
 

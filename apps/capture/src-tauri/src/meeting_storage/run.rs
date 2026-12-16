@@ -43,7 +43,7 @@ pub(crate) trait StorageIo {
     /// `meeting.json` as text and its modification time (unix seconds), if the folder has one.
     fn meeting_json(&self, folder: &Path) -> Option<(String, i64)>;
     /// The names `plan::allowed` lets through, each with its md5 (base64).
-    async fn list(&self, folder: &Path, audio: bool) -> Result<Vec<(String, String)>, String>;
+    async fn list(&self, folder: &Path) -> Result<Vec<(String, String)>, String>;
     fn read_marker(&self, folder: &Path) -> Marker;
     /// Written to a temporary file, then renamed over the old one.
     fn write_marker(&self, folder: &Path, marker: &Marker) -> Result<(), String>;
@@ -139,7 +139,7 @@ fn latch_off(io: &impl StorageIo, session: u64, code: String, uploaded: u32, fai
 }
 
 /// One folder. `folder_name` is its name under the events folder and `folder` its resolved path.
-pub(crate) async fn sync_folder(io: &impl StorageIo, base: &str, folder_name: &str, folder: &Path, audio: bool) -> FolderResult {
+pub(crate) async fn sync_folder(io: &impl StorageIo, base: &str, folder_name: &str, folder: &Path) -> FolderResult {
     if !plan::folder_ok(folder_name) {
         io.trace("storage sync: skipped (not a plain folder name)");
         return FolderResult::skipped("folder-name");
@@ -155,7 +155,7 @@ pub(crate) async fn sync_folder(io: &impl StorageIo, base: &str, folder_name: &s
         io.trace("storage sync: skipped (not recorded by this build)");
         return FolderResult::skipped("not-ours");
     }
-    let listing = match io.list(folder, audio).await {
+    let listing = match io.list(folder).await {
         Ok(l) => l,
         Err(_) => {
             io.trace("storage sync: the folder could not be listed");
@@ -163,7 +163,7 @@ pub(crate) async fn sync_folder(io: &impl StorageIo, base: &str, folder_name: &s
         }
     };
     let mut marker = io.read_marker(folder);
-    let todo = plan::to_upload(&listing, &marker, audio);
+    let todo = plan::to_upload(&listing, &marker);
     // Nothing to send is `synced` only when the marker blob is up as well: a marker whose upload failed goes up alone.
     if todo.is_empty() && !marker.blob_stale() {
         return FolderResult { status: "synced", uploaded: 0, failed: 0, code: None };
@@ -230,7 +230,7 @@ pub(crate) async fn sync_folder(io: &impl StorageIo, base: &str, folder_name: &s
 
 /// The launch sweep: every folder of `names` that started after `since` (or already holds a marker), except
 /// `exclude`, one after the other. The result is the worst status over the folders it tried; a latch ends the sweep.
-pub(crate) async fn sweep(io: &impl StorageIo, base: &str, names: Vec<String>, since: i64, audio: bool, exclude: Option<&str>) -> FolderResult {
+pub(crate) async fn sweep(io: &impl StorageIo, base: &str, names: Vec<String>, since: i64, exclude: Option<&str>) -> FolderResult {
     let mut total = FolderResult { status: "synced", uploaded: 0, failed: 0, code: None };
     let mut names = names;
     names.sort();
@@ -254,7 +254,7 @@ pub(crate) async fn sweep(io: &impl StorageIo, base: &str, names: Vec<String>, s
         if !plan::sweep_includes(plan::started_at(&meeting, mtime), since, has_marker) {
             continue;
         }
-        let r = sync_folder(io, base, &name, &folder, audio).await;
+        let r = sync_folder(io, base, &name, &folder).await;
         total.uploaded += r.uploaded;
         total.failed += r.failed;
         if r.rank() > total.rank() {
@@ -334,8 +334,8 @@ mod tests {
         fn put_names(&self) -> Vec<String> {
             self.puts.borrow().iter().map(|p| p.0.clone()).collect()
         }
-        fn run(&self, audio: bool) -> FolderResult {
-            block_on(sync_folder(self, BASE, FOLDER, Path::new("/events/f"), audio))
+        fn run(&self) -> FolderResult {
+            block_on(sync_folder(self, BASE, FOLDER, Path::new("/events/f")))
         }
         fn marker_files(&self) -> Vec<String> {
             self.marker.borrow().files.keys().cloned().collect()
@@ -372,7 +372,7 @@ mod tests {
         fn meeting_json(&self, _folder: &Path) -> Option<(String, i64)> {
             self.meeting.borrow().clone()
         }
-        async fn list(&self, _folder: &Path, _audio: bool) -> Result<Vec<(String, String)>, String> {
+        async fn list(&self, _folder: &Path) -> Result<Vec<(String, String)>, String> {
             self.lists.set(self.lists.get() + 1);
             Ok(self.listing.borrow().clone())
         }
@@ -400,12 +400,12 @@ mod tests {
     #[test]
     fn a_good_folder_uploads_in_order_and_the_marker_last() {
         let f = Fake::new(&[FILES[0], FILES[1], FILES[2], FILES[3], ("assist.txt", "A"), ("audio_you.mp3", "U")]);
-        let r = f.run(false);
+        let r = f.run();
         assert_eq!(r, FolderResult { status: "synced", uploaded: 4, failed: 0, code: None });
         assert_eq!(
             *f.log.borrow(),
             ["put:meeting.json", "marker:1", "put:notes.txt", "marker:2", "put:transcript.txt", "marker:3", "put:photo_01.jpg", "marker:4", "put:storage-sync.json", "marker:4"],
-            "text, then photos; the marker is written after each file and goes up last; assist.txt and the off audio never"
+            "text, then photos; the marker is written after each file and goes up last; assist.txt and the sound never"
         );
         let first = &f.puts.borrow()[0];
         assert_eq!(first.1, format!("/meetings/kari@example.com/{FOLDER}/meeting.json"));
@@ -414,7 +414,7 @@ mod tests {
         assert_eq!(*f.token_calls.borrow(), [false], "one token for the pass");
         // Nothing changed: the next pass sends nothing, not even the marker.
         let before = f.puts.borrow().len();
-        assert_eq!(f.run(false), FolderResult { status: "synced", uploaded: 0, failed: 0, code: None });
+        assert_eq!(f.run(), FolderResult { status: "synced", uploaded: 0, failed: 0, code: None });
         assert_eq!(f.puts.borrow().len(), before);
     }
 
@@ -423,19 +423,19 @@ mod tests {
         let f = Fake::new(&FILES);
         // The service goes away on the second file: the pass ends with the first one in the marker.
         f.answer("notes.txt", &[(Some(503), None), (Some(503), None), (Some(503), None)]);
-        let r = f.run(false);
+        let r = f.run();
         assert_eq!(r.status, "partial");
         assert_eq!(f.marker_files(), ["meeting.json"]);
         assert!(!f.put_names().contains(&"storage-sync.json".to_string()), "the marker blob goes up only after a whole pass");
         f.puts.borrow_mut().clear();
         // The next pass (a restart would read the same marker from disk) sends only the rest.
-        let r = f.run(false);
+        let r = f.run();
         assert_eq!(r, FolderResult { status: "synced", uploaded: 3, failed: 0, code: None });
         assert_eq!(f.put_names(), ["notes.txt", "transcript.txt", "photo_01.jpg", "storage-sync.json"]);
         // A file edited after its upload goes up again, alone.
         f.puts.borrow_mut().clear();
         f.listing.borrow_mut()[0].1 = "T2".into();
-        assert_eq!(f.run(false).uploaded, 1);
+        assert_eq!(f.run().uploaded, 1);
         assert_eq!(f.put_names(), ["transcript.txt", "storage-sync.json"]);
         assert_eq!(f.marker.borrow().files["transcript.txt"].md5_b64, "T2");
     }
@@ -444,42 +444,42 @@ mod tests {
     fn a_failed_marker_blob_goes_up_on_the_next_pass() {
         let f = Fake::new(&FILES);
         f.answer("storage-sync.json", &[(Some(503), None), (Some(503), None), (Some(503), None)]);
-        let r = f.run(false);
+        let r = f.run();
         assert_eq!((r.status, r.uploaded, r.failed), ("partial", 4, 1), "every file is up, the marker blob is not");
         assert!(f.marker.borrow().sent.is_none(), "not recorded as sent");
         // Second pass: every file matches, so only the marker goes up, and then the folder is synced.
         f.puts.borrow_mut().clear();
-        let r = f.run(false);
+        let r = f.run();
         assert_eq!(r, FolderResult { status: "synced", uploaded: 0, failed: 0, code: None });
         assert_eq!(f.put_names(), ["storage-sync.json"]);
         assert_eq!(f.marker.borrow().sent, Some(f.marker.borrow().digest()));
         // Third pass: nothing goes up.
         f.puts.borrow_mut().clear();
-        assert_eq!(f.run(false), FolderResult { status: "synced", uploaded: 0, failed: 0, code: None });
+        assert_eq!(f.run(), FolderResult { status: "synced", uploaded: 0, failed: 0, code: None });
         assert!(f.puts.borrow().is_empty());
         // A marker file from an older build (no `sent`) goes up once, and a failing marker-only pass is partial.
         let f = Fake::new(&FILES);
-        f.run(false);
+        f.run();
         f.marker.borrow_mut().sent = None;
         f.answer("storage-sync.json", &[(Some(503), None), (Some(503), None), (Some(503), None)]);
-        assert_eq!(f.run(false).status, "partial");
+        assert_eq!(f.run().status, "partial");
     }
 
     #[test]
     fn an_edited_file_whose_marker_blob_failed_sends_the_marker_next_pass() {
         let f = Fake::new(&FILES);
-        assert_eq!(f.run(false).status, "synced");
+        assert_eq!(f.run().status, "synced");
         assert!(f.marker.borrow().sent.is_some(), "the marker blob is up and recorded");
         // One file is edited; its upload works but the marker blob fails: the pass is partial.
         f.listing.borrow_mut()[0].1 = "T2".into();
         f.puts.borrow_mut().clear();
         f.answer("storage-sync.json", &[(Some(503), None), (Some(503), None), (Some(503), None)]);
-        let r = f.run(false);
+        let r = f.run();
         assert_eq!((r.status, r.uploaded, r.failed), ("partial", 1, 1));
         assert_eq!(f.put_names(), ["transcript.txt", "storage-sync.json", "storage-sync.json", "storage-sync.json"], "the marker blob is tried three times");
         // The next pass: every file matches, `sent` is set but from the older list, so only the marker goes up.
         f.puts.borrow_mut().clear();
-        let r = f.run(false);
+        let r = f.run();
         assert_eq!(r, FolderResult { status: "synced", uploaded: 0, failed: 0, code: None });
         assert_eq!(f.put_names(), ["storage-sync.json"]);
         assert_eq!(f.marker.borrow().sent, Some(f.marker.borrow().digest()));
@@ -490,7 +490,7 @@ mod tests {
         // 401, then the fresh token works.
         let f = Fake::new(&[FILES[1]]);
         f.answer("meeting.json", &[(Some(401), Some("InvalidAuthenticationInfo"))]);
-        assert_eq!(f.run(false).status, "synced");
+        assert_eq!(f.run().status, "synced");
         assert_eq!(*f.token_calls.borrow(), [false, true], "one forced refresh");
         let tokens: Vec<_> = f.puts.borrow().iter().map(|p| p.2.clone()).collect();
         assert_eq!(&tokens[..2], ["tok", "fresh"], "the retry carries the fresh token");
@@ -498,14 +498,14 @@ mod tests {
         // 401 again after the fresh token: off, with the code, for this sign-in.
         let f = Fake::new(&FILES);
         f.answer("meeting.json", &[(Some(401), None), (Some(401), Some("InvalidAuthenticationInfo"))]);
-        let r = f.run(false);
+        let r = f.run();
         assert_eq!(r, FolderResult { status: "off", uploaded: 0, failed: 0, code: Some("InvalidAuthenticationInfo".into()) });
         assert_eq!(*f.token_calls.borrow(), [false, true], "no second fresh token");
         assert_eq!(*f.latch.borrow(), Some(Latch { session: 1, code: "InvalidAuthenticationInfo".into() }));
         // The next call does nothing at all.
         f.puts.borrow_mut().clear();
         f.token_calls.borrow_mut().clear();
-        assert_eq!(f.run(false).status, "off");
+        assert_eq!(f.run().status, "off");
         assert!(f.puts.borrow().is_empty() && f.token_calls.borrow().is_empty());
     }
 
@@ -513,7 +513,7 @@ mod tests {
     fn a_403_latches_with_its_code_and_stops_the_pass() {
         let f = Fake::new(&FILES);
         f.answer("notes.txt", &[(Some(403), Some("AuthorizationPermissionMismatch"))]);
-        let r = f.run(false);
+        let r = f.run();
         assert_eq!(r, FolderResult { status: "off", uploaded: 1, failed: 0, code: Some("AuthorizationPermissionMismatch".into()) });
         assert_eq!(f.put_names(), ["meeting.json", "notes.txt"], "the pass stops at the refusal");
         assert_eq!(f.latch.borrow().as_ref().map(|l| l.code.as_str()), Some("AuthorizationPermissionMismatch"));
@@ -524,9 +524,9 @@ mod tests {
     fn a_404_latches() {
         let f = Fake::new(&[FILES[1]]);
         f.answer("meeting.json", &[(Some(404), Some("ContainerNotFound"))]);
-        assert_eq!(f.run(false).code.as_deref(), Some("ContainerNotFound"));
+        assert_eq!(f.run().code.as_deref(), Some("ContainerNotFound"));
         assert!(f.latch.borrow().is_some());
-        assert_eq!(f.run(false).status, "off");
+        assert_eq!(f.run().status, "off");
         assert_eq!(f.puts.borrow().len(), 1);
     }
 
@@ -534,7 +534,7 @@ mod tests {
     fn a_503_is_retried_after_1s_and_5s_then_the_file_fails_and_the_pass_is_partial() {
         let f = Fake::new(&FILES);
         f.answer("meeting.json", &[(Some(503), Some("ServerBusy")), (Some(503), Some("ServerBusy")), (Some(503), Some("ServerBusy"))]);
-        let r = f.run(false);
+        let r = f.run();
         assert_eq!(r, FolderResult { status: "partial", uploaded: 0, failed: 1, code: Some("ServerBusy".into()) });
         assert_eq!(f.put_names(), ["meeting.json"; 3], "three tries in all");
         assert_eq!(*f.sleeps.borrow(), [Duration::from_secs(1), Duration::from_secs(5)]);
@@ -542,7 +542,7 @@ mod tests {
         // A network error and a 429 are the same kind of failure; the third try can succeed.
         let f = Fake::new(&[FILES[1]]);
         f.answer("meeting.json", &[(None, None), (Some(429), None)]);
-        assert_eq!(f.run(false).status, "synced");
+        assert_eq!(f.run().status, "synced");
         assert_eq!(f.put_names().len(), 4, "two failures, the success, and the marker");
         assert_eq!(*f.sleeps.borrow(), [Duration::from_secs(1), Duration::from_secs(5)]);
     }
@@ -551,7 +551,7 @@ mod tests {
     fn a_400_fails_that_file_and_the_pass_goes_on() {
         let f = Fake::new(&FILES);
         f.answer("notes.txt", &[(Some(400), Some("Md5Mismatch"))]);
-        let r = f.run(false);
+        let r = f.run();
         assert_eq!(r, FolderResult { status: "partial", uploaded: 3, failed: 1, code: Some("Md5Mismatch".into()) });
         assert_eq!(f.marker_files(), ["meeting.json", "photo_01.jpg", "transcript.txt"]);
         assert!(!f.put_names().contains(&"storage-sync.json".to_string()));
@@ -562,23 +562,23 @@ mod tests {
     fn a_refused_storage_token_latches_and_an_offline_one_does_not() {
         let f = Fake::new(&FILES);
         f.token_then(Err(StorageDenied::Refused("AADSTS65001".into())));
-        let r = f.run(false);
+        let r = f.run();
         assert_eq!(r, FolderResult { status: "off", uploaded: 0, failed: 0, code: Some("AADSTS65001".into()) });
         assert_eq!(*f.latch.borrow(), Some(Latch { session: 1, code: "AADSTS65001".into() }));
         assert!(f.puts.borrow().is_empty());
         // Offline: partial, no latch, and the next pass works.
         let f = Fake::new(&FILES);
         f.token_then(Err(StorageDenied::Offline("token: error sending request for url (https://login.example/x)".into())));
-        let r = f.run(false);
+        let r = f.run();
         assert_eq!(r, FolderResult { status: "partial", uploaded: 0, failed: 4, code: None });
         assert!(f.latch.borrow().is_none());
         assert!(f.traces.borrow().iter().all(|t| !t.contains("https://")), "no URL in a trace");
-        assert_eq!(f.run(false).status, "synced");
+        assert_eq!(f.run().status, "synced");
         // Not signed in, not Microsoft, server mode: off, but nothing is remembered.
         for d in [StorageDenied::NotSignedIn, StorageDenied::NotMicrosoft, StorageDenied::DirectOff] {
             let f = Fake::new(&FILES);
             f.token_then(Err(d));
-            assert_eq!(f.run(false), FolderResult::off(None));
+            assert_eq!(f.run(), FolderResult::off(None));
             assert!(f.latch.borrow().is_none());
         }
     }
@@ -587,10 +587,10 @@ mod tests {
     fn a_latch_clears_on_a_new_sign_in_session() {
         let f = Fake::new(&[FILES[1]]);
         f.answer("meeting.json", &[(Some(403), Some("AuthorizationPermissionMismatch"))]);
-        assert_eq!(f.run(false).status, "off");
-        assert_eq!(f.run(false).status, "off", "same sign-in: still off");
+        assert_eq!(f.run().status, "off");
+        assert_eq!(f.run().status, "off", "same sign-in: still off");
         f.session.set(2);
-        let r = f.run(false);
+        let r = f.run();
         assert_eq!(r.status, "synced", "a new sign-in tries again");
         assert!(f.latch.borrow().is_none());
         // A latch set by a pass that was running when the person signed in again is stale at once.
@@ -604,7 +604,7 @@ mod tests {
         for meeting in [r#"{"schemaVersion":1}"#, r#"{"recordedBy":"arvid-capture"}"#, "not json"] {
             let f = Fake::new(&FILES);
             *f.meeting.borrow_mut() = Some((meeting.into(), 0));
-            let r = f.run(false);
+            let r = f.run();
             assert_eq!(r, FolderResult { status: "skipped", uploaded: 0, failed: 0, code: Some("not-ours".into()) }, "{meeting}");
             assert_eq!(f.lists.get(), 0, "never listed");
             assert!(f.token_calls.borrow().is_empty() && f.puts.borrow().is_empty());
@@ -612,25 +612,21 @@ mod tests {
         }
         let f = Fake::new(&FILES);
         *f.meeting.borrow_mut() = None;
-        assert_eq!(f.run(false).status, "skipped");
+        assert_eq!(f.run().status, "skipped");
         // A name that climbs out is skipped before anything is read.
         let f = Fake::new(&FILES);
-        let r = block_on(sync_folder(&f, BASE, "../x", Path::new("/events/../x"), false));
+        let r = block_on(sync_folder(&f, BASE, "../x", Path::new("/events/../x")));
         assert_eq!(r.status, "skipped");
         assert_eq!(f.lists.get(), 0);
     }
 
     #[test]
-    fn audio_goes_up_only_when_on() {
+    fn sound_never_goes_up() {
         let with_audio = [FILES[1], ("audio_you.mp3", "U"), ("audio_them.mp3", "H")];
         let f = Fake::new(&with_audio);
         // The fake lists everything it is given; the plan filters, as the real listing does.
-        f.run(false);
-        assert_eq!(f.put_names(), ["meeting.json", "storage-sync.json"]);
-        let f = Fake::new(&with_audio);
-        let r = f.run(true);
-        assert_eq!(r.uploaded, 3);
-        assert_eq!(f.put_names(), ["meeting.json", "audio_them.mp3", "audio_you.mp3", "storage-sync.json"]);
+        f.run();
+        assert_eq!(f.put_names(), ["meeting.json", "storage-sync.json"], "no sound goes up, whatever the folder holds");
     }
 
     fn sweep_fake() -> Fake {
@@ -640,7 +636,7 @@ mod tests {
     }
 
     fn run_sweep(f: &Fake, names: &[&str], since: i64, exclude: Option<&str>) -> FolderResult {
-        block_on(sweep(f, BASE, names.iter().map(|n| n.to_string()).collect(), since, false, exclude))
+        block_on(sweep(f, BASE, names.iter().map(|n| n.to_string()).collect(), since, exclude))
     }
 
     #[test]

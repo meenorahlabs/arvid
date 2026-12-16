@@ -58,7 +58,7 @@ const NOTICE_KEY: Record<CameraNotice, MessageKey> = {
  *  it reads on every variant and greys with a disabled one; hidden from the
  *  accessible name, which `aria-keyshortcuts` on the button replaces. */
 function Key({ label }: { label: string }) {
-  return <kbd aria-hidden="true" className="ml-1.5 font-sans text-[10px] font-normal opacity-60">{label}</kbd>;
+  return <kbd aria-hidden="true" className="ml-1.5 font-sans text-xs font-normal opacity-60">{label}</kbd>;
 }
 
 export function CameraModal({ camera }: { camera: CameraValue }) {
@@ -184,8 +184,8 @@ export function CameraModal({ camera }: { camera: CameraValue }) {
               <option key={d.deviceId} value={d.deviceId}>{d.label || d.deviceId}</option>
             ))}
           </select>
-          <p className="font-mono text-[10px] text-muted-foreground">{t("capture.camera.continuity")}</p>
-          <p role="status" className="min-h-[1lh] font-mono text-[10px] text-amber-700">
+          <p className="text-xs text-muted-foreground">{t("capture.camera.continuity")}</p>
+          <p role="status" className="min-h-[1lh] text-xs text-amber-700">
             {camera.notice && t(NOTICE_KEY[camera.notice])}
           </p>
         </div>

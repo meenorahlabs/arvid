@@ -11,8 +11,6 @@ use serde_json::Value;
 /// which this name contains. It is not on the closed sync's allowlist, and it is not on this one's either.
 pub(crate) const MARKER: &str = "storage-sync.json";
 
-const AUDIO_EXT: [&str; 5] = ["mp3", "m4a", "wav", "ogg", "webm"];
-
 fn lang_ok(l: &str) -> bool {
     let (primary, region) = match l.split_once('-') {
         Some((p, r)) => (p, Some(r)),
@@ -29,29 +27,21 @@ fn photo(name: &str) -> bool {
     (2..=4).contains(&digits.len()) && digits.chars().all(|c| c.is_ascii_digit()) && matches!(ext, "jpg" | "png")
 }
 
-fn audio(name: &str) -> bool {
-    let Some(rest) = name.strip_prefix("audio_") else { return false };
-    let Some((stem, ext)) = rest.rsplit_once('.') else { return false };
-    !stem.is_empty() && stem.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-')) && AUDIO_EXT.contains(&ext)
-}
-
-/// The names a meeting folder may upload: the record's text files, the photos, and the audio only when it is on.
-pub(crate) fn allowed(name: &str, audio_on: bool) -> bool {
+/// The names a meeting folder may upload: the record's text files and the photos. Never a sound file.
+pub(crate) fn allowed(name: &str) -> bool {
     match name {
         "meeting.json" | "transcript.txt" | "notes.txt" | "visual.txt" => true,
         _ => {
             name.strip_prefix("summary_").and_then(|r| r.strip_suffix(".txt")).is_some_and(lang_ok)
                 || photo(name)
-                || (audio_on && audio(name))
         }
     }
 }
 
-/// Text first (the record itself, small), then audio, then photos, each tier sorted: the same order as the closed
-/// sync's `planFolderSync`, so a pass cut short leaves the heavy files behind.
+/// Text first (the record itself, small), then photos, each tier sorted, so a pass cut short leaves the heavy files behind.
 pub(crate) fn order(mut names: Vec<String>) -> Vec<String> {
     names.sort_by(|a, b| {
-        let tier = |n: &str| if audio(n) { 1 } else if photo(n) { 2 } else { 0 };
+        let tier = |n: &str| if photo(n) { 1 } else { 0 };
         (tier(a), a).cmp(&(tier(b), b))
     });
     names
@@ -100,10 +90,10 @@ impl Marker {
 
 /// What goes up on this pass: the allowed names whose md5 is absent from the marker or differs from it (a file edited
 /// after its upload goes up again), in upload order.
-pub(crate) fn to_upload(listing: &[(String, String)], marker: &Marker, audio_on: bool) -> Vec<String> {
+pub(crate) fn to_upload(listing: &[(String, String)], marker: &Marker) -> Vec<String> {
     let names = listing
         .iter()
-        .filter(|(n, md5)| allowed(n, audio_on) && marker.files.get(n).map(|u| u.md5_b64.as_str()) != Some(md5.as_str()))
+        .filter(|(n, md5)| allowed(n) && marker.files.get(n).map(|u| u.md5_b64.as_str()) != Some(md5.as_str()))
         .map(|(n, _)| n.clone())
         .collect();
     order(names)
@@ -138,26 +128,24 @@ mod tests {
             "meeting.json", "transcript.txt", "notes.txt", "visual.txt", "summary_nb.txt", "summary_en.txt", "summary_nb-NO.txt", "summary_yue.txt",
             "photo_01.jpg", "photo_12.png", "photo_0003.jpg",
         ] {
-            assert!(allowed(ok, false), "{ok} goes up");
-            assert!(allowed(ok, true), "{ok} goes up with audio on too");
+            assert!(allowed(ok), "{ok} goes up");
         }
-        for audio in ["audio_source.mp3", "audio_you.m4a", "audio_them.wav", "audio_source.ogg", "audio_x.webm"] {
-            assert!(allowed(audio, true), "{audio} goes up with audio on");
-            assert!(!allowed(audio, false), "{audio} stays home with audio off");
+        for audio in ["audio_source.mp3", "audio_you.mp3", "audio_them.mp3", "audio_you.m4a", "audio_them.wav", "audio_source.ogg", "audio_x.webm"] {
+            assert!(!allowed(audio), "{audio} never goes up");
         }
         for no in [
             "assist.txt", "sync.json", "storage-sync.json", "notes-draft.txt", ".DS_Store", "summary_.txt", "summary_nb.txt.bak", "summary_NB.txt",
             "photo_1.jpg", "photo_01.gif", "photo_01.jpg.tmp", "photo_ab.jpg", "audio_.mp3", "audio_source.txt", "audio_source.mp3.part", "Meeting.json",
             "meeting.json ", "transcript.txt~", "", "sub/notes.txt", "..", "notes.txt/", "audio_a/b.mp3",
         ] {
-            assert!(!allowed(no, true), "{no:?} is refused, even with audio on");
+            assert!(!allowed(no), "{no:?} is refused");
         }
     }
 
     #[test]
-    fn the_order_is_text_audio_photos() {
-        let got = order(s(&["photo_02.jpg", "audio_you.mp3", "visual.txt", "photo_01.jpg", "transcript.txt", "meeting.json", "audio_them.mp3", "summary_nb.txt", "notes.txt"]));
-        assert_eq!(got, s(&["meeting.json", "notes.txt", "summary_nb.txt", "transcript.txt", "visual.txt", "audio_them.mp3", "audio_you.mp3", "photo_01.jpg", "photo_02.jpg"]));
+    fn the_order_is_text_then_photos() {
+        let got = order(s(&["photo_02.jpg", "visual.txt", "photo_01.jpg", "transcript.txt", "meeting.json", "summary_nb.txt", "notes.txt"]));
+        assert_eq!(got, s(&["meeting.json", "notes.txt", "summary_nb.txt", "transcript.txt", "visual.txt", "photo_01.jpg", "photo_02.jpg"]));
     }
 
     fn marker_with(files: &[(&str, &str)]) -> Marker {
@@ -172,11 +160,10 @@ mod tests {
     fn an_edited_file_goes_up_again() {
         let l = listing(&[("meeting.json", "A"), ("notes.txt", "B2"), ("transcript.txt", "C"), ("assist.txt", "Z"), ("audio_you.mp3", "D"), ("photo_01.jpg", "E")]);
         let m = marker_with(&[("meeting.json", "A"), ("notes.txt", "B1"), ("transcript.txt", "C")]);
-        assert_eq!(to_upload(&l, &m, false), s(&["notes.txt", "photo_01.jpg"]), "the edited notes and the new photo; audio is off; assist.txt is not allowed");
-        assert_eq!(to_upload(&l, &m, true), s(&["notes.txt", "audio_you.mp3", "photo_01.jpg"]));
+        assert_eq!(to_upload(&l, &m), s(&["notes.txt", "photo_01.jpg"]), "the edited notes and the new photo; the sound and assist.txt are not allowed");
         let all = marker_with(&[("meeting.json", "A"), ("notes.txt", "B2"), ("transcript.txt", "C"), ("photo_01.jpg", "E")]);
-        assert!(to_upload(&l, &all, false).is_empty(), "nothing changed: nothing goes up");
-        assert_eq!(to_upload(&l, &Marker::default(), false), s(&["meeting.json", "notes.txt", "transcript.txt", "photo_01.jpg"]));
+        assert!(to_upload(&l, &all).is_empty(), "nothing changed: nothing goes up");
+        assert_eq!(to_upload(&l, &Marker::default()), s(&["meeting.json", "notes.txt", "transcript.txt", "photo_01.jpg"]));
     }
 
     #[test]

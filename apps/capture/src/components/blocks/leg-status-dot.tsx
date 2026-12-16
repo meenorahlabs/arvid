@@ -88,6 +88,25 @@ export function LegStatusDot({
    *  audio. Passed on the `you` dot only; there is no mic behind `them`. */
   muted?: boolean;
 }) {
+  const state = useLegState({ up, degraded, muted });
+  return <LegDot side={side} state={state} />;
+}
+
+/** The dot's state from its three sources, with the debounces described on
+ *  LegStatusDot. `active: false` (no meeting yet, or over) holds it at `ok`
+ *  with no timer, so a hook that lives longer than a meeting starts each one
+ *  with the startup grace, exactly as a freshly mounted dot does. */
+export function useLegState({
+  up,
+  degraded,
+  muted = false,
+  active = true,
+}: {
+  up: boolean | null;
+  degraded: boolean;
+  muted?: boolean;
+  active?: boolean;
+}): LegDotState {
   // Down is DEBOUNCED; up is instant. false or null arms the timer; a flip
   // to true clears it, so a quick reconnect cycle never flashes red. null
   // (session just started) gets the same grace period before being called
@@ -99,7 +118,7 @@ export function LegStatusDot({
   // of the meeting on a healthy leg.
   const [down, setDown] = useState(false);
   useEffect(() => {
-    if (up === true) {
+    if (!active || up === true) {
       setDown(false);
       return;
     }
@@ -110,21 +129,29 @@ export function LegStatusDot({
       up === null ? LEG_STARTUP_GRACE_MS : LEG_DOWN_DEBOUNCE_MS,
     );
     return () => clearTimeout(t);
-  }, [up]);
+  }, [up, active]);
   // Amber mirrors it with the polarity flipped: onset instant (degradation
   // must show the moment the server says so), CLEAR debounced (see
   // LEG_DOWN_DEBOUNCE_MS — a flapping leg's recovered/degraded stream must
   // hold amber, not strobe). Same load-bearing cleanup, same reason.
-  const [amber, setAmber] = useState(degraded);
+  const [amber, setAmber] = useState(degraded && active);
   useEffect(() => {
+    if (!active) { setAmber(false); return; }
     if (degraded) {
       setAmber(true);
       return;
     }
     const t = setTimeout(() => setAmber(false), LEG_DOWN_DEBOUNCE_MS);
     return () => clearTimeout(t);
-  }, [degraded]);
-  const state: LegDotState = down ? "down" : muted ? "muted" : amber ? "degraded" : "ok";
+  }, [degraded, active]);
+  if (!active) return "ok";
+  return down ? "down" : muted ? "muted" : amber ? "degraded" : "ok";
+}
+
+/** The dot for a state already decided (by useLegState here or in a module
+ *  that reports it). `name` is the side's own words for a screen reader;
+ *  without it the dot names the side as it always has. */
+export function LegDot({ side, state, name }: { side: string; state: LegDotState; name?: string }) {
   // Colour is never the only signal (review: red/amber/green at 6px is the
   // classic deuteranopia-confusable triple): ok is a solid disc, degraded a
   // rotated square (diamond), muted a horizontal bar, down a hollow ring.
@@ -144,7 +171,7 @@ export function LegStatusDot({
   // collapse `size-2 h-0.5 w-2` — it merges only the other way — so leaving
   // both in would make the 8×2 bar depend on which rule Tailwind happens to
   // emit last in the built CSS. That is a cascade accident, not a decision.
-  const srText = `${side === "you" ? "Your microphone" : "The call's sound"}: ${SR_STATE[state]}`;
+  const srText = `${name ?? (side === "you" ? "Your microphone" : "The call's sound")}: ${SR_STATE[state]}`;
   return (
     <span
       data-leg={side}

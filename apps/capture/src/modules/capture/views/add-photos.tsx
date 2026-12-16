@@ -135,7 +135,7 @@ export function AddPhotos({ photos, coming, undone, bad, disabled, onOpen, onRem
                 >
                   <XIcon className="size-[13px]" />
                 </button>
-                <span className="mt-0.5 block truncate font-mono text-[11px] leading-normal text-muted-foreground">{p.takenAt ? clock(p.takenAt) : p.name}</span>
+                <span className="mt-0.5 block truncate text-xs leading-normal text-muted-foreground">{p.takenAt ? clock(p.takenAt) : p.name}</span>
               </li>
             ))}
             {Array.from({ length: coming }, (_, i) => (

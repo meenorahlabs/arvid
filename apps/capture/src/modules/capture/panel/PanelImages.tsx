@@ -18,6 +18,7 @@ import type { MessageKey, Translate } from "@/shell/services";
 import { ACCEPTED_IMAGE_MIMES, firstLine, pendingKey, photoLimitText } from "@/modules/capture/lib/visualContext";
 import { IMAGE_ROW_LINES, PANEL_VISUAL_MAX_BYTES, formatBytes, type PanelVisual } from "@/modules/capture/lib/panelBridge";
 import type { ImageNotice, PanelImagesState } from "./usePanelImages";
+import { pictureWord } from "@/modules/capture/lib/pictureWord";
 
 function pad(n: number): string {
   return n.toString().padStart(2, "0");
@@ -92,7 +93,7 @@ export function PanelImages({
     <>
       <div className="flex shrink-0 items-center gap-2 border-b border-border/70 px-3 py-1">
         {enabled && (
-          <span className="font-mono text-[10px] text-muted-foreground">{t("capture.visual.pasteHint")}</span>
+          <span className="text-xs text-muted-foreground">{t("capture.visual.pasteHint")}</span>
         )}
         <input
           ref={inputRef}
@@ -125,26 +126,26 @@ export function PanelImages({
       {(images.sending.length > 0 || images.notice) && (
         <div role="status" className="shrink-0 space-y-0.5 border-b border-border/70 px-3 py-1">
           {images.sending.map((s) => (
-            <p key={s.key} className="font-mono text-[10px] text-muted-foreground">
+            <p key={s.key} className="text-xs text-muted-foreground">
               {t("capture.panel.imageSending", { size: formatBytes(s.size) })}
             </p>
           ))}
           {images.notice && (
-            <p className="font-mono text-[10px] text-amber-700">{noticeText(images.notice, t)}</p>
+            <p className="text-xs text-amber-700">{noticeText(images.notice, t)}</p>
           )}
         </div>
       )}
       <div className="min-h-0 flex-1 px-3 py-2">
         {visuals.length === 0 && (
-          <p className="font-mono text-[11px] text-muted-foreground/50">{t("capture.panel.imagesEmpty")}</p>
+          <p className="text-xs text-muted-foreground/50">{t("capture.panel.imagesEmpty")}</p>
         )}
         {visuals.length > 0 && (
           <>
             <ul className="h-14 space-y-1">
               {visuals.map((v) => (
-                <li key={v.id} className="flex min-w-0 gap-2 font-mono text-[11px] leading-4">
+                <li key={v.id} className="flex min-w-0 gap-2 text-xs leading-4">
                   <span className="shrink-0 tabular-nums text-muted-foreground/45">{stamp(v.at)}</span>
-                  <span className="shrink-0 text-muted-foreground">{v.file}</span>
+                  <span className="shrink-0 text-muted-foreground">{pictureWord(v, t)}</span>
                   <span className={cn("min-w-0 truncate", v.status === "described" ? "text-foreground" : "text-muted-foreground")}>
                     {statusText(v, screenshotsRead, t)}
                   </span>
@@ -153,7 +154,7 @@ export function PanelImages({
             </ul>
             <div className="h-4">
               {total > IMAGE_ROW_LINES && onOpenImages && (
-                <Button type="button" variant="link" size="xs" className="h-4 p-0 font-mono text-[11px]" onClick={onOpenImages}>
+                <Button type="button" variant="link" size="xs" className="h-4 p-0 text-xs" onClick={onOpenImages}>
                   {t("capture.visual.allImages", { count: total })}
                 </Button>
               )}

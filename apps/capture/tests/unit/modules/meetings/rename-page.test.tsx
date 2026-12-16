@@ -64,7 +64,12 @@ const openFirst = async (lang: "en" | "nb" = "en") => {
   await mount(lang);
   await click(within(screen.getByRole("list", { name: lang === "nb" ? NB_T("meetings.list.label") : "Meeting list" })).getAllByRole("button")[0]);
 };
-const renameButton = () => screen.getByRole("button", { name: "Rename this meeting" });
+// Rename lives under the page's ⋯ (More); the helper opens it when it is closed. The focus comes back to ⋯.
+const more = () => screen.getByRole("button", { name: "More" });
+const renameButton = () => {
+  if (!screen.queryByRole("menuitem", { name: "Rename this meeting" })) fireEvent.click(more());
+  return screen.getByRole("menuitem", { name: "Rename this meeting" });
+};
 const field = () => screen.getByRole("textbox") as HTMLInputElement;
 const save = () => screen.getByRole("button", { name: "Save" });
 const type = async (value: string) => { await act(async () => { fireEvent.change(field(), { target: { value } }); }); };
@@ -77,7 +82,8 @@ describe("the Rename button and its field", () => {
     renderInShell(<MeetingsScreen client={f.client} openFolder={() => {}} />);
     await flush();
     await click(within(screen.getByRole("list", { name: "Meeting list" })).getAllByRole("button")[0]);
-    expect(screen.queryByRole("button", { name: "Rename this meeting" })).toBeNull();
+    fireEvent.click(more());
+    expect(screen.queryByRole("menuitem", { name: "Rename this meeting" })).toBeNull();
     expect(heading().textContent).toBe(FJORDLYS.title);
   });
 
@@ -241,7 +247,7 @@ describe("the keyboard and the focus", () => {
     await act(async () => { fireEvent.submit(field().closest("form")!); });
     await flush();
     expect(sets()).toHaveLength(1);
-    expect(document.activeElement).toBe(renameButton());
+    expect(document.activeElement).toBe(more());
   });
 
   it("Escape cancels without a call and gives the focus back, but not while composing", async () => {
@@ -255,14 +261,14 @@ describe("the keyboard and the focus", () => {
     await flush();
     expect(screen.queryByRole("textbox")).toBeNull();
     expect(sets()).toEqual([]);
-    expect(document.activeElement).toBe(renameButton());
+    expect(document.activeElement).toBe(more());
   });
 
   it("a refusal at the press gives the focus back to Rename, one after Save puts it in the field", async () => {
     own = "!damaged";
     await openFirst();
     await click(renameButton());
-    expect(document.activeElement).toBe(renameButton());
+    expect(document.activeElement).toBe(more());
     own = "A";
     await click(renameButton());
     setAnswer = () => { throw "failed"; };
@@ -280,7 +286,7 @@ describe("the keyboard and the focus", () => {
     await click(renameButton());
     await click(screen.getByRole("button", { name: "Cancel" }));
     expect(screen.queryByRole("textbox")).toBeNull();
-    expect(document.activeElement).toBe(renameButton());
+    expect(document.activeElement).toBe(more());
   });
 });
 
@@ -295,7 +301,8 @@ describe("a refusal says so in plain words, in both languages", () => {
       for (const [word, key] of WORDS) {
         own = `!${word}`;
         await openFirst(lang);
-        await click(screen.getByRole("button", { name: lang === "nb" ? NB_T("meetings.rename.buttonLabel") : "Rename this meeting" }));
+        fireEvent.click(screen.getByRole("button", { name: lang === "nb" ? NB_T("meetings.page.more") : "More" }));
+        await click(screen.getByRole("menuitem", { name: lang === "nb" ? NB_T("meetings.rename.buttonLabel") : "Rename this meeting" }));
         const table = (lang === "nb" ? nb : en) as Record<string, string>;
         expect(screen.getByRole("alert").textContent, `${lang} ${word}`).toBe(table[key]);
         expect(screen.queryByRole("textbox")).toBeNull();
@@ -308,7 +315,7 @@ describe("a refusal says so in plain words, in both languages", () => {
     hold(FJORDLYS_ID);
     await openFirst();
     await click(renameButton());
-    expect(screen.getByRole("alert").textContent).toBe("This meeting is still running. Change its name on the Capture page.");
+    expect(screen.getByRole("alert").textContent).toBe("This meeting is still running. Change its name on the Meeting page.");
     expect(invoke).not.toHaveBeenCalled();
     release(FJORDLYS_ID);
   });
@@ -317,7 +324,8 @@ describe("a refusal says so in plain words, in both languages", () => {
     for (const lang of ["en", "nb"] as const) {
       own = "A";
       await openFirst(lang);
-      await click(screen.getByRole("button", { name: lang === "nb" ? NB_T("meetings.rename.buttonLabel") : "Rename this meeting" }));
+      fireEvent.click(screen.getByRole("button", { name: lang === "nb" ? NB_T("meetings.page.more") : "More" }));
+        await click(screen.getByRole("menuitem", { name: lang === "nb" ? NB_T("meetings.rename.buttonLabel") : "Rename this meeting" }));
       setAnswer = () => { throw "bad_name"; };
       await type("A name Rust refuses");
       await click(screen.getByRole("button", { name: lang === "nb" ? NB_T("meetings.rename.save") : "Save" }));

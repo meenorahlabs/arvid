@@ -26,14 +26,14 @@ export function RecapView({
 
   const header = folderName ? (
     <div className="flex items-center justify-between gap-4">
-      <span className="truncate font-mono text-[10px] font-medium uppercase tracking-[0.22em] text-muted-foreground">
+      <span className="truncate text-xs font-medium text-muted-foreground">
         {folderName}
       </span>
       {onOpenFolder && (
         <button
           type="button"
           onClick={onOpenFolder}
-          className="whitespace-nowrap font-mono text-[10px] font-medium uppercase tracking-[0.18em] text-muted-foreground transition-colors hover:text-foreground"
+          className="whitespace-nowrap text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
         >
           Open folder ↗
         </button>
@@ -58,7 +58,7 @@ export function RecapView({
       <div className="space-y-8">
         {ordered.map((s) => (
           <article key={s.lang} className="space-y-2">
-            <header className="font-mono text-[10px] font-medium uppercase tracking-[0.22em] text-muted-foreground">
+            <header className="text-xs font-medium text-muted-foreground">
               {languageLabel(s.lang, t)}
               {s.lang === sourceLang ? " · source" : ""}
             </header>

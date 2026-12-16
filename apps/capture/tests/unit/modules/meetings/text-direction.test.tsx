@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 // The same on the Meetings screen: a meeting's page, the lines of an added recording and the search hits. A line of the
 // page that begins with a time, and YOU or THEM, keeps those where they are: only the words after them find their own
-// direction. What a line says is the same, letter for letter.
+// direction. What a line says is the same, letter for letter, except that YOU or THEM before the words is shown as the
+// speaker mark ("You", "Them"), the one the live text uses.
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { act, cleanup } from "@testing-library/react";
 import { TimedRow } from "@/modules/meetings/views/AddedSound";
@@ -45,6 +46,8 @@ async function page(target: { file: string; line_start: number; line_end: number
   renderInShell(<MeetingPage client={f.client} id={FJORDLYS_ID} target={target} onBack={() => {}} openFolder={() => {}} />);
   for (let i = 0; i < 6; i += 1) await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
 }
+/** The line as the page shows it: YOU or THEM before the words is the speaker mark's word. */
+const asShown = (head: string) => head.replace(/(YOU|THEM): $/, (_m, who: string) => (who === "YOU" ? "You" : "Them"));
 const lineOf = (file: string, n: number) => document.querySelector(`[data-file="${file}"] [data-line="${n}"]`)!;
 
 describe("the direction of the meeting's words in Meetings", () => {
@@ -54,7 +57,7 @@ describe("the direction of the meeting's words in Meetings", () => {
     for (const [file, rows] of Object.entries(FILES)) {
       rows.forEach(([head, words], i) => {
         const line = lineOf(file, i + 1);
-        expect(line.textContent, `${file} ${i + 1}`).toBe(head + words);
+        expect(line.textContent, `${file} ${i + 1}`).toBe(asShown(head) + words);
         expect(directions(line), `${file} ${i + 1}`).toEqual([["auto", words]]);
         lines += 1;
       });
@@ -65,7 +68,7 @@ describe("the direction of the meeting's words in Meetings", () => {
   it("a line marked from a search: the same, and the whole line is marked", async () => {
     await page({ file: "transcript.txt", line_start: 2, line_end: 2, fp: FP["transcript.txt"] });
     const line = lineOf("transcript.txt", 2);
-    expect([...line.querySelectorAll("mark")].map((m) => m.textContent)).toEqual([`[10:02:04] THEM: ${ARABIC}`]);
+    expect([...line.querySelectorAll("mark")].map((m) => m.textContent)).toEqual([`[10:02:04] Them${ARABIC}`]);
     expect(directions(line)).toEqual([["auto", ARABIC]]);
   });
 

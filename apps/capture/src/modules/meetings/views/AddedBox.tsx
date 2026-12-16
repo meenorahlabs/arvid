@@ -14,11 +14,13 @@ export function AddedBox({ state, before, onTopUp, onAgain, onOwn }: {
   onAgain: () => void;
   onOwn: () => void;
 }) {
-  const { t, locale } = useShell();
+  const { t, locale, account } = useShell();
   const head = useId();
   const box = boxOf(state, t, locale, before);
   if (!box) return null;
   const press = { topUp: onTopUp, account: onTopUp, own: onOwn, again: onAgain };
+  // Not connected: the shell's own connect sits first in the box, where there is an account website to connect to.
+  const connect = state.at === "stopped" && state.why === "not_connected" && account.state !== "none";
   const label = { topUp: t("meetings.added.topUp"), account: t("meetings.added.openAccount"), own: t("meetings.added.ownCredits"), again: t("meetings.added.tryAgain") };
   return (
     <section
@@ -38,8 +40,13 @@ export function AddedBox({ state, before, onTopUp, onAgain, onOwn }: {
           />
         </div>
       )}
-      {box.ways.length > 0 && (
+      {(box.ways.length > 0 || connect) && (
         <div className="mt-3 flex flex-wrap gap-2">
+          {connect && (
+            <Button type="button" size="sm" disabled={account.state === "connecting"} onClick={account.connect}>
+              {account.state === "connecting" ? t("meetings.added.connecting") : t("meetings.added.connect")}
+            </Button>
+          )}
           {box.ways.map((w) => (
             <Button key={w} type="button" size="sm" variant={w === "topUp" || w === "account" ? "default" : "outline"} onClick={press[w]}>{label[w]}</Button>
           ))}

@@ -93,7 +93,7 @@ async function meeting(during?: () => void) {
   await settle();
   fireEvent.click(screen.getByRole("button", { name: /start meeting/i }));
   fireEvent.click(screen.getByRole("button", { name: "In the room" }));
-  const startButtons = screen.getAllByRole("button", { name: /start meeting/i });
+  const startButtons = screen.getAllByRole("button", { name: /start recording/i });
   fireEvent.click(startButtons[startButtons.length - 1]);
   await waitFor(() => expect(fakes.handlers.has("ai:live")).toBe(true));
   await settle();

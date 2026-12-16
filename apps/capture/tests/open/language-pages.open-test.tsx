@@ -36,7 +36,7 @@ async function open() {
   await settle();
 }
 /** The box of a meeting, with a call picked. */
-async function box() { await press("Meeting setup"); await press("Online call"); }
+async function box() { await press("Start meeting"); await press("Online call"); }
 
 beforeEach(() => {
   noMicrophone();
@@ -56,14 +56,14 @@ it("what is found on one page is a button on the other, and what is pressed on t
   await open();
   await box();
   pressLang("They speak", "German");
-  await press("Meeting setup");
+  await press("Start meeting");
   await press(/^Add a recording/);
   await choose("Memo.ogg");
   expect([langButtons(ADDED), pressed(ADDED)]).toEqual([["Norwegian", "English", "German"], ["Norwegian"]]);
   findLang(ADDED, NEW.name);
   expect(langButtons(ADDED), "German is the least used, but it is pressed in the box; so is Norwegian").toEqual(["Norwegian", NEW.name, "German"]);
-  await press("Back to Capture");
-  await press("Meeting setup");
+  await press("Back to Meeting");
+  await press("Start meeting");
   expect([langButtons("They speak"), pressed("You speak"), pressed("They speak")]).toEqual([["Norwegian", NEW.name, "German"], ["Norwegian"], ["German"]]);
   findLang("They speak", "Danish");
   expect(langButtons("They speak"), "the recording's language stays").toEqual(["Norwegian", NEW.name, "Danish"]);
@@ -88,7 +88,7 @@ it("Undo after Discard brings the recording's language back, pressed and seen, a
   await choose("Memo.ogg");
   pressLang(ADDED, "German");
   await press("Discard");
-  await menu(/Capture/);
+  await menu(/^Meeting(?!s)/);
   await box();
   findLang("They speak", NEW.name);
   expect(langButtons("They speak")).toEqual(["Norwegian", "English", NEW.name]);

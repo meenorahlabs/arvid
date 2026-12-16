@@ -38,7 +38,7 @@ import { invoke as tauriInvoke } from "@tauri-apps/api/core";
 import { useRelayConnection } from "@arvid/core/hooks/useRelayConnection";
 import { useDirectConnection } from "./useDirectConnection";
 import { resetVisionLatch } from "./accountDescribe";
-import { accountStartWords, payerStartWords } from "./accountStartWords";
+import { NOT_CONNECTED_LINE, accountStartWords, payerStartWords } from "./accountStartWords";
 import { forgetOwnCredits, languageRefused, refusedPayer } from "./createTap";
 import { useShell, type MessageKey, type Translate } from "@/shell/services";
 import {
@@ -64,7 +64,7 @@ const DEFAULT_DEPS: AccountConnectionDeps = {
 /** Rust's three plain lines from `arvid_account_get` (arvid_account.rs), shown as they are. */
 export const PLAIN_ACCOUNT_LINES: readonly string[] = [
   "The Arvid account key is missing. Import the setup file again",
-  "This computer is not connected to the Arvid account. Press Connect in Settings",
+  NOT_CONNECTED_LINE,
   "No Arvid account is set up",
 ];
 
@@ -84,7 +84,7 @@ const REFUSAL_REASONS: Readonly<Record<string, string>> = {
   "Only the main window can start a meeting": "not_main",
   "No Arvid account is set up": "no_account",
   "The Arvid account key is missing. Import the setup file again": "no_key",
-  "This computer is not connected to the Arvid account. Press Connect in Settings": "not_connected",
+  [NOT_CONNECTED_LINE]: "not_connected",
   "The account could not be read": "unreadable",
 };
 

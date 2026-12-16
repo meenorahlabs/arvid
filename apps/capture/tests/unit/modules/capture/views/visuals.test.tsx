@@ -119,7 +119,7 @@ describe("VisualsSection — taking an image in", () => {
     paste([gif]);
     await tick();
     expect(onImage).not.toHaveBeenCalled();
-    expect(screen.getByRole("status").textContent).toContain("not a supported image");
+    expect(screen.getByRole("status").textContent).toContain("Not a supported image");
 
     // The picker's `accept` is a hint the user can override.
     cleanup();
@@ -129,7 +129,7 @@ describe("VisualsSection — taking an image in", () => {
     fireEvent.change(input);
     await tick();
     expect(onImage).not.toHaveBeenCalled();
-    expect(screen.getByRole("status").textContent).toContain("not a supported image");
+    expect(screen.getByRole("status").textContent).toContain("Not a supported image");
   });
 
   it("a file that cannot be read (moved between pick and read) is told, not swallowed", async () => {
@@ -140,7 +140,7 @@ describe("VisualsSection — taking an image in", () => {
     paste([gone]);
     await tick();
     expect(onImage).not.toHaveBeenCalled();
-    expect(screen.getByRole("status").textContent).toContain("could not read");
+    expect(screen.getByRole("status").textContent).toContain("Could not read");
   });
 
   it("addImage refusing — the paste whose bytes were still being read when the meeting ended — is told, and the next success clears it", async () => {
@@ -149,7 +149,7 @@ describe("VisualsSection — taking an image in", () => {
     paste([png()]);
     await tick();
     expect(onImage).toHaveBeenCalledTimes(1);
-    expect(screen.getByRole("status").textContent).toContain("not added");
+    expect(screen.getByRole("status").textContent).toContain("Not added");
 
     paste([png()]);
     await tick();
@@ -185,11 +185,11 @@ describe("VisualsSection — what was added", () => {
     const items = screen.getAllByRole("listitem");
     expect(items).toHaveLength(4);
     expect(items[0].textContent).toContain("10:31");
-    expect(items[0].textContent).toContain("photo_01.png");
-    expect(items[0].textContent).toContain("describing…");
+    expect(items[0].textContent).toContain("Photo 1");
+    expect(items[0].textContent).toContain("Describing…");
     expect(items[1].textContent).toContain("A bench with a torque wrench.");
-    expect(items[2].textContent).toContain("no description — not available");
-    expect(items[3].textContent).toContain("no description — failed");
+    expect(items[2].textContent).toContain("No description — not available");
+    expect(items[3].textContent).toContain("No description — failed");
   });
 
   it("renders no list when there is nothing to show", () => {

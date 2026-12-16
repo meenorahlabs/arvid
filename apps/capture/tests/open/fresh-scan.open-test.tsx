@@ -140,7 +140,7 @@ async function pressStart() {
   const before = fakes.relayStarts.length;
   fireEvent.click(screen.getAllByRole("button", { name: /start meeting/i })[0]);
   fireEvent.click(screen.getByRole("button", { name: "In the room" }));
-  const startButtons = screen.getAllByRole("button", { name: /start meeting/i });
+  const startButtons = screen.getAllByRole("button", { name: /start recording/i });
   fireEvent.click(startButtons[startButtons.length - 1]);
   await waitFor(() => expect(fakes.relayStarts.length).toBe(before + 1));
 }

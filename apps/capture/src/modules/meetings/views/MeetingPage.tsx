@@ -1,8 +1,11 @@
 // One meeting's page: its title and facts, then each file's text in words-named sections, read through the index. A
 // target (from a hit) marks its lines and scrolls to the first; a file changed since the search says so instead.
-// The text of a file is drawn as text, never markup.
+// The text of a file is drawn as text, never markup. The sticky header carries Copy summary, a ⋯ with Rename and Open
+// folder, and a row of jumps to the parts; the short parts the person wrote (notes, images) come before the transcript.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useShell } from "@/shell/services";
+import { copyText } from "@/lib/copyText";
+import { SpeakerMark } from "@/components/blocks/speaker-mark";
 import type { Locale, Translate } from "@/shell/services";
 import type { IndexClient } from "../lib/client";
 import type { AddedState } from "@/shell/contract";
@@ -13,6 +16,8 @@ import { AddedBox } from "./AddedBox";
 import { TimedRow } from "./AddedSound";
 import { ImageBlocks, type PictureDeps } from "./ImageBlocks";
 import { RenameTitle } from "./RenameTitle";
+import { PageActions } from "./PageActions";
+import { JumpRow, PARTS } from "./JumpRow";
 import type { Renamer } from "../lib/rename";
 import type { Lines, MeetingFile, MeetingPage as MeetingData } from "../lib/types";
 
@@ -20,7 +25,10 @@ export interface PageTarget { file: string; line_start: number; line_end: number
 
 type FileState = { status: "loading" } | { status: "ok"; lines: Lines } | { status: "gone" } | { status: "failed" };
 
-const ORDER: Record<MeetingFile["source"], number> = { summary: 0, transcript: 1, notes: 2, visual: 3, translation: 4 };
+// Notes and images before the transcript: they are short and the person's own, and a long transcript would push them far down.
+const ORDER: Record<MeetingFile["source"], number> = { summary: 0, notes: 1, visual: 2, transcript: 3, translation: 4 };
+/** "YOU: " or "THEM: " at the end of a line's head: drawn as the speaker mark the live text uses. */
+const SPEAKER = /(YOU|THEM): $/;
 const notFound = (e: unknown) => typeof e === "object" && e !== null && (e as { message?: unknown }).message === "not_found";
 const GHOST =
   "rounded-md px-2 py-1 text-sm text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
@@ -51,7 +59,9 @@ function FileBody({ id, file, state, target, t, pictures, added }: { id: string;
           if (timed) return <TimedRow key={n} n={n} time={timed.time} text={timed.text} on={on} />;
           const shown = added && file.source === "notes" ? withoutTime(text) : text;
           const { head, words } = spokenLine(shown);
-          const body = <>{head}<span dir="auto">{words}</span></>;
+          const who = SPEAKER.exec(head);
+          const mark = who ? <SpeakerMark speaker={who[1] === "YOU" ? "you" : "them"} label={t(who[1] === "YOU" ? "meetings.page.you" : "meetings.page.them")} className="mr-1.5" /> : null;
+          const body = <>{who ? head.slice(0, who.index) : head}{mark}<span dir="auto">{words}</span></>;
           return (
             <p key={n} data-line={n} className={`min-h-[1.5em] py-px text-sm leading-6 text-foreground ${on ? "border-l-2 border-primary bg-primary/10 pl-2" : ""}`}>
               {on ? <mark className="bg-transparent text-inherit">{body}</mark> : body}
@@ -71,7 +81,7 @@ function Section({ id, file, state, target, t, locale, pictures, added }: {
   const label = added && file.source === "summary" ? t("meetings.file.summary") : sectionLabel(file, t, locale);
   const body = (
     <section aria-label={label} className="border-t border-border/70 py-3">
-      {file.source !== "translation" && <h3 className="mb-2 font-mono text-[10px] font-medium uppercase tracking-[0.22em] text-muted-foreground">{label}</h3>}
+      {file.source !== "translation" && <h3 className="mb-2 text-xs font-medium text-muted-foreground">{label}</h3>}
       <FileBody id={id} file={file} state={state} target={target} t={t} pictures={pictures} added={added} />
     </section>
   );
@@ -79,7 +89,7 @@ function Section({ id, file, state, target, t, locale, pictures, added }: {
   const holds = target !== null && target.file === file.name;
   return (
     <details open={holds} className="border-t border-border/70">
-      <summary className="cursor-pointer py-3 font-mono text-[10px] font-medium uppercase tracking-[0.22em] text-muted-foreground">{label}</summary>
+      <summary className="cursor-pointer py-3 text-xs font-medium text-muted-foreground">{label}</summary>
       {body}
     </details>
   );
@@ -125,6 +135,10 @@ export function MeetingPage({ client, id, target, onBack, openFolder, pictures, 
   const [failure, setFailure] = useState<"gone" | "failed" | null>(null);
   const [states, setStates] = useState<Record<string, FileState>>({});
   const root = useRef<HTMLElement>(null);
+  const header = useRef<HTMLElement>(null);
+  const more = useRef<HTMLButtonElement>(null);
+  const startRename = useRef<(() => void) | null>(null);
+  const [copied, setCopied] = useState(false);
   const scrolled = useRef(false);
   // What each file's lines were read at, and which read is the latest: a meeting read again keeps its place, and an older answer never replaces a newer one.
   const read = useRef<Record<string, string>>({});
@@ -202,21 +216,34 @@ export function MeetingPage({ client, id, target, onBack, openFolder, pictures, 
   const working = added?.state?.at === "working" || added?.state?.at === "waiting";
   const page: Added | undefined = isAdded ? { describing: working ? t("meetings.added.describing") : "" } : undefined;
   const state = added?.state ?? null;
+  // The first summary read, for Copy summary; the parts the meeting has, for the jump row.
+  const summary = files.map((f) => (f.source === "summary" ? states[f.name] : undefined)).find((st) => st?.status === "ok");
+  const summaryText = summary?.status === "ok" ? summary.lines.lines.join("\n").trim() : "";
+  const parts = PARTS.filter((p) => files.some((f) => f.source === p));
+  const visual = files.find((f) => f.source === "visual");
+  const visualState = visual ? states[visual.name] : undefined;
+  const images = visualState?.status === "ok" ? visualState.lines.lines.filter((l) => l.trim() !== "").length : null;
   return (
     <article ref={root} aria-label={shown} className="flex flex-col px-6 pb-6">
-      <header className="sticky top-0 z-10 flex flex-col gap-1 bg-background pb-3 pt-6">
+      <header ref={header} className="sticky top-0 z-10 flex flex-col gap-1 bg-background pb-3 pt-6">
         <div><button type="button" onClick={onBack} className={GHOST}>{t("meetings.page.back")}</button></div>
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
-            <RenameTitle id={id} shown={shown} renamer={rename} onRenamed={renamed} />
+            <RenameTitle id={id} shown={shown} renamer={rename} onRenamed={renamed} openRef={startRename} focusBack={() => more.current?.focus()} />
             <p className="break-words text-xs text-muted-foreground">
               {[formatDate(m.date, locale), formatLength(m.length_s, t), ...(m.people.length > 0 ? [m.people.join(", ")] : []), ...(isAdded && added.sound ? [added.sound] : [])].join(" · ")}
             </p>
           </div>
-          <button type="button" onClick={() => openFolder(m.id)} className="shrink-0 rounded-md border border-input px-3 py-1.5 text-sm text-foreground hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-            {t("meetings.page.openFolder")}
-          </button>
+          <div className="flex shrink-0 items-center gap-2">
+            {summaryText && (
+              <button type="button" onClick={() => void copyText(summaryText).then(setCopied)} className="rounded-md border border-input px-3 py-1.5 text-sm text-foreground hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                {copied ? t("meetings.page.copied") : t("meetings.page.copySummary")}
+              </button>
+            )}
+            <PageActions trigger={more} onOpenFolder={() => openFolder(m.id)} onRename={rename ? () => startRename.current?.() : undefined} />
+          </div>
         </div>
+        <JumpRow parts={parts} images={images} root={root} header={header} />
       </header>
       {added !== null && state !== null && state.at !== "done" && (
         <AddedBox
@@ -228,7 +255,7 @@ export function MeetingPage({ client, id, target, onBack, openFolder, pictures, 
         />
       )}
       {files.map((f) => (
-        <div key={f.name} data-file={f.name}>
+        <div key={f.name} data-file={f.name} data-source={f.source}>
           <Section id={id} file={f} state={states[f.name] ?? { status: "loading" }} target={target} t={t} locale={locale} pictures={pictures} added={page} />
         </div>
       ))}

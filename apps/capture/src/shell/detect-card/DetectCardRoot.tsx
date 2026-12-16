@@ -10,5 +10,5 @@ export function DetectCardRoot() {
   const [t] = useState(() => makeT(resolveInitialLocale()));
   // Keyed by the app: a fresh card per prompt, so an open ⋯ menu never
   // survives from one app's card to the next.
-  return <DetectCard key={s.payload?.key ?? ""} payload={s.payload} t={t} onStart={s.start} onNotNow={s.notNow} onMute={s.mute} />;
+  return <DetectCard key={s.payload?.key ?? ""} payload={s.payload} line={s.line} t={t} onRecord={s.record} onNotNow={s.notNow} onMute={s.mute} />;
 }

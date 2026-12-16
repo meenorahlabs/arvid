@@ -17,7 +17,7 @@ Not every folder has every file. A file is there only when something made it.
 - `notes.txt`: the notes the person wrote during the meeting.
 - `visual.txt`: the descriptions of the pictures added during the meeting, one line each.
 - `photo_NN.<ext>`: the pictures themselves, numbered in the order they were added.
-- `audio_*.mp3`: the recorded audio, when the person chose to keep it.
+- `audio_*.mp3`: the recorded audio of a meeting (`audio_source.mp3`, or `audio_you.mp3` and `audio_them.mp3` for a meeting with two sides). Arvid keeps no voice files: it removes them when the meeting has ended and its transcript is saved, and keeps them when the transcript is empty. Meetings that ended on an earlier version are left as they are.
 - `audio_source.<ext>`: for a meeting made from a sound file the person added, Arvid's own copy of it; `<ext>` is its ending in small letters. The copy is there only until the transcript is written: Arvid then removes it, and the person's own file is never touched.
 - `assist.txt`: the questions asked to Arvid Help and its answers.
 - `arvid-account.json`: written only for a meeting on an Arvid account; it is not part of the meeting's own record and no writer of `meeting.json` reads it. For an added sound file it may also hold how far the file has come, and `soundGone: true` once Arvid has removed its copy of the sound.
@@ -38,6 +38,7 @@ Not every folder has every file. A file is there only when something made it.
 - `yourLang` (text): the language code of your own side. Written when set.
 - `theirLang` (text): the language code of the other side. Written when set.
 - `endedAt` (text): when the meeting ended, as an ISO 8601 time in UTC. Written when the meeting is finished.
+- `transcriptLost` (true): written only when transcription was lost and had not come back when the meeting ended (the server ended the meeting, or a side was still down when it was stopped). Arvid then keeps the voice files of that meeting.
 - `durationSeconds` (number): how long the meeting lasted, in seconds. Written when the meeting is finished.
 - `micMutedSeconds` (number): how many seconds the microphone was reported muted. `0` means it was tracked and was muted for under half a second; a missing key means the file comes from an Arvid that did not track it.
 - `eventId` (text): the id the meeting has on the server it was shared with. Written when there is one.

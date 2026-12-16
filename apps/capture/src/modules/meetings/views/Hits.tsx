@@ -26,7 +26,7 @@ function Snippet({ text }: { text: string }) {
 function Passage({ hit, t, locale }: { hit: Hit; t: Translate; locale: Locale }) {
   return (
     <>
-      <span className="block font-mono text-[10.5px] font-medium tracking-[0.04em] text-muted-foreground">{hitLabel(hit, t, locale)}</span>
+      <span className="block text-xs font-medium text-muted-foreground">{hitLabel(hit, t, locale)}</span>
       <Snippet text={hit.snippet} />
     </>
   );
@@ -65,7 +65,7 @@ export function Hits({ result, t, locale, onOpen }: { result: SearchResult; t: T
       )}
       {near.length > 0 && (
         <section aria-label={t("meetings.near.title")}>
-          <h2 className="mb-1.5 mt-1 px-1 font-mono text-[10px] font-medium uppercase tracking-[0.22em] text-muted-foreground">{t("meetings.near.title")}</h2>
+          <h2 className="mb-1.5 mt-1 px-1 text-xs font-medium text-muted-foreground">{t("meetings.near.title")}</h2>
           <ul className="flex flex-col">
             {near.map((n) => (
               <li key={`${n.meeting.id}-${n.passage.passage}`}>

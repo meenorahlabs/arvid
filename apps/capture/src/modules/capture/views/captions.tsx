@@ -1,14 +1,19 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Label } from "@/components/ui/label";
+import { SpeakerMark } from "@/components/blocks/speaker-mark";
 import { cn } from "@arvid/core/lib/utils";
 import { useShell } from "@/shell/services";
 import type { Captions } from "../activity/context";
 
 const sectionLabel =
-  "block font-mono text-[10px] font-medium uppercase tracking-[0.22em] text-muted-foreground";
+  "block text-xs font-medium text-muted-foreground";
 
 const langTag =
-  "mr-1.5 font-mono text-[9px] uppercase tracking-[0.18em] text-muted-foreground/60";
+  " text-xs text-muted-foreground/60";
+
+/** How close to the bottom (px) still counts as "at the newest line": a few pixels of rounding or a half-line must not
+ *  stop the list from following. */
+const AT_BOTTOM_PX = 24;
 
 export function CaptionsSection({
   captions,
@@ -23,15 +28,34 @@ export function CaptionsSection({
   // live in captions.history; this shows below them while it's still forming.
   const interim = !captions.source.isFinal ? captions.source.text.trim() : "";
   const hasHistory = captions.history.length > 0;
+  // With a translation the translated line is the one to read and the original sits back; without one the original is
+  // all there is, so it reads at full strength.
+  const translated = captions.history.some((e) => e.kind === "translation");
 
-  // Keep the newest line in view as captions stream in.
-  useEffect(() => {
+  // Follow the newest line only while the person is at the bottom. Scrolled up to read something said earlier, the text
+  // stays where it is and "Latest" brings them back. A ref, not state, decides: the scroll handler and the effect run in
+  // the same frame as a new line, and a state update would come one render late.
+  const following = useRef(true);
+  const [awayFromLatest, setAwayFromLatest] = useState(false);
+  const toLatest = () => {
     const el = scrollRef.current;
     if (el) el.scrollTop = el.scrollHeight;
+    following.current = true;
+    setAwayFromLatest(false);
+  };
+  const onScroll = () => {
+    const el = scrollRef.current;
+    if (!el) return;
+    following.current = el.scrollHeight - el.scrollTop - el.clientHeight <= AT_BOTTOM_PX;
+    setAwayFromLatest(!following.current);
+  };
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (el && following.current) el.scrollTop = el.scrollHeight;
   }, [captions.history.length, interim]);
 
   return (
-    <section className="space-y-3">
+    <section className="flex min-h-0 flex-1 flex-col gap-3">
       <Label className={sectionLabel}>{t("capture.captions.title")}</Label>
       {captions.sttDegraded && isLive && (
         // Server-side STT died for part of this meeting (stt_degraded over
@@ -47,25 +71,30 @@ export function CaptionsSection({
       )}
       {/* Rendered only once live or with history (CaptureView gates the
           column), so there is no idle placeholder here. */}
+      {/* The column takes the whole height beside the notes; this list is
+          what scrolls, so the title and the banner stay put. */}
+      <div className="relative flex min-h-0 flex-1 flex-col">
       <div
         ref={scrollRef}
-        className="max-h-64 space-y-1.5 overflow-y-auto pr-1"
+        data-slot="captions-scroll"
+        onScroll={onScroll}
+        className="min-h-0 flex-1 space-y-2 overflow-y-auto pr-1"
       >
         {captions.history.map((e, i) => (
-          <div key={`${e.ts}-${i}`} className="font-mono text-sm leading-snug">
+          <div key={`${e.ts}-${i}`} className="flex items-baseline gap-2 text-[15px] leading-relaxed">
             {e.kind === "translation" && e.lang ? (
               <span className={langTag}>{e.lang}</span>
+            ) : e.speaker === "you" || e.speaker === "them" ? (
+              // Dual-capture source lines show who spoke, in the meters' colours.
+              <SpeakerMark speaker={e.speaker} label={t(e.speaker === "you" ? "capture.captions.you" : "capture.captions.them")} />
             ) : (
-              // Dual-capture source lines show the speaker (YOU/THEM); a
-              // single-stream meeting shows the usual "src" tag.
-              <span className={langTag}>
-                {e.speaker ? e.speaker.toUpperCase() : t("capture.captions.sourceTag")}
-              </span>
+              // A single-stream meeting shows the usual "original" tag.
+              <span className={langTag}>{t("capture.captions.sourceTag")}</span>
             )}
             <span
               dir="auto"
               className={cn(
-                e.kind === "translation"
+                e.kind === "translation" || !translated
                   ? "text-foreground"
                   : "text-foreground/55",
               )}
@@ -75,16 +104,26 @@ export function CaptionsSection({
           </div>
         ))}
         {interim && (
-          <div className="font-mono text-sm italic leading-snug text-foreground/50">
+          <div className="flex items-baseline gap-2 text-[15px] italic leading-relaxed text-foreground/50">
             <span className={langTag}>{t("capture.captions.interimTag")}</span>
             <span dir="auto">{interim}</span>
           </div>
         )}
         {!hasHistory && !interim && (
-          <p className="font-mono text-sm text-muted-foreground/40">
+          <p className="text-sm text-muted-foreground/60">
             {isLive ? t("capture.captions.awaiting") : ""}
           </p>
         )}
+      </div>
+      {awayFromLatest && (
+        <button
+          type="button"
+          onClick={toLatest}
+          className="absolute bottom-2 left-1/2 -translate-x-1/2 rounded-full border border-border bg-card px-3 py-1 text-xs font-medium text-foreground shadow-sm hover:bg-muted"
+        >
+          {t("capture.captions.latest")}
+        </button>
+      )}
       </div>
     </section>
   );

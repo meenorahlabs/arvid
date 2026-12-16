@@ -78,6 +78,14 @@ pub fn restore_main_quietly(_app: &AppHandle) {}
 /// No panel to move.
 pub fn move_to_next_display(_app: &AppHandle) {}
 
+/// No panel to hide.
+#[tauri::command]
+pub fn panel_conceal(_app: AppHandle) {}
+
+/// No panel to show.
+#[tauri::command]
+pub fn panel_reveal(_app: AppHandle) {}
+
 /// No panel to show.
 #[tauri::command]
 pub fn panel_show(_app: AppHandle) -> Result<(), String> {

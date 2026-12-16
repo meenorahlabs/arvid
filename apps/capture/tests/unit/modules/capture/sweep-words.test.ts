@@ -14,9 +14,9 @@ const WORDS: Array<[key: string, en: string, nb: string]> = [
   ["capture.panel.interimTag", "original · not final yet", "original · ikke ferdig"],
   ["capture.footer.syncOffTitle", "Uploads to your company's storage stopped. Open Settings to check the sign-in.", "Opplastingen til bedriftens lagring stoppet. Åpne Innstillinger og sjekk innloggingen."],
   ["capture.setup.aiProjectInvalidTitle", "The AI setup file is not valid. Import the setup files again in Settings.", "Oppsettfilen for KI er ikke gyldig. Importer oppsettfilene på nytt under Innstillinger."],
-  ["capture.upload.failed", "failed — try again", "mislyktes — prøv igjen"],
-  ["capture.upload.reason.unauthorized", "the upload was refused — check the setup in Settings", "opplastingen ble avvist — sjekk oppsettet under Innstillinger"],
-  ["capture.panel.imageEmitFailed", "not sent — add the image again", "ikke sendt — legg til bildet igjen"],
+  ["capture.upload.failed", "Failed — try again", "Mislyktes — prøv igjen"],
+  ["capture.upload.reason.unauthorized", "The upload was refused — check the setup in Settings", "Opplastingen ble avvist — sjekk oppsettet under Innstillinger"],
+  ["capture.panel.imageEmitFailed", "Not sent — add the image again", "Ikke sendt — legg til bildet igjen"],
 ];
 const TECHNICAL = /\{error\}|\{size\}|\bsrc\b|ai\.json|token|Capture|401|403|503|Transcription degraded|Sync is off/;
 
@@ -31,8 +31,8 @@ describe("the sweep's plain lines", () => {
 
   it("the upload reasons that were plain already are kept", () => {
     expect(en["capture.upload.reason.interrupted" as MessageKey]).toBe("Arvid closed before the upload finished — start it again");
-    expect(en["capture.upload.reason.notStarted" as MessageKey]).toBe("the server never started this job — start it again");
-    expect(en["capture.upload.reason.unknownJob" as MessageKey]).toBe("the server has no record of this job");
-    expect(en["capture.upload.reason.resultMissing" as MessageKey]).toBe("the server no longer has the transcript");
+    expect(en["capture.upload.reason.notStarted" as MessageKey]).toBe("The server never started this job — start it again");
+    expect(en["capture.upload.reason.unknownJob" as MessageKey]).toBe("The server has no record of this job");
+    expect(en["capture.upload.reason.resultMissing" as MessageKey]).toBe("The server no longer has the transcript");
   });
 });

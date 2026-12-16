@@ -27,7 +27,7 @@ import { listen } from "@tauri-apps/api/event";
 import type { ModuleDefinition, ModuleId, ModuleStatus, Navigate } from "./contract";
 import { ShellServicesProvider, type ShellDiagnostic, type ShellServices } from "./services";
 import { DEFAULT_ROUTE, isHomeRoute, routableModules, type Route } from "./navigation";
-import { makeT, persistLocale, resolveInitialLocale, type Locale } from "./i18n";
+import { clearStoredLocale, detectLocale, makeT, persistLocale, readLocaleChoice, resolveInitialLocale, type Locale, type LocaleChoice } from "./i18n";
 import { createMeetingBus } from "./meeting";
 import { FRESH_SCAN_COMMAND, watchMeetingEnds } from "./freshScans";
 import { QuitModal } from "./quit/QuitModal";
@@ -36,9 +36,14 @@ import { useDetectSettings } from "./settings/useDetectSettings";
 import { Sidebar } from "./Sidebar";
 import { SessionStrip } from "./SessionStrip";
 import { HomeView } from "./home/HomeView";
+import { useHomeSetup } from "./home/useHomeSetup";
 import { CalendarLine } from "./calendar/CalendarLine";
+import { NextMeeting } from "./calendar/NextMeeting";
+import { Checklist } from "./permissions/Checklist";
 import { useCalendar } from "./calendar/useCalendar";
 import { AccountLine } from "./login/AccountLine";
+import { accountConnectState } from "./login/accountState";
+import { shortSiteName } from "./login/siteName";
 import { useArvidConnect } from "./login/useArvidConnect";
 import { useLogin } from "./login/useLogin";
 import { useAssistants } from "./settings/assistants";
@@ -50,12 +55,14 @@ import { useUpdate } from "./update/useUpdate";
  *  the menu item only says "open it" / "the user wants to quit". */
 const SETTINGS_MENU_EVENT = "menu:settings";
 const QUIT_MENU_EVENT = "menu:quit";
-/** Rust → main: "start a meeting" — the meeting-detected card's [Start Arvid]
- *  (MEE-276) and, later, the menu bar item (MEE-86). The shell knows no module
+/** Rust → main: "start a meeting" — the menu bar item
+ *  (MEE-86). The shell knows no module
  *  by name: it invokes the ONE registered `home.primaryAction` (rule 7), which
  *  for Capture lands on the live tab's setup box. Rust has already brought
  *  main forward. */
 const START_MEETING_EVENT = "shell:start-meeting";
+/** The same, from the card's "Start meeting": the primary action is told it comes from the card, so the box opens with the calendar applied. */
+const RECORD_MEETING_EVENT = "shell:record-meeting";
 
 // Shell-owned settings keep their legacy localStorage names (§5.2): renaming
 // them is the factory-reset trap. The shell is the ONLY writer; modules read
@@ -121,10 +128,20 @@ export function Shell({
   }, []);
 
   const [locale, setLocaleState] = useState<Locale>(resolveInitialLocale);
+  const [localeChoice, setLocaleChoiceState] = useState<LocaleChoice>(readLocaleChoice);
   const setLocale = useCallback((next: Locale) => {
     persistLocale(next);
     setLocaleState(next);
+    setLocaleChoiceState(next);
   }, []);
+  // Settings → Language: "auto" clears the stored choice and follows the system language again.
+  const chooseLocale = useCallback((choice: LocaleChoice) => {
+    if (choice !== "auto") return setLocale(choice);
+    clearStoredLocale();
+    setLocaleChoiceState("auto");
+    setLocaleState(detectLocale(globalThis.navigator?.language));
+  }, [setLocale]);
+  const language = useMemo(() => ({ choice: localeChoice, onChange: chooseLocale }), [localeChoice, chooseLocale]);
   const t = useMemo(() => makeT(locale), [locale]);
 
   // The shell's own events — failures, and the quit flow's two decisions. The
@@ -294,6 +311,9 @@ export function Shell({
         listen(START_MEETING_EVENT, () => {
           modules.find((m) => m.home?.primaryAction !== undefined)?.home?.primaryAction?.onInvoke(navigate);
         }),
+        listen(RECORD_MEETING_EVENT, () => {
+          modules.find((m) => m.home?.primaryAction !== undefined)?.home?.primaryAction?.onInvoke(navigate, "record");
+        }),
         listen(QUIT_MENU_EVENT, () => {
           // Rust emits this only while ITS registry says busy. If nothing is
           // busy here, the registry is stale (a set_busy that failed — see the
@@ -320,6 +340,7 @@ export function Shell({
   // The sign-in (Settings → Account): Rust owns it, this follows `login:status`.
   const login = useLogin({ report: reportDiagnostic });
   const arvidConnect = useArvidConnect({ login: login.view, report: reportDiagnostic });
+  const homeSetup = useHomeSetup({ view: login.view, signIn: login.signIn, cancelSignIn: login.cancel, connect: arvidConnect, busy: anyBusy, t, openSettings });
   const meetingsFolder = useMeetingsFolder({ storage: modules.find((m) => m.storage?.meetings)?.storage ?? null });
   const assistants = useAssistants(settingsOpen);
 
@@ -342,7 +363,7 @@ export function Shell({
   const gatewayLocked = [...statuses.values()].some((s) => s.gatewayLocked === true);
   const running = busyIds.map((id) => ({
     id,
-    title: modules.find((m) => m.id === id)?.title ?? id,
+    title: ((title) => (title ? t(title) : id))(modules.find((m) => m.id === id)?.title),
     label: statuses.get(id)?.label,
   }));
   // The ending view names what it was ending, even on the one render where the
@@ -375,6 +396,9 @@ export function Shell({
     return byId;
   }, [modules, report]);
 
+  const accountState = accountConnectState(arvidConnect);
+  const accountSite = shortSiteName(arvidConnect.view?.site);
+  const account = useMemo(() => ({ state: accountState, site: accountSite, connect: arvidConnect.connect, cancel: arvidConnect.cancel }), [accountState, accountSite, arvidConnect.connect, arvidConnect.cancel]);
   // One services value per module — identical except `reportStatus`.
   const servicesById = useMemo(() => {
     const shared = {
@@ -387,13 +411,14 @@ export function Shell({
       t,
       onDiagnostic,
       meeting,
+      account,
     };
     const byId = new Map<ModuleId, ShellServices>();
     for (const m of modules) {
       byId.set(m.id, { ...shared, reportStatus: reportById.get(m.id)! });
     }
     return byId;
-  }, [modules, serverUrl, token, setServerUrl, setToken, navigate, appVersion, openSettings, locale, setLocale, t, onDiagnostic, meeting, reportById]);
+  }, [modules, serverUrl, token, setServerUrl, setToken, navigate, appVersion, openSettings, locale, setLocale, t, onDiagnostic, meeting, account, reportById]);
 
   // ---- The main area: Hjem, or the routed module's View ----------------------
   const routable = routableModules(modules);
@@ -401,7 +426,7 @@ export function Shell({
   const servicesFor = (id: ModuleId) => servicesById.get(id)!;
   let main: ReactNode;
   if (isHomeRoute(route)) {
-    main = <HomeView modules={modules} navigate={navigate} servicesFor={servicesFor} t={t} onOpenPlugin={assistants.openHelp} />;
+    main = <HomeView modules={modules} navigate={navigate} servicesFor={servicesFor} t={t} onOpenPlugin={assistants.openHelp} top={<><Checklist t={t} /><NextMeeting t={t} locale={locale} /></>} setup={homeSetup} />;
   } else if (current) {
     const View = current.View;
     main = (
@@ -432,12 +457,12 @@ export function Shell({
         navigate={navigate}
         statuses={statuses}
         appVersion={appVersion}
-        account={<AccountLine view={login.view} site={arvidConnect.view?.site ?? null} t={t} onOpenSettings={openSettings} />}
+        account={<AccountLine view={login.view} site={arvidConnect.view?.site ?? null} connect={arvidConnect} t={t} onOpenSettings={openSettings} />}
         notice={<><CalendarLine view={calendar.view} t={t} onOpenSettings={openSettings} /><UpdateLine state={updateState} busy={anyBusy} unsaved={anyUnsaved} t={t} onApply={applyUpdate} /></>}
         t={t}
       />
       <div className="flex min-w-0 flex-1 flex-col">
-        <SessionStrip modules={modules} statuses={statuses} />
+        <SessionStrip modules={modules} statuses={statuses} t={t} />
         <main className="min-h-0 flex-1">{main}</main>
         {/* The bar is a module's, on every route: Arvid Help's question field
             (MEE-236). Rendered INSIDE the layout so it sits inside every
@@ -508,6 +533,7 @@ export function Shell({
           arvidConnect={arvidConnect}
           meetingsFolder={meetingsFolder}
           assistants={assistants}
+          language={language}
           sections={modules.map((m) => m.settings && (
             <ShellServicesProvider key={m.id} value={servicesById.get(m.id)!}>
               <m.settings.Section />

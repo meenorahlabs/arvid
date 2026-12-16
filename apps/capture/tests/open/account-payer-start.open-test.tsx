@@ -167,11 +167,11 @@ async function openScreen() {
   await settle();
 }
 
-/** Start from the header, In the room, the box's Start: the `n`th create goes out. */
+/** Open the box with the arrow beside Start, In the room, the box's Start: the `n`th create goes out. */
 async function pressStart(n: number) {
-  fireEvent.click(screen.getByRole("button", { name: /start meeting/i }));
+  fireEvent.click(screen.getByRole("button", { name: "Start meeting" }));
   fireEvent.click(screen.getByRole("button", { name: "In the room" }));
-  const startButtons = screen.getAllByRole("button", { name: /start meeting/i });
+  const startButtons = screen.getAllByRole("button", { name: /start recording/i });
   fireEvent.click(startButtons[startButtons.length - 1]);
   await waitFor(() => expect(fakes.creates.length).toBe(n));
 }
@@ -281,16 +281,16 @@ describe("a Start refused for the other account's credits (open build)", () => {
 });
 
 describe("\"Use my own credits\" after a change in the box (open build)", () => {
-  it.each([["nothing saved for them", null], ["what they spoke last", "de"]])("with a choice missing it starts nothing and opens the box: %s", async (_what, their) => {
+  it.each([["nothing saved for them", null]])("with a choice missing it starts nothing and opens the box: %s", async (_what, their) => {
     if (their) localStorage.setItem("arvid-capture.theirLang", their);
     fakes.createAnswers = [{ status: 402, body: REFUSED }, { status: 200, body: OWN_ANSWER }];
     await openScreen();
     await pressStart(1);
     await waitFor(() => expect(screen.getByRole("button", { name: USE_OWN })).toBeTruthy());
     const box = () => screen.queryByRole("dialog", { name: "Meeting setup" });
-    fireEvent.click(screen.getByRole("button", { name: "Meeting setup" }));
+    fireEvent.click(screen.getByRole("button", { name: "Start meeting" }));
     fireEvent.click(screen.getByRole("button", { name: "Online call" }));
-    fireEvent.click(screen.getByRole("button", { name: "Meeting setup" }));
+    fireEvent.click(screen.getByRole("button", { name: "Start meeting" }));
     expect(box()).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: USE_OWN }));
     await settle();
@@ -300,5 +300,20 @@ describe("\"Use my own credits\" after a change in the box (open build)", () => 
     await waitFor(() => expect(fakes.creates.length).toBe(2));
     expect(bodies()[1]).toMatchObject({ credits: "own" });
     expect(fakes.creates[1]).toContain('"en"');
+  });
+
+  it("what they spoke last is pressed in the box: after a change to an online call it starts at once with it", async () => {
+    localStorage.setItem("arvid-capture.theirLang", "de");
+    fakes.createAnswers = [{ status: 402, body: REFUSED }, { status: 200, body: OWN_ANSWER }];
+    await openScreen();
+    await pressStart(1);
+    await waitFor(() => expect(screen.getByRole("button", { name: USE_OWN })).toBeTruthy());
+    fireEvent.click(screen.getByRole("button", { name: "Start meeting" }));
+    fireEvent.click(screen.getByRole("button", { name: "Online call" }));
+    fireEvent.click(screen.getByRole("button", { name: "Start meeting" }));
+    fireEvent.click(screen.getByRole("button", { name: USE_OWN }));
+    await waitFor(() => expect(fakes.creates.length).toBe(2));
+    expect(bodies()[1]).toMatchObject({ credits: "own" });
+    expect(fakes.creates[1]).toContain('"de"');
   });
 });

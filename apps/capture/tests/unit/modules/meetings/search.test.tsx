@@ -89,7 +89,7 @@ describe("search", () => {
     expect(a.textContent).toContain(formatDate(T0, "en"));
     expect(a.textContent).toContain("48 min");
     expect(a.textContent).toContain("Transcript, 00:14:05, lines 212–215");
-    expect(a.textContent).toContain("Screenshot photo_03.png");
+    expect(a.textContent).toContain("Screenshot 3");
     expect(a.textContent).toContain("Notes, 00:20:11, line 4");
     expect(a.textContent).toContain("2 more in this meeting");
     expect(within(a).getAllByRole("button")).toHaveLength(4);

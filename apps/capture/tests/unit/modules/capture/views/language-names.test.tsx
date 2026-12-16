@@ -38,13 +38,12 @@ describe("the language names after a meeting", () => {
     expect(shown(<RecapView summaries={summaries} sourceLang="" folderName={null} />, () => all("article header"))).toEqual(NAMES);
   });
 
-  it("the card that says the meeting is saved; its files keep the code", () => {
+  it("the card that says the meeting is saved: each summary's heading names its language, and no file name shows", () => {
     const card = (
       <RecapModal folderName="f" durationSeconds={1} summaries={summaries} sourceLang="" transcriptSaved={false} assists={[]} onOpenAssist={() => {}} onClose={() => {}} />
     );
-    expect(shown(card, () => all("li span:last-child"))).toEqual(NAMES);
-    const files = APP_LANGUAGES.map((l) => `summary_${l.code}.txt`);
-    expect(shown(card, () => all("li span:first-child"))).toEqual([files, files]);
+    expect(shown(card, () => all("article h3"))).toEqual(NAMES);
+    expect(shown(card, () => [document.body.textContent ?? ""]).flat().join("")).not.toMatch(/summary_\w+\.txt/);
   });
 
   it("the last meeting on Home", () => {

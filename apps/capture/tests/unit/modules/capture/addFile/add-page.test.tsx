@@ -108,7 +108,7 @@ describe("a sound file", () => {
   it("a length Arvid can't see is a price a minute", async () => {
     const { added } = mountAddPage({ facts: { "a.ogg": { seconds: "unreadable" }, "b.m4a": { seconds: null } } });
     await choose([file("a.ogg")]);
-    for (const words of ["7 credits a minute", "Arvid can't see how long this recording is.", "0:00 / length not known"]) expect(page()).toContain(words);
+    for (const words of ["7 credits a minute", "Arvid can't see how long this recording is.", "0:00 / Length not known"]) expect(page()).toContain(words);
     await press("Add");
     expect(added.inputs[0].seconds).toBeNull();
     await choose([file("b.m4a")]);
@@ -231,7 +231,7 @@ describe("leaving and changing your mind", () => {
     await press("Play");
     expect(button("Pause")).toBeTruthy();
     const paused = vi.mocked(HTMLMediaElement.prototype.pause).mock.calls.length;
-    await press("Back to Capture");
+    await press("Back to Meeting");
     expect(page()).toContain("elsewhere");
     expect(vi.mocked(HTMLMediaElement.prototype.pause).mock.calls.length).toBeGreaterThan(paused);
     expect(screen.getByTestId("waiting").textContent).toBe("Strandveien 12");

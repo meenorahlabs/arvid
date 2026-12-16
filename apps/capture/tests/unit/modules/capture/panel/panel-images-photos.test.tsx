@@ -53,8 +53,8 @@ describe("PanelImages — the line of a refused photo", () => {
       "You've used this hour's photos. More in 1 minute.",
       "You've used this meeting's photos.",
       "You've used the trial's 20 photos.",
-      "no description — failed",
-      "no description — not available",
+      "No description — failed",
+      "No description — not available",
       "A whiteboard.",
     ]);
   });

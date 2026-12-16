@@ -121,6 +121,9 @@ export interface PanelSnapshot {
   /** This build's meeting server reads a screenshot (the pipeline seam's
    *  SCREENSHOTS_READ, passed in by main): a waiting screenshot says "reading…". */
   screenshotsRead: boolean;
+  /** The panel key's label while the system holds it ("⇧⌘1"): the Hide button names it. Absent or null: the key is
+   *  not held (refused, or none on this computer), so the button names none. */
+  hideKey?: string | null;
 }
 
 /** One ask on the wire: four fields of the server's frame, nothing else. */
@@ -170,6 +173,8 @@ export interface SnapshotInputs {
   assists: readonly AssistFrame[];
   /** The build reads screenshots; absent means it does not. */
   screenshotsRead?: boolean;
+  /** The panel key's label while it is held. */
+  panelHideKey?: string | null;
 }
 
 /** The fields of a VisualEntry this contract reads. `model` is accepted so
@@ -331,6 +336,7 @@ export function buildSnapshot(inputs: SnapshotInputs, origin: string): SnapshotB
     assistEnabled: inputs.assistEnabled,
     assists: assistsOf(inputs.assists),
     screenshotsRead: inputs.screenshotsRead === true,
+    hideKey: inputs.panelHideKey ?? null,
   };
 }
 

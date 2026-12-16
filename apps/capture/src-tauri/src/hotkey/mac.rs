@@ -2,7 +2,7 @@
 //! and undo both in the reverse order. Compiled in tests on every platform with a fake `Carbon`.
 
 use super::state::{Held, OnPress, Refused, Registrar};
-use super::{Key, HOTKEY_ID, MAC_SIGNATURE};
+use super::{Key, MAC_SIGNATURE};
 
 /// `kEventHotKeyExclusive`: a key another app holds exclusively is refused (`eventHotKeyExistsErr`), never shared.
 pub(crate) const EXCLUSIVE: u32 = 1;
@@ -32,7 +32,7 @@ impl<C: Carbon> Held for MacHeld<C> {
 
 impl<C: Carbon> Registrar for MacRegistrar<C> {
     fn register(&self, key: Key, on_press: OnPress) -> Result<Box<dyn Held>, Refused> {
-        let id = HOTKEY_ID as u32;
+        let id = key.id as u32;
         let handler = self.0.install_handler(MAC_SIGNATURE, id, on_press).map_err(|_| Refused)?;
         match self.0.register_hotkey(key.code, key.modifiers, MAC_SIGNATURE, id, EXCLUSIVE) {
             Ok(hotkey) => Ok(Box::new(MacHeld { carbon: self.0.clone(), handler, hotkey })),

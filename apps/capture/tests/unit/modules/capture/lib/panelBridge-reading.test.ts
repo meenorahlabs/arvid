@@ -1,6 +1,6 @@
 // The snapshot tells the panel whether this build reads screenshots (the
 // pipeline seam's SCREENSHOTS_READ, which main passes in), so the panel's
-// Images tab says "reading…" or "describing…" as the main window does.
+// Images tab says "Reading…" or "Describing…" as the main window does.
 import { describe, expect, it } from "vitest";
 import { buildSnapshot, type SnapshotInputs } from "@/modules/capture/lib/panelBridge";
 

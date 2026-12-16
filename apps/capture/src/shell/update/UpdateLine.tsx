@@ -46,7 +46,7 @@ export function UpdateLine({
 
   return (
     <div data-slot="update" className="mb-3 flex flex-col gap-1.5">
-      <p className="text-[11px] leading-snug text-muted-foreground" title={state.notes ?? undefined}>
+      <p className="text-xs leading-snug text-muted-foreground" title={state.notes ?? undefined}>
         {t("shell.update.available", { version: state.version })}
       </p>
       {state.phase !== "applying" && (
@@ -62,7 +62,7 @@ export function UpdateLine({
           {t("shell.update.action")}
         </Button>
       )}
-      {detail && <span className="text-[11px] leading-snug text-muted-foreground/80">{detail}</span>}
+      {detail && <span className="text-xs leading-snug text-muted-foreground/80">{detail}</span>}
     </div>
   );
 }

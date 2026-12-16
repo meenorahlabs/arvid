@@ -137,13 +137,13 @@ describe("PanelView", () => {
 
   it("2. the stop control matches the phase: Cancel while starting, Stop while live, absent once ended", () => {
     setup({ snapshot: snap({ phase: "starting" }) });
-    expect(screen.getByText("starting…")).toBeTruthy();
+    expect(screen.getByText("Starting…")).toBeTruthy();
     expect(screen.getByRole("button", { name: /^cancel$/i })).toBeTruthy();
     cleanup();
 
     setup({ snapshot: snap({ phase: "live" }) });
     expect(screen.getByRole("button", { name: /^stop$/i })).toBeTruthy();
-    expect(screen.queryByText("starting…")).toBeNull();
+    expect(screen.queryByText("Starting…")).toBeNull();
     cleanup();
 
     // Nothing left to stop — offering a button that cannot act is a lie.
@@ -155,7 +155,7 @@ describe("PanelView", () => {
   it("3. going stale announces the lost contact and disables both main-bound actions", () => {
     setup({ stale: true });
     const banner = screen.getByRole("status");
-    expect(banner.textContent).toContain("Lost contact with Capture");
+    expect(banner.textContent).toContain("Lost contact with Arvid's main window");
     // Main is not listening: a stop or a note pressed now would vanish.
     expect(stopButton().disabled).toBe(true);
     fireEvent.click(tab(/notes/i));
@@ -217,7 +217,7 @@ describe("PanelView", () => {
 
   it("6. before the first snapshot it only says it is connecting — nothing to act on yet", () => {
     setup({ snapshot: null });
-    expect(screen.getByText("Connecting to Capture…")).toBeTruthy();
+    expect(screen.getByText("Connecting to Arvid…")).toBeTruthy();
     expect(screen.queryAllByRole("button").length).toBe(0);
     expect(screen.queryByLabelText("Quick note")).toBeNull();
   });
@@ -231,7 +231,7 @@ describe("PanelView", () => {
   it("8. the two window controls each fire their own handler, once", () => {
     const { onShowMain, onMoveDisplay } = setup();
 
-    fireEvent.click(screen.getByRole("button", { name: /show capture/i }));
+    fireEvent.click(screen.getByRole("button", { name: /show arvid/i }));
     expect(onShowMain).toHaveBeenCalledTimes(1);
     expect(onMoveDisplay).not.toHaveBeenCalled();
 
@@ -244,8 +244,8 @@ describe("PanelView", () => {
     const { onShowMain, onMoveDisplay } = setup({ stale: true });
 
     // These go to Rust, not main, so main being unreachable is irrelevant —
-    // and "Show Capture" is the recovery the operator reaches for.
-    const show = screen.getByRole("button", { name: /show capture/i }) as HTMLButtonElement;
+    // and "Show Arvid" is the recovery the operator reaches for.
+    const show = screen.getByRole("button", { name: /show arvid/i }) as HTMLButtonElement;
     const move = screen.getByRole("button", {
       name: /move to other display/i,
     }) as HTMLButtonElement;
@@ -265,20 +265,47 @@ describe("PanelView", () => {
 
   it("10. before the first snapshot there are no window controls either", () => {
     setup({ snapshot: null });
-    expect(screen.queryByRole("button", { name: /show capture/i })).toBeNull();
+    expect(screen.queryByRole("button", { name: /show arvid/i })).toBeNull();
     expect(
       screen.queryByRole("button", { name: /move to other display/i }),
     ).toBeNull();
     expect(screen.queryAllByRole("tab").length).toBe(0);
   });
 
-  it("11. opens on Transcript: the transcript is the body; the notes and their input are not on this tab", () => {
+  it("11. opens on Transcript: the transcript is the body and the notes are not on this tab, but the quick note is", () => {
     setup({ snapshot: snap({ tail: [spoken], notes: [note("n1", "a note")] }) });
     expect(tab(/transcript/i).getAttribute("aria-selected")).toBe("true");
     expect(tab(/notes/i).getAttribute("aria-selected")).toBe("false");
     expect(screen.getByText("said aloud")).toBeTruthy();
     expect(screen.queryByText("a note")).toBeNull();
-    expect(screen.queryByLabelText("Quick note")).toBeNull();
+    expect(screen.getByLabelText("Quick note")).toBeTruthy();
+  });
+
+  it("11b. the quick note and ★ are under every tab, and a half-typed note survives a tab switch", () => {
+    const { onNote } = setup();
+    fireEvent.change(noteInput(), { target: { value: "half" } });
+    for (const name of [/notes/i, /images/i, /transcript/i]) {
+      fireEvent.click(tab(name));
+      expect(noteInput().value).toBe("half");
+      expect(screen.getByRole("button", { name: "Mark this moment" })).toBeTruthy();
+    }
+    fireEvent.keyDown(noteInput(), { key: "Enter" });
+    expect(onNote).toHaveBeenCalledWith("half");
+  });
+
+  it("11c. ★ sends one note that says ★ Marked, through the same onNote, and leaves the typed note alone", () => {
+    const { onNote } = setup();
+    fireEvent.change(noteInput(), { target: { value: "typing" } });
+    fireEvent.click(screen.getByRole("button", { name: "Mark this moment" }));
+    expect(onNote).toHaveBeenCalledTimes(1);
+    expect(onNote).toHaveBeenCalledWith("★ Marked");
+    expect(noteInput().value).toBe("typing");
+  });
+
+  it("11d. ★ is dead while main is out of reach, like the field", () => {
+    setup({ stale: true });
+    expect((screen.getByRole("button", { name: "Mark this moment" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(noteInput().disabled).toBe(true);
   });
 
   it("12. Notes swaps the body for the notes list — text and HH:MM stamps, newest last — and Transcript brings the transcript back", () => {
@@ -309,7 +336,6 @@ describe("PanelView", () => {
     fireEvent.click(tab(/transcript/i));
     expect(screen.getByText("said aloud")).toBeTruthy();
     expect(screen.queryByText("first note")).toBeNull();
-    expect(screen.queryByLabelText("Quick note")).toBeNull();
   });
 
   it("13. the header — name, clock, Stop — persists across both tabs", () => {
@@ -399,8 +425,6 @@ describe("PanelView — Images tab", () => {
     expect(addButton().disabled).toBe(false);
     expect(screen.getByText("Images appear here.")).toBeTruthy();
     expect(screen.queryByRole("list")).toBeNull();
-    // The transcript and the notes are not on this tab.
-    expect(screen.queryByLabelText("Quick note")).toBeNull();
   });
 
   it("2. the picker hands the file's ORIGINAL bytes and mime over as source \"file\"; while main has not answered it says so, then the line clears", async () => {
@@ -418,11 +442,11 @@ describe("PanelView — Images tab", () => {
     expect(Array.from(bytes)).toEqual(PNG_BYTES);
     expect(mime).toBe("image/png");
     expect(source).toBe("file");
-    expect(screen.getByText("sending 4 B…")).toBeTruthy();
+    expect(screen.getByText("Sending 4 B…")).toBeTruthy();
 
     await act(async () => { release("ok"); });
-    expect(screen.queryByText("sending 4 B…")).toBeNull();
-    expect(screen.queryByText(/not added|not sent|no confirmation/)).toBeNull();
+    expect(screen.queryByText("Sending 4 B…")).toBeNull();
+    expect(screen.queryByText(/not added|not sent|did not confirm/i)).toBeNull();
   });
 
   it("3. ⌘V while the tab is open is taken as source \"paste\" and consumed; on another tab, or with no image, the paste is left alone", async () => {
@@ -450,19 +474,19 @@ describe("PanelView — Images tab", () => {
     paste([gif()]);
     await tick();
     expect(onVisual).not.toHaveBeenCalled();
-    expect(screen.getByText(/not a supported image/)).toBeTruthy();
+    expect(screen.getByText(/not a supported image/i)).toBeTruthy();
 
     pick(gif());
     await tick();
     expect(onVisual).not.toHaveBeenCalled();
-    expect(screen.getByText(/not a supported image/)).toBeTruthy();
+    expect(screen.getByText(/not a supported image/i)).toBeTruthy();
 
     const gone = png();
     Object.defineProperty(gone, "arrayBuffer", { value: () => Promise.reject(new Error("ENOENT")) });
     paste([gone]);
     await tick();
     expect(onVisual).not.toHaveBeenCalled();
-    expect(screen.getByText(/could not read/)).toBeTruthy();
+    expect(screen.getByText(/could not read/i)).toBeTruthy();
   });
 
   it("5. every send outcome is told with the size — refused, too large, refused by Rust, unconfirmed — and the next success clears it", async () => {
@@ -473,7 +497,7 @@ describe("PanelView — Images tab", () => {
     onVisual.mockResolvedValueOnce("refused");
     paste([png()]);
     await tick();
-    expect(screen.getByText(/not added — the meeting is no longer running/)).toBeTruthy();
+    expect(screen.getByText(/not added — the meeting is no longer running/i)).toBeTruthy();
 
     onVisual.mockResolvedValueOnce("tooLarge");
     paste([png()]);
@@ -483,17 +507,17 @@ describe("PanelView — Images tab", () => {
     onVisual.mockResolvedValueOnce("emitFailed");
     paste([png()]);
     await tick();
-    expect(screen.getByText("not sent — add the image again")).toBeTruthy();
+    expect(screen.getByText("Not sent — add the image again")).toBeTruthy();
     expect(document.body.textContent).not.toMatch(/Capture refused/);
 
     onVisual.mockResolvedValueOnce("noAck");
     paste([png()]);
     await tick();
-    expect(screen.getByText(/no confirmation from Capture for the image \(4 B\)/)).toBeTruthy();
+    expect(screen.getByText(/did not confirm the image \(4 B\)/)).toBeTruthy();
 
     paste([png()]);
     await tick();
-    expect(screen.queryByText(/not added|not sent|no confirmation/)).toBeNull();
+    expect(screen.queryByText(/not added|not sent|did not confirm/i)).toBeNull();
   });
 
   it("6. lists what main has taken — HH:MM, file, and describing / the text / unavailable / failed — newest last", () => {
@@ -511,13 +535,13 @@ describe("PanelView — Images tab", () => {
     const items = screen.getAllByRole("listitem");
     expect(items).toHaveLength(4);
     expect(items[0].textContent).toContain("10:31");
-    expect(items[0].textContent).toContain("photo_01.png");
-    expect(items[0].textContent).toContain("describing…");
-    expect(items[1].textContent).toContain("photo_02.jpg");
+    expect(items[0].textContent).toContain("Photo 1");
+    expect(items[0].textContent).toContain("Describing…");
+    expect(items[1].textContent).toContain("Photo 2");
     expect(items[1].textContent).toContain("A bench with a torque wrench.");
-    expect(items[2].textContent).toContain("no description — not available");
+    expect(items[2].textContent).toContain("No description — not available");
     expect(items[3].textContent).toContain("10:47");
-    expect(items[3].textContent).toContain("no description — failed");
+    expect(items[3].textContent).toContain("No description — failed");
     expect(screen.queryByText("Images appear here.")).toBeNull();
   });
 
@@ -554,18 +578,18 @@ describe("PanelView — Images tab", () => {
     fireEvent.click(tab(/images/i));
     paste([png()]);
     await tick();
-    expect(screen.getByText("sending 4 B…")).toBeTruthy();
+    expect(screen.getByText("Sending 4 B…")).toBeTruthy();
 
     fireEvent.click(tab(/transcript/i));
-    expect(screen.queryByText("sending 4 B…")).toBeNull();
+    expect(screen.queryByText("Sending 4 B…")).toBeNull();
     fireEvent.click(tab(/images/i));
-    expect(screen.getByText("sending 4 B…")).toBeTruthy();
+    expect(screen.getByText("Sending 4 B…")).toBeTruthy();
 
     fireEvent.click(tab(/transcript/i));
     await act(async () => { release("noAck"); });
     fireEvent.click(tab(/images/i));
-    expect(screen.queryByText("sending 4 B…")).toBeNull();
-    expect(screen.getByText(/no confirmation from Capture/)).toBeTruthy();
+    expect(screen.queryByText("Sending 4 B…")).toBeNull();
+    expect(screen.getByText(/did not confirm the image/)).toBeTruthy();
   });
 
   it("9. the header — name, clock, Stop — persists on Images too, and Stop still asks main", () => {
@@ -584,8 +608,8 @@ describe("PanelView — Images tab", () => {
     paste([png()]);
     await tick();
     await tick();
-    expect(screen.queryByText("sending 4 B…")).toBeNull();
-    expect(screen.getByText("not sent — add the image again")).toBeTruthy();
+    expect(screen.queryByText("Sending 4 B…")).toBeNull();
+    expect(screen.getByText("Not sent — add the image again")).toBeTruthy();
   });
 
   it("11. what is in flight and what went wrong share ONE live region", async () => {
@@ -597,13 +621,13 @@ describe("PanelView — Images tab", () => {
     fireEvent.click(tab(/images/i));
     paste([png()]);
     await tick();
-    expect(screen.getByText(/no confirmation from Capture/)).toBeTruthy();
+    expect(screen.getByText(/did not confirm the image/)).toBeTruthy();
     paste([png()]);
     await tick();
     const regions = screen.getAllByRole("status");
     expect(regions).toHaveLength(1);
-    expect(regions[0].textContent).toContain("sending 4 B…");
-    expect(regions[0].textContent).toContain("no confirmation from Capture");
+    expect(regions[0].textContent).toContain("Sending 4 B…");
+    expect(regions[0].textContent).toContain("did not confirm the image");
     await act(async () => { release("ok"); });
     expect(screen.queryByRole("status")).toBeNull();
   });

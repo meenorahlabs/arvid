@@ -28,7 +28,7 @@ function setup(over: Partial<Parameters<typeof NotesSection>[0]> = {}) {
       notes={[]}
       onNotes={onNotes}
       onFlush={onFlush}
-      statusLine="notes · not started"
+      statusLine="The notes are saved once the meeting starts."
       {...over}
     />,
   );
@@ -126,8 +126,8 @@ describe("NotesSection — the page", () => {
   });
 
   it("7. renders the margin stamp and the status line", () => {
-    setup({ notes: [entry("a", 9, 14, "x")], statusLine: "notes.txt · saved" });
+    setup({ notes: [entry("a", 9, 14, "x")], statusLine: "Notes saved" });
     expect(screen.getByText("09:14")).toBeTruthy();
-    expect(screen.getByText("notes.txt · saved")).toBeTruthy();
+    expect(screen.getByText("Notes saved")).toBeTruthy();
   });
 });

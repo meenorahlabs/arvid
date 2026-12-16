@@ -3,6 +3,7 @@
 import { describe, it, expect, vi } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
 import { makeT } from "@/shell/i18n";
+import { nb } from "@/shell/i18n/nb";
 import type { LoginView } from "@/shell/login/useLogin";
 import { AccountLine } from "@/shell/login/AccountLine";
 import { Sidebar } from "@/shell/Sidebar";
@@ -109,5 +110,54 @@ describe("Sidebar account slot", () => {
     expect(slot.firstElementChild).toBe(acct);
     expect(acct.nextElementSibling).toBe(screen.getByTestId("note"));
     expect(slot.lastElementChild?.textContent).toBe("v1.2.3");
+  });
+});
+
+describe("AccountLine, Arvid account set up through its website", () => {
+  const dest = { vendor: "arvid", host: "gw.example.test", region: null, project: null, provider: "none", domain: null, tenantId: null } as const;
+  const account = view({ status: "unavailable", configured: false, direct: true, provider: null, setup: { state: "account", reason: null, destination: dest } });
+  const SITE = "https://app.arvid.help";
+  const handle = (v: { site: string | null; connected: boolean; connecting: boolean } | null, connecting = false) => ({ view: v, connecting, connect: vi.fn() });
+
+  it("not connected: the line says so, and a click starts the connect (not Settings)", () => {
+    const open = vi.fn();
+    const connect = handle({ site: SITE, connected: false, connecting: false });
+    render(<AccountLine view={account} site={SITE} connect={connect} t={t} onOpenSettings={open} />);
+    fireEvent.click(screen.getByRole("button", { name: "Not connected · Connect this computer" }));
+    expect(connect.connect).toHaveBeenCalledTimes(1);
+    expect(open).not.toHaveBeenCalled();
+  });
+
+  it("connecting (ours waiting, or Rust already running one): 'Connecting…', which opens Settings", () => {
+    for (const c of [handle({ site: SITE, connected: false, connecting: false }, true), handle({ site: SITE, connected: false, connecting: true })]) {
+      const open = vi.fn();
+      const { unmount } = render(<AccountLine view={account} site={SITE} connect={c} t={t} onOpenSettings={open} />);
+      fireEvent.click(screen.getByRole("button", { name: "Connecting…" }));
+      expect(open).toHaveBeenCalledTimes(1);
+      expect(c.connect).not.toHaveBeenCalled();
+      unmount();
+    }
+  });
+
+  it("connected: 'Connected · Arvid account at arvid.help', which opens Settings", () => {
+    const open = vi.fn();
+    const connect = handle({ site: SITE, connected: true, connecting: false });
+    render(<AccountLine view={account} site={SITE} connect={connect} t={t} onOpenSettings={open} />);
+    fireEvent.click(screen.getByRole("button", { name: "Connected · Arvid account at arvid.help" }));
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(connect.connect).not.toHaveBeenCalled();
+  });
+
+  it("a key-file account (Rust names no site) keeps the plain line", () => {
+    const connect = handle({ site: null, connected: false, connecting: false });
+    render(<AccountLine view={account} connect={connect} t={t} onOpenSettings={vi.fn()} />);
+    expect(screen.getByRole("button").textContent).toBe("Arvid account");
+  });
+
+  it("Norwegian words for the three states", () => {
+    expect([nb["shell.sidebar.accountNotConnected"], nb["shell.sidebar.accountConnecting"], nb["shell.sidebar.accountConnected"]])
+      .toEqual(["Ikke koblet til · Koble til denne datamaskinen", "Kobler til…", "Koblet til · Arvid-konto på {host}"]);
+    expect(nb["shell.sidebar.accountNotConnectedTitle"]).toBeTruthy();
+    expect(nb["shell.sidebar.accountConnectingTitle"]).toBeTruthy();
   });
 });

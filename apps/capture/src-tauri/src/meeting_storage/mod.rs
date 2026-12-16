@@ -120,12 +120,12 @@ fn md5_and_len(path: &Path) -> std::io::Result<(String, u64)> {
 }
 
 /// The files of a folder that may go up, each with its md5. Only regular files: a link inside the folder is not followed.
-fn list_dir(folder: &Path, audio: bool) -> Result<Vec<(String, String)>, String> {
+fn list_dir(folder: &Path) -> Result<Vec<(String, String)>, String> {
     let mut out = Vec::new();
     for entry in std::fs::read_dir(folder).map_err(|e| e.kind().to_string())? {
         let entry = entry.map_err(|e| e.kind().to_string())?;
         let Some(name) = entry.file_name().to_str().map(String::from) else { continue };
-        if !plan::allowed(&name, audio) || !entry.file_type().map_or(false, |t| t.is_file()) {
+        if !plan::allowed(&name) || !entry.file_type().map_or(false, |t| t.is_file()) {
             continue;
         }
         if let Ok((md5, _)) = md5_and_len(&entry.path()) {
@@ -210,9 +210,9 @@ impl StorageIo for AppIo {
     fn meeting_json(&self, folder: &Path) -> Option<(String, i64)> {
         read_meeting_json(folder)
     }
-    async fn list(&self, folder: &Path, audio: bool) -> Result<Vec<(String, String)>, String> {
+    async fn list(&self, folder: &Path) -> Result<Vec<(String, String)>, String> {
         let folder = folder.to_path_buf();
-        tauri::async_runtime::spawn_blocking(move || list_dir(&folder, audio)).await.map_err(|e| e.to_string())?
+        tauri::async_runtime::spawn_blocking(move || list_dir(&folder)).await.map_err(|e| e.to_string())?
     }
     fn read_marker(&self, folder: &Path) -> plan::Marker {
         read_marker_file(folder)
@@ -272,7 +272,7 @@ pub async fn storage_sync_folder(app: AppHandle, folder: String) -> FolderResult
     let state = app.state::<StorageState>();
     let _one_at_a_time = state.pass.lock().await;
     match io.resolve(&folder) {
-        Ok(path) => run::sync_folder(&io, &cfg.base_url(), &folder, &path, cfg.audio).await,
+        Ok(path) => run::sync_folder(&io, &cfg.base_url(), &folder, &path).await,
         Err(why) => {
             io.trace(&format!("storage sync: skipped ({why})"));
             FolderResult { status: "skipped", uploaded: 0, failed: 0, code: Some("not-ours".into()) }
@@ -289,7 +289,7 @@ pub async fn storage_sync_sweep(app: AppHandle, exclude: Option<String>) -> Fold
     let names: Vec<String> = std::fs::read_dir(&io.events)
         .map(|rd| rd.filter_map(|e| e.ok()).filter(|e| e.file_type().map_or(false, |t| t.is_dir())).filter_map(|e| e.file_name().to_str().map(String::from)).collect())
         .unwrap_or_default();
-    run::sweep(&io, &cfg.base_url(), names, since_of(&app), cfg.audio, exclude.as_deref()).await
+    run::sweep(&io, &cfg.base_url(), names, since_of(&app), exclude.as_deref()).await
 }
 
 #[cfg(test)]
@@ -300,7 +300,7 @@ mod tests {
     use super::*;
 
     fn storage() -> MeetingStorage {
-        MeetingStorage { account: "acmearvidmeetings".into(), container: "meetings".into(), audio: false }
+        MeetingStorage { account: "acmearvidmeetings".into(), container: "meetings".into() }
     }
 
     #[test]
@@ -373,14 +373,13 @@ mod tests {
         std::fs::write(f.join("audio_you.mp3"), "a").unwrap();
         std::fs::write(f.join(".DS_Store"), "x").unwrap();
         std::fs::create_dir(f.join("photo_01.jpg")).unwrap(); // a folder with an allowed name is not a file
-        let mut got = list_dir(f, false).unwrap();
+        let mut got = list_dir(f).unwrap();
         got.sort();
-        assert_eq!(got, [("notes.txt".to_string(), "XUFAKrxLKna5cZ2REBfFkg==".to_string())], "md5('hello') in base64; no audio, no assist.txt");
-        assert_eq!(list_dir(f, true).unwrap().len(), 2);
+        assert_eq!(got, [("notes.txt".to_string(), "XUFAKrxLKna5cZ2REBfFkg==".to_string())], "md5('hello') in base64; no sound, no assist.txt");
         #[cfg(unix)]
         {
             std::os::unix::fs::symlink("/etc/hosts", f.join("transcript.txt")).unwrap();
-            assert!(list_dir(f, false).unwrap().iter().all(|(n, _)| n != "transcript.txt"), "a link is never followed");
+            assert!(list_dir(f).unwrap().iter().all(|(n, _)| n != "transcript.txt"), "a link is never followed");
         }
     }
 
@@ -392,10 +391,8 @@ mod tests {
         std::fs::create_dir(f.join(".thumbnails")).unwrap();
         std::fs::write(f.join(".thumbnails").join("photo_04.png.jpg"), "j").unwrap();
         std::fs::write(f.join(".thumbnails").join("photo_04.png.jpg.tmp"), "t").unwrap();
-        for audio in [false, true] {
-            let got: Vec<String> = list_dir(f, audio).unwrap().into_iter().map(|(n, _)| n).collect();
-            assert_eq!(got, ["photo_04.png"], "the smaller copies of the pictures stay on this computer");
-        }
+        let got: Vec<String> = list_dir(f).unwrap().into_iter().map(|(n, _)| n).collect();
+        assert_eq!(got, ["photo_04.png"], "the smaller copies of the pictures stay on this computer");
     }
 
     #[test]

@@ -7,6 +7,8 @@ vi.mock("@tauri-apps/plugin-fs", () => ({
   writeTextFile: vi.fn(async () => {}),
   writeFile: vi.fn(async () => {}),
 }));
+vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(async () => undefined) }));
+import { invoke } from "@tauri-apps/api/core";
 import { mkdir, writeTextFile, writeFile } from "@tauri-apps/plugin-fs";
 import { saveUploadAudio, saveUploadResult } from "@/modules/capture/lib/saveUploadResult";
 import { EVENTS_DIR } from "@/modules/capture/storage";
@@ -14,7 +16,7 @@ import { EVENTS_DIR } from "@/modules/capture/storage";
 const mkdirM = vi.mocked(mkdir);
 const wTextM = vi.mocked(writeTextFile);
 const wFileM = vi.mocked(writeFile);
-beforeEach(() => { mkdirM.mockClear(); wTextM.mockClear(); wFileM.mockClear(); });
+beforeEach(() => { vi.mocked(invoke).mockClear(); mkdirM.mockClear(); wTextM.mockClear(); wFileM.mockClear(); });
 
 describe("saveUploadAudio", () => {
   it("mkdirs the folder and writes audio_source.<ext>", async () => {
@@ -55,5 +57,20 @@ describe("saveUploadResult", () => {
     });
     const paths = wTextM.mock.calls.map(c => c[0]);
     expect(paths).toEqual([`${EVENTS_DIR}/talk_2026-06-25_1010/transcript.txt`]);
+  });
+});
+
+describe("saveUploadResult and the voice files", () => {
+  it("asks for the audio copy to be removed once the transcript and the texts are written, for that folder only", async () => {
+    const order: string[] = [];
+    wTextM.mockImplementation(async (p) => { order.push(String(p).split("/").pop() as string); });
+    vi.mocked(invoke).mockImplementation(async (cmd, args) => { order.push(`${cmd}:${(args as { folder: string }).folder}`); });
+    await saveUploadResult("talk_2026-06-25_1010", { transcript: "Hei", translations: {}, summaries: { en: "s" } });
+    expect(order).toEqual(["transcript.txt", "summary_en.txt", "voice_files_remove:talk_2026-06-25_1010"]);
+    wTextM.mockImplementation(async () => {});
+  });
+  it("a failed removal does not fail the save", async () => {
+    vi.mocked(invoke).mockRejectedValueOnce(new Error("x"));
+    await expect(saveUploadResult("f", { transcript: "Hei", translations: {}, summaries: {} })).resolves.toEqual({ at: "kept", why: "error" });
   });
 });

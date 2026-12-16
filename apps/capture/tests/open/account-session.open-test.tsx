@@ -143,7 +143,7 @@ async function startMeeting() {
   await settle();
   fireEvent.click(screen.getByRole("button", { name: /start meeting/i }));
   fireEvent.click(screen.getByRole("button", { name: "In the room" }));
-  const startButtons = screen.getAllByRole("button", { name: /start meeting/i });
+  const startButtons = screen.getAllByRole("button", { name: /start recording/i });
   fireEvent.click(startButtons[startButtons.length - 1]);
   await waitFor(() => expect(fakes.relayStarts.length).toBe(1));
   fakes.relay!.create();
@@ -234,7 +234,7 @@ describe("a whole meeting on an Arvid account in the open build", () => {
     await settle();
     fireEvent.click(screen.getByRole("button", { name: /start meeting/i }));
     fireEvent.click(screen.getByRole("button", { name: "In the room" }));
-    const startButtons = screen.getAllByRole("button", { name: /start meeting/i });
+    const startButtons = screen.getAllByRole("button", { name: /start recording/i });
     fireEvent.click(startButtons[startButtons.length - 1]);
     await waitFor(() => expect(fakes.relayStarts.length).toBe(1));
     fakes.relay!.fail();

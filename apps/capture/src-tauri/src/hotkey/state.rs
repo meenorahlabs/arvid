@@ -32,50 +32,50 @@ pub enum Registration {
     Unsupported,
 }
 
-/// At most one registration, whatever main asks.
+/// At most one registration per key id, whatever main asks.
 #[derive(Default)]
 pub struct HotkeyState {
-    held: Mutex<Option<Box<dyn Held>>>,
+    held: Mutex<Vec<(i32, Box<dyn Held>)>>,
 }
 
 impl HotkeyState {
-    fn slot(&self) -> std::sync::MutexGuard<'_, Option<Box<dyn Held>>> {
+    fn slot(&self) -> std::sync::MutexGuard<'_, Vec<(i32, Box<dyn Held>)>> {
         self.held.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// Registers the key unless one is held already (then the system is not called and `on_press` is dropped). A
+    /// Registers the key unless that key is held already (then the system is not called and `on_press` is dropped). A
     /// refusal holds nothing, so the next meeting tries again.
     pub(crate) fn register(&self, registrar: Option<&dyn Registrar>, key: Key, on_press: OnPress) -> Registration {
         let Some(registrar) = registrar else {
             return Registration::Unsupported;
         };
         let mut slot = self.slot();
-        if slot.is_some() {
+        if slot.iter().any(|(id, _)| *id == key.id) {
             return Registration::Registered { key: key.label };
         }
         match registrar.register(key, on_press) {
             Ok(held) => {
-                *slot = Some(held);
+                slot.push((key.id, held));
                 Registration::Registered { key: key.label }
             }
             Err(Refused) => Registration::Refused { key: key.label },
         }
     }
 
-    /// Releases the held key; `false` when none was held.
-    pub(crate) fn unregister(&self) -> bool {
-        let held = self.slot().take();
-        match held {
-            Some(h) => {
-                h.release();
-                true
-            }
-            None => false,
-        }
+    /// Releases the held key with this id; `false` when it was not held.
+    pub(crate) fn unregister(&self, id: i32) -> bool {
+        let mut slot = self.slot();
+        let Some(at) = slot.iter().position(|(held, _)| *held == id) else {
+            return false;
+        };
+        let (_, h) = slot.remove(at);
+        drop(slot);
+        h.release();
+        true
     }
 
     #[cfg(test)]
-    pub(crate) fn is_registered(&self) -> bool {
-        self.slot().is_some()
+    pub(crate) fn is_registered(&self, id: i32) -> bool {
+        self.slot().iter().any(|(held, _)| *held == id)
     }
 }

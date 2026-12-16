@@ -1,4 +1,4 @@
-// The screenshot shortcut's lifetime in the main window. Rust holds the key
+// A hotkey's lifetime in the main window (the screenshot key; the panel's key through `usePanelHide`). Rust holds the key
 // (src-tauri/src/hotkey/); this hook asks it to register when the meeting goes
 // live and to release when the meeting ends or main goes away, once each. A
 // press arrives as one event and calls `onPress` only while the meeting runs.
@@ -8,7 +8,7 @@
 import { useEffect, useRef, useState } from "react";
 import { invoke as tauriInvoke } from "@tauri-apps/api/core";
 import { listen as tauriListen } from "@tauri-apps/api/event";
-import { HOTKEY_EVENT, HOTKEY_REGISTER, HOTKEY_UNREGISTER, readHotkeyAnswer } from "@/modules/capture/lib/hotkey";
+import { SCREENSHOT_KEY, readHotkeyAnswer, type HotkeyNames } from "@/modules/capture/lib/hotkey";
 
 interface Deps {
   invoke: (cmd: string, args?: Record<string, unknown>) => Promise<unknown>;
@@ -21,6 +21,8 @@ export interface UseScreenshotShortcutOptions {
   onPress: () => void;
   onTrace?: (type: string, data?: unknown) => void;
   deps?: Partial<Deps>;
+  /** Which key this is; the screenshot key when absent. `usePanelHide` passes the panel key. */
+  keys?: HotkeyNames;
 }
 
 export function useScreenshotShortcut(opts: UseScreenshotShortcutOptions): {
@@ -43,7 +45,7 @@ export function useScreenshotShortcut(opts: UseScreenshotShortcutOptions): {
     let disposed = false;
     let unlisten: (() => void) | null = null;
     const listen = optsRef.current.deps?.listen ?? ((e: string, h: () => void) => tauriListen(e, () => h()));
-    void Promise.resolve(listen(HOTKEY_EVENT, () => {
+    void Promise.resolve(listen((optsRef.current.keys ?? SCREENSHOT_KEY).event, () => {
       if (enabledRef.current) optsRef.current.onPress();
     })).then((un) => {
       if (disposed) un(); else unlisten = un;
@@ -60,10 +62,11 @@ export function useScreenshotShortcut(opts: UseScreenshotShortcutOptions): {
     if (!opts.enabled) return;
     let live = true;
     const invoke = optsRef.current.deps?.invoke ?? tauriInvoke;
+    const names = optsRef.current.keys ?? SCREENSHOT_KEY;
     void (async () => {
       let answer: unknown;
       try {
-        answer = await invoke(HOTKEY_REGISTER);
+        answer = await invoke(names.register);
       } catch {
         if (live) trace("error");
         return;
@@ -79,7 +82,7 @@ export function useScreenshotShortcut(opts: UseScreenshotShortcutOptions): {
       live = false;
       setRefusedKey(null);
       setRegisteredKey(null);
-      void Promise.resolve(invoke(HOTKEY_UNREGISTER)).catch(() => {});
+      void Promise.resolve(invoke(names.unregister)).catch(() => {});
       trace("unregistered");
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps

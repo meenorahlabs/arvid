@@ -1,16 +1,16 @@
 /** Write batch-upload results to disk under arvid-capture/events/<folder>/,
  *  matching the live-session layout. Audio is copied at submit; transcript +
- *  summaries are written once the job is done. */
+ *  summaries are written once the job is done, and the audio copy is removed after them. */
 import { mkdir, writeTextFile, writeFile, BaseDirectory } from "@tauri-apps/plugin-fs";
 import { EVENTS_DIR } from "@/modules/capture/storage";
+import { removeVoiceFiles, type Outcome } from "@/modules/capture/lib/removeVoiceFiles";
 
 export const UPLOAD_ROOT = EVENTS_DIR;
 const DOC = { baseDir: BaseDirectory.Document } as const;
 
 function ext(filename: string): string {
   const i = filename.lastIndexOf(".");
-  // Lowercase: meeting sync's audio whitelist is lowercase-only, so
-  // "memo.MP3" was transcribed but its audio never left the machine.
+  // Lowercase: the copy's name and the voice-file removal both go by the lower-case ending.
   return i >= 0 ? filename.slice(i).toLowerCase() : "";
 }
 
@@ -27,7 +27,7 @@ export interface UploadResult {
   summaries: Record<string, string>;
 }
 
-export async function saveUploadResult(folderName: string, result: UploadResult): Promise<void> {
+export async function saveUploadResult(folderName: string, result: UploadResult): Promise<Outcome> {
   const dir = `${UPLOAD_ROOT}/${folderName}`;
   await mkdir(dir, { ...DOC, recursive: true });
   await writeTextFile(`${dir}/transcript.txt`, result.transcript, DOC);
@@ -37,4 +37,6 @@ export async function saveUploadResult(folderName: string, result: UploadResult)
   for (const [lang, text] of Object.entries(result.summaries)) {
     if (text) await writeTextFile(`${dir}/summary_${lang}.txt`, text, DOC);
   }
+  // Arvid keeps no voice files: with the transcript saved, the copy of the sound goes (Rust keeps it for an empty transcript).
+  return removeVoiceFiles(folderName);
 }

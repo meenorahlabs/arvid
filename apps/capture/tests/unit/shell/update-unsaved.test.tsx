@@ -15,5 +15,5 @@ it("the Update button is off and says what to do first", () => {
   rerender(<UpdateLine {...props} busy={false} unsaved={false} />);
   expect((screen.getByRole("button") as HTMLButtonElement).disabled).toBe(false);
   rerender(<UpdateLine {...props} busy unsaved />);
-  expect(document.body.textContent).toContain("finish the meeting first");
+  expect(document.body.textContent).toContain("Finish the meeting first");
 });

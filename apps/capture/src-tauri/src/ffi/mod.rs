@@ -5,6 +5,8 @@
 #[cfg(target_os = "macos")]
 pub(crate) mod appkit;
 #[cfg(target_os = "macos")]
+pub(crate) mod avfoundation;
+#[cfg(target_os = "macos")]
 pub(crate) mod carbon;
 pub(crate) mod clipboard;
 #[cfg(target_os = "macos")]

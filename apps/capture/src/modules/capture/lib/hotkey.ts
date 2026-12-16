@@ -8,6 +8,12 @@ export const HOTKEY_EVENT = "hotkey:screenshot";
 export const HOTKEY_REGISTER = "hotkey_register";
 export const HOTKEY_UNREGISTER = "hotkey_unregister";
 
+/** The names of one hotkey: Rust's press event and its two commands. */
+export interface HotkeyNames { event: string; register: string; unregister: string }
+export const SCREENSHOT_KEY: HotkeyNames = { event: HOTKEY_EVENT, register: HOTKEY_REGISTER, unregister: HOTKEY_UNREGISTER };
+/** The key that hides and shows the meeting panel: same wire, its own event and commands. */
+export const PANEL_KEY: HotkeyNames = { event: "hotkey:panel", register: "hotkey_panel_register", unregister: "hotkey_panel_unregister" };
+
 /** Rust's answer to a register: the key is held, the system refused it, or this computer has no shortcut. */
 export type HotkeyAnswer =
   | { state: "registered"; key: string }

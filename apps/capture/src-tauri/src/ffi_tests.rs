@@ -141,6 +141,25 @@ fn the_objective_c_runtime_s_two_functions_are_linked_and_each_message_has_its_o
     let _: unsafe fn(appkit::Id) -> bool = appkit::is_on_active_space;
 }
 
+/// AVFoundation's microphone state (`ffi/avfoundation.rs`): `objc_getClass` and the framework's `AVMediaTypeAudio` are
+/// linked, and the class message has its own shape (one object, an `NSInteger` back). Reading the state asks nothing.
+#[cfg(target_os = "macos")]
+#[test]
+fn avfoundation_s_microphone_state_is_linked_with_its_shape() {
+    use std::ffi::{c_char, c_void};
+
+    use crate::ffi::avfoundation;
+    let class: unsafe extern "C" fn(*const c_char) -> *mut c_void = avfoundation::objc_getClass;
+    assert_ne!(std::hint::black_box(class as usize), 0);
+    // SAFETY: only the constant's address is taken; it is a framework global.
+    let constant = unsafe { std::ptr::addr_of!(avfoundation::AVMediaTypeAudio) };
+    assert!(!constant.is_null());
+    let _: fn(avfoundation::AuthorizationStatus) -> unsafe extern "C-unwind" fn(*mut c_void, *const c_void, *mut c_void) -> isize = |f| f;
+    assert_eq!(avfoundation::CAPTURE_DEVICE, c"AVCaptureDevice");
+    assert_eq!(avfoundation::AUTHORIZATION_STATUS, c"authorizationStatusForMediaType:");
+    assert!(matches!(avfoundation::microphone_status(), Some(0..=3)));
+}
+
 /// The clipboard plugin's image read, from Rust (the webview gets no clipboard-read grant): it compiles with the
 /// plugin's features as they are, so the Windows capture needs nothing more from the manifest.
 #[test]

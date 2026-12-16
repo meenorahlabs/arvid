@@ -80,7 +80,7 @@ describe("photo limits through the full build's describer (pipelineSeam.ts)", ()
     const entries = await photos(fullDescriber(wireDeps(fetchImpl, onTrace)), onTrace, 2);
     expect(Object.keys(entries[0]).sort()).toEqual(["failure", "file", "id", "source", "status", "takenAt"]);
     expect(entries[0]).toMatchObject({ status: "failed", failure: "failed" });
-    expect(linesOnScreen(entries)).toEqual(["no description — failed", "no description — failed"]);
+    expect(linesOnScreen(entries)).toEqual(["No description — failed", "No description — failed"]);
     expect(lastBody()).toBe("[10:31:04] photo_01.png: (no description — failed)\n[10:31:04] photo_02.png: (no description — failed)\n");
     expect(onTrace.mock.calls.filter(([t]) => t === "vision").map(([, d]) => d)[0]).toEqual({
       at: "error", takenAt: entries[0].takenAt.toISOString(), bytes: PNG.byteLength, reason: "http", status: 429, error: "rate limited",

@@ -78,7 +78,7 @@ describe("VisualsSection — a photo refused at the minus limit", () => {
     renderInShell(<VisualsSection onCamera={vi.fn()} onScreenshot={vi.fn()} entries={[failed(AT_LIMIT)]} enabled onImage={() => true} onBuyPhotos={onBuyPhotos} />);
     const [item] = screen.getAllByRole("listitem");
     expect(within(item).getByText(LIMIT_WORDS)).toBeTruthy();
-    expect(within(item).queryByText("no description — failed")).toBeNull();
+    expect(within(item).queryByText("No description — failed")).toBeNull();
     expect(within(item).queryByRole("button", { name: "Buy more photos" })).toBeNull();
     fireEvent.click(within(item).getByRole("button", { name: "Top up" }));
     expect(onBuyPhotos).toHaveBeenCalledTimes(1);

@@ -15,7 +15,7 @@ export { makeDescribeImage, resetVisionLatch, visionDisabled } from "./direct/ac
 export { useAccountFolder } from "./direct/useAccountFolder";
 export { useAccountBalance } from "./direct/accountBalance";
 export { openAccountBilling } from "./direct/accountBilling";
-export { noCreditsToStart, payerRefusedStart } from "./direct/accountStartWords";
+export { noCreditsToStart, notConnectedToStart, payerRefusedStart } from "./direct/accountStartWords";
 export { armOwnCredits, useOwnCreditsHeld } from "./direct/createTap";
 export { useAccountStart } from "./direct/accountStart";
 

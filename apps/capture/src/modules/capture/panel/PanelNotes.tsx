@@ -35,12 +35,12 @@ export function PanelNotes({ notes, t }: { notes: PanelNote[]; t: Translate }) {
       className="min-h-0 flex-1 space-y-1.5 overflow-y-auto px-3 py-2"
     >
       {notes.length === 0 && (
-        <p className="font-mono text-[11px] text-muted-foreground/50">
+        <p className="text-xs text-muted-foreground/50">
           {t("capture.panel.notesEmpty")}
         </p>
       )}
       {notes.map((note) => (
-        <div key={note.id} className="flex gap-2 font-mono text-[11px] leading-snug">
+        <div key={note.id} className="flex gap-2 text-xs leading-snug">
           <span className="shrink-0 tabular-nums text-muted-foreground/45">
             {stamp(note.at)}
           </span>

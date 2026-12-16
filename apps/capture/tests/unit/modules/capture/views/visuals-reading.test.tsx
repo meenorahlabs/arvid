@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-// A screenshot's line in the main window's image row (Ruling 15): "reading…"
-// while it waits in Arvid Open, "describing…" in the team build (whose
+// A screenshot's line in the main window's image row (Ruling 15): "Reading…"
+// while it waits in Arvid Open, "Describing…" in the team build (whose
 // meeting server describes it like a photo); once read, the line is the
 // reading's first line (the sentence that names what it shows). A photo's
 // line is today's.
@@ -22,12 +22,12 @@ function statusOf(entry: VisualEntry, screenshotsRead: boolean): string {
 }
 
 describe("a screenshot's line in the row", () => {
-  it("waiting, in Arvid Open: reading…", () => { expect(statusOf(shot(), true)).toBe("reading…"); });
-  it("waiting, in the team build: describing…", () => { expect(statusOf(shot(), false)).toBe("describing…"); });
+  it("waiting, in Arvid Open: reading…", () => { expect(statusOf(shot(), true)).toBe("Reading…"); });
+  it("waiting, in the team build: describing…", () => { expect(statusOf(shot(), false)).toBe("Describing…"); });
   it("a waiting photo says describing… in both builds", () => {
-    expect(statusOf(photo(), true)).toBe("describing…");
+    expect(statusOf(photo(), true)).toBe("Describing…");
     cleanup();
-    expect(statusOf(photo(), false)).toBe("describing…");
+    expect(statusOf(photo(), false)).toBe("Describing…");
   });
   it("read: the reading's first line only", () => {
     expect(statusOf(shot({ status: "described", text: READING }), true)).toBe("A spreadsheet of Q3 prices by product.");

@@ -38,8 +38,9 @@ function hintKeyFor(reason: string | null): MessageKey {
   return FALLBACK_KEY;
 }
 
-type Status = { ready: boolean; reason: string | null; account: boolean; languages: readonly string[] | null };
-const NOT_KNOWN: Status = { ready: false, reason: null, account: false, languages: null };
+/** `known` is false until an answer (or a failed ask) has come, and again after a sign-in event until the next one. */
+type Status = { known: boolean; ready: boolean; reason: string | null; account: boolean; languages: readonly string[] | null };
+const NOT_KNOWN: Status = { known: false, ready: false, reason: null, account: false, languages: null };
 
 /** Our codes for what the service takes: a list of texts with at least one in it, else null (the whole list). */
 function readLanguages(raw: unknown): readonly string[] | null {
@@ -50,7 +51,7 @@ function readLanguages(raw: unknown): readonly string[] | null {
 export function useDirectReady(
   _settings: { serverUrl: string; token: string },
   deps: ReadyDeps = DEFAULT_DEPS,
-): { ready: boolean; notReadyHintKey: MessageKey; account: boolean; languages: readonly string[] | null } {
+): { ready: boolean; known: boolean; notReadyHintKey: MessageKey; account: boolean; languages: readonly string[] | null } {
   const [status, setStatus] = useState<Status>(NOT_KNOWN);
 
   useEffect(() => {
@@ -59,10 +60,12 @@ export function useDirectReady(
     let asked = 0;
     const ask = async () => {
       const mine = ++asked;
-      let answer: Status = NOT_KNOWN;
+      // A failed ask is an answer too: not ready, and known, so the screen may say so.
+      let answer: Status = { ...NOT_KNOWN, known: true };
       try {
         const a = (await deps.invoke(AI_STATUS_COMMAND)) as { ready?: unknown; reason?: unknown; account?: unknown; languages?: unknown } | null;
         answer = {
+          known: true,
           ready: a?.ready === true,
           reason: typeof a?.reason === "string" && a.reason !== "" ? a.reason : null,
           account: a?.account === true,
@@ -92,6 +95,8 @@ export function useDirectReady(
 
   return {
     ready: status.ready,
+    // Whether `ready` is an answer yet: the screen says "Not connected" only once it is.
+    known: status.known,
     notReadyHintKey: status.ready ? FALLBACK_KEY : hintKeyFor(status.reason),
     // The meeting goes to an Arvid account: Translate and Upload are hidden.
     account: status.account,

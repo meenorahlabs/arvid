@@ -15,7 +15,7 @@ export function CalendarSection({ view, t, onConnect, onCancel, onDisconnect, on
   const anyConnected = view.providers.some((p) => p.status === "connected");
   return (
     <div className="space-y-2 border-t border-border/70 pt-4">
-      <p className="font-mono text-[10px] font-medium uppercase tracking-[0.22em] text-muted-foreground">{t("shell.settings.calendarTitle")}</p>
+      <p className="text-xs font-medium text-muted-foreground">{t("shell.settings.calendarTitle")}</p>
       {!view.supported ? (
         <p className="text-xs text-muted-foreground">{t("shell.settings.calendarUnsupported")}</p>
       ) : (

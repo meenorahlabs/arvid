@@ -8,11 +8,12 @@
 // Lives under activity/ because rule 4 (§2.4) allows `@arvid/core/hooks/*`
 // imports only there — these are type-only, but the boundary scan is on the
 // specifier, and the View must stay hook-free either way.
-import { createContext, type Dispatch, type RefObject, type SetStateAction } from "react";
+import { createContext, type Dispatch, type SetStateAction } from "react";
 import type { useRelayConnection } from "@arvid/core/hooks/useRelayConnection";
 import type { useCaptions } from "@arvid/core/hooks/useCaptions";
 import type { NoteEntry, NotesSave } from "@arvid/core/hooks/useNotesSave";
 import type { MessageKey } from "@/shell/services";
+import type { CalendarEventRecord } from "@/lib/meeting-metadata";
 import type { MeetingSync, SyncStatus } from "./syncSeam";
 import type { ScreenshotNotice } from "@/modules/capture/lib/screenshot";
 import type { AssistFrame } from "@/modules/capture/lib/assistFrame";
@@ -47,14 +48,11 @@ export interface CaptureContextValue {
   stop: Relay["stop"];
   captions: Captions;
   state: Relay["state"];
-  /** The session word the Activity reports to the shell as `ModuleStatus.label`
-   *  ("starting…", "live", "finalizing"); undefined when idle. */
-  statusLabel: string | undefined;
   /** The copy for a control that calls `stop` now — "Cancel" while starting,
    *  "Stop" once live; undefined when there is nothing the user can end. */
   stopLabel: string | undefined;
-  /** MEE-275: fill EMPTY meeting details from the linked calendar event (idle only). */
-  prefillFromCalendar: () => Promise<void>;
+  /** MEE-275: fill EMPTY meeting details from the linked calendar event (idle only); answers the event, or null. */
+  prefillFromCalendar: () => Promise<CalendarEventRecord | null>;
   // setup summary + box
   inSession: boolean;
   dualMode: boolean;
@@ -73,6 +71,8 @@ export interface CaptureContextValue {
   token: string;
   /** Whether a meeting can start (the seam's answer) and the copy that says why not. */
   ready: boolean;
+  /** Whether `ready` is an answer yet (the open build asks Rust at launch and after each sign-in event). */
+  readyKnown: boolean;
   notReadyHintKey: MessageKey;
   /** The meeting goes to an Arvid account; Translate and Upload are hidden. */
   arvidAccount: boolean;
@@ -80,13 +80,7 @@ export interface CaptureContextValue {
   meetingOver: boolean;
   onClearAll: () => void;
   onStart: () => void;
-  // live meters
-  dual: boolean;
-  legStatus: Relay["legStatus"];
-  /** MEE-227: the OS is holding the microphone, so the YOU leg is silence. */
-  micMuted: boolean;
-  meterRef: RefObject<HTMLDivElement | null>;
-  themMeterRef: RefObject<HTMLDivElement | null>;
+  // the live bar
   error: Relay["error"];
   warning: Relay["warning"];
   /** An Arvid account meeting's minutes and photos left; null when there are none to show. */
@@ -95,6 +89,9 @@ export interface CaptureContextValue {
   buyPhotos: () => void;
   /** The error line is a Start refused for no credits: the View puts "Top up" beside it. */
   noCreditsToStart: boolean;
+  /** The error line is a Start refused because this computer is not (`not`) or no longer (`noLonger`) connected to the
+   *  Arvid account: the View shows a Connect button with it. Null for every other line. */
+  notConnectedToStart: "not" | "noLonger" | null;
   /** The error line is a Start refused because another account's credits can't be used: that name, else null. */
   startPayer: string | null;
   /** "Use my own credits for this meeting": starts at once with the person's own credits. */
@@ -125,6 +122,14 @@ export interface CaptureContextValue {
   shortcutRefusedKey: string | null;
   /** The screenshot shortcut's label while it is registered, for the button's title. */
   shortcutKey: string | null;
+  /** The meeting panel was hidden by the person (its Hide button or the panel key) and is still hidden. */
+  panelHidden: boolean;
+  /** Puts the panel back on screen without activating Arvid. */
+  showPanel: () => void;
+  /** The panel key's label while the system holds it, for the line that says the panel is hidden. */
+  panelKey: string | null;
+  /** The panel key's label when the system refused it, for a line naming it. */
+  panelKeyRefused: string | null;
   /** This build's meeting server reads a screenshot: a waiting one says "reading…". */
   screenshotsRead: boolean;
   /** Opens the larger view of every image, which the Activity renders. */
@@ -150,6 +155,9 @@ export interface CaptureContextValue {
   /** The recap's own number — `startedAt` to the `event_end` that set
    *  `endedAt` — read by the Hjem last-meeting card too; 0 until event_end lands. */
   durationSeconds: number;
+  /** The name the meeting had when it ended ("" for none): the title is emptied the instant a meeting is over
+   *  (MEE-38), so the recap and the last-meeting card read it from here. Cleared by the next Start and by New meeting. */
+  endedName: string;
 }
 
 export const CaptureContext = createContext<CaptureContextValue | null>(null);

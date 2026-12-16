@@ -2,76 +2,90 @@
 // next meeting will use) and the box (the controls, plus the Start that starts). CaptureView owns what is picked; these
 // two only show it.
 //
+// The box opens with the meeting's title and people (from the calendar, or typed) and with where the meeting is and what
+// the other side speaks already picked when there is something to go by (useSetupPicks); a picked choice says where it
+// came from, and a click changes it. Its button is "Start recording": the one button that starts.
+//
 // The first choice is WHERE the meeting is: an online call is `dualMode` (mic and call audio transcribed separately),
 // a room is mono. Translation exists only for an online call, so a room hides the row; `translateTo` is not cleared, so
 // going back to an online call restores it. Its targets come from the full server list, not from the languages a
 // person can speak.
 import { useEffect, useId, useRef, type KeyboardEvent } from "react";
 import { Popover } from "radix-ui";
-import { ChevronDownIcon, CircleHelpIcon, LaptopIcon, MicIcon, UsersIcon } from "lucide-react";
+import { LaptopIcon, MicIcon, UsersIcon } from "lucide-react";
 import { LANGUAGES } from "@arvid/core/lib/languages";
 import { cn } from "@arvid/core/lib/utils";
 import { Label } from "@/components/ui/label";
+import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
-import { useShell, type MessageKey } from "@/shell/services";
+import { useShell } from "@/shell/services";
 import { languageLabel, type AppLanguage } from "../lib/languages";
 import { shownButtons, type MyLanguages } from "../lib/myLanguages";
 import { LanguageButtons } from "./language-buttons";
+import type { PickFrom } from "../hooks/useSetupPicks";
+import { ConnectStep, StepNumber, useNeedsConnect } from "./connect-step";
+import { micLabel, type SetupHint } from "../lib/setupPlan";
 
 const sectionLabel =
-  "block font-mono text-[10px] font-medium uppercase tracking-[0.22em] text-muted-foreground";
+  "block text-xs font-medium text-muted-foreground";
 // A row of language buttons is 26 px high, a drop-down 32; the label stands level with what it names.
 const buttonsLabel = cn(sectionLabel, "flex h-[26px] items-center");
 const selectLabel = cn(sectionLabel, "flex h-8 items-center");
 
-function micLabel(t: ReturnType<typeof useShell>["t"], devices: MediaDeviceInfo[], deviceId: string) {
-  const d = devices.find((x) => x.deviceId === deviceId);
-  if (d?.label) return d.label;
-  return deviceId ? t("capture.setup.micFallback", { id: deviceId.slice(0, 6) }) : "";
-}
-
-/** What the box asks for next, in the order it is asked, or `null` when everything is there. */
-export type SetupHint = Extract<MessageKey, "capture.setup.pickWhere" | "capture.setup.pickYours" | "capture.setup.pickTheir">;
-
-export function SetupSummary({ pickedWhere, dualMode, youPressed, theirPressed, translateTo, devices, deviceId }: {
+export function SetupSummary({ pickedWhere, dualMode, youPressed, theirPressed, translateTo, devices, deviceId, hint, ready }: {
   pickedWhere: boolean;
   dualMode: boolean; youPressed: string | null; theirPressed: string | null; translateTo: string | null;
   devices: MediaDeviceInfo[]; deviceId: string;
+  /** The first thing still missing; while there is one, the line asks for the choices (or the connect) instead. */
+  hint: SetupHint | null;
+  /** Whether Start can start. While it cannot, the line beside it ("Not connected") is the one to act on, so a missing
+   *  choice stays grey instead of amber. */
+  ready: boolean;
 }) {
   const { t } = useShell();
   const mic = micLabel(t, devices, deviceId);
-  // What is not picked reads "?": the line never shows a choice of an earlier meeting as if it were this one's.
-  const name = (code: string | null) => (code === null ? "?" : languageLabel(code, t));
-  const online = pickedWhere && dualMode;
-  const langs = !pickedWhere ? `${name(youPressed)} ⇄ ?`
-    : dualMode ? `${name(youPressed)} ⇄ ${name(theirPressed)}` : name(youPressed);
-  const summary = langs + (online && translateTo ? ` → ${languageLabel(translateTo, t)}` : "");
-  const where = !pickedWhere ? t("capture.setup.where")
-    : dualMode ? t("capture.setup.online") : t("capture.setup.room");
-  const WhereIcon = !pickedWhere ? CircleHelpIcon : dualMode ? LaptopIcon : UsersIcon;
+  // Quiet words in front of Start, no frame and no signs: what the next meeting will use, or what it still needs. It
+  // never shows a choice of an earlier meeting as if it were this one's: until everything is picked it says what is
+  // missing.
+  const missing = hint !== null || !pickedWhere;
+  const you = youPressed === null ? "" : languageLabel(youPressed, t);
+  const them = theirPressed === null ? "" : languageLabel(theirPressed, t);
+  const langs = dualMode && them !== you ? t("capture.setup.and", { you, them }) : you;
+  const translated = dualMode && translateTo ? t("capture.setup.translatedTo", { lang: languageLabel(translateTo, t) }) : "";
+  const where = t(dualMode ? "capture.setup.online" : "capture.setup.room");
+  const summary = [where, langs, translated].filter(Boolean).join(" · ");
+  const WhereIcon = dualMode ? LaptopIcon : UsersIcon;
   return (
     <Popover.Trigger asChild>
       <button
         type="button"
-        aria-label={t("capture.setup.edit")}
-        title={[where, summary, mic].filter(Boolean).join(" · ")}
-        className="flex h-8 min-w-0 items-center gap-2 rounded-md border border-border px-2.5 font-mono text-[11px] text-muted-foreground transition-colors hover:text-foreground data-[state=open]:text-foreground"
+        data-slot="setup-summary"
+        title={missing ? undefined : [summary, mic].filter(Boolean).join(" · ")}
+        className={cn(
+          "flex h-8 min-w-0 items-center gap-1.5 rounded-md px-1.5 text-xs transition-colors hover:text-foreground data-[state=open]:text-foreground",
+          missing && ready ? "text-amber-700" : "text-muted-foreground",
+        )}
       >
-        <WhereIcon className="size-3.5 shrink-0" aria-hidden />
-        {/* The names are cut with dots from 260 px. When the line is too wide the microphone takes the shrinking (its
-            factor is a million, the languages' one, so their share is far under a pixel) down to 7 characters, dots
-            included; a shorter name keeps its own length. Only then are the languages cut. */}
-        <span className="max-w-[260px] min-w-0 truncate tracking-[0.12em]">{summary}</span>
-        {mic && (
+        {missing ? (
+          <span className="min-w-0 truncate">{t(hint === "capture.setup.connectFirst" ? hint : "capture.setup.choose")}</span>
+        ) : (
           <>
-            <span aria-hidden className="shrink-0 text-muted-foreground/50">·</span>
-            <MicIcon className="size-3.5 shrink-0" aria-hidden />
-            <span className="flex shrink-[1000000]" style={{ minWidth: `${Math.min(mic.length, 7)}ch` }}>
-              <span className="min-w-0 max-w-[180px] truncate">{mic}</span>
-            </span>
+            <WhereIcon className="size-3.5 shrink-0" aria-hidden />
+            {/* When the line is too wide the microphone takes the shrinking (its factor is a million, the choices' one,
+                so their share is far under a pixel) down to 7 characters, dots included; a shorter name keeps its own
+                length. Only then are the choices cut. */}
+            <span className="max-w-[320px] min-w-0 truncate">{summary}</span>
+            {mic && (
+              <>
+                <span aria-hidden className="shrink-0 text-muted-foreground/50">·</span>
+                <MicIcon className="size-3.5 shrink-0" aria-hidden />
+                <span className="flex shrink-[1000000]" style={{ minWidth: `${Math.min(mic.length, 7)}ch` }}>
+                  <span className="min-w-0 max-w-[180px] truncate">{mic}</span>
+                </span>
+              </>
+            )}
           </>
         )}
-        <ChevronDownIcon className="size-3.5 shrink-0" aria-hidden />
       </button>
     </Popover.Trigger>
   );
@@ -80,10 +94,26 @@ export function SetupSummary({ pickedWhere, dualMode, youPressed, theirPressed, 
 const selectClass =
   "h-8 w-full truncate rounded-md border border-input bg-transparent px-2 font-mono text-xs shadow-xs outline-none focus-visible:border-ring";
 
+/** The quiet word beside a choice the box made before the person looked. */
+function FromMark({ from }: { from: PickFrom | null | undefined }) {
+  const { t } = useShell();
+  if (from !== "calendar" && from !== "last") return null;
+  return (
+    <span data-slot="pick-from" className="ml-2 rounded bg-muted px-1.5 py-px text-xs font-normal text-muted-foreground">
+      {t(from === "calendar" ? "capture.setup.fromCalendar" : "capture.setup.fromLast")}
+    </span>
+  );
+}
+
 export function SetupBox({
   pickedWhere, dualMode, setDualMode, youPressed, theirPressed, onYour, onTheir, mine, offered,
   translateTo, setTranslateTo, arvidAccount, devices, deviceId, setDeviceId, canStart, hint, onStart,
+  whereFrom, theirFrom, title, onTitle, participants,
 }: {
+  /** Where each preset came from; a choice made in the box is `you` and has no mark. */
+  whereFrom?: PickFrom | null; theirFrom?: PickFrom | null;
+  /** The meeting's name and people, from the calendar or typed; the name can be changed here. */
+  title?: string; onTitle?: (name: string) => void; participants?: string;
   pickedWhere: boolean;
   dualMode: boolean; setDualMode: (dual: boolean) => void;
   /** What is pressed in each row: the choice, if the service takes it. */
@@ -98,6 +128,9 @@ export function SetupBox({
   const { t } = useShell();
   const hintId = useId();
   const startRef = useRef<HTMLButtonElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
+  // Not connected yet: "Connect this computer" is step 1 at the top, and the rest is numbered from 2.
+  const needsConnect = useNeedsConnect();
   const mic = micLabel(t, devices, deviceId);
   // The moment the last choice is made, Start takes focus: the next Enter starts. Only from a button inside the box, never
   // out of a drop-down or the field of Other… that the person is in, nor from outside the box (a failed start flipping
@@ -118,15 +151,35 @@ export function SetupBox({
         aria-label={t("capture.setup.edit")}
         align="end"
         sideOffset={6}
-        // Focus lands on Start once it can start (reopening after picking);
-        // otherwise Radix's default, the first choice to make.
+        // Focus lands on Start once it can start (opening with every choice made);
+        // otherwise on the first choice, never in the title field above it.
+        ref={contentRef}
         onOpenAutoFocus={(e) => {
-          if (canStart) { e.preventDefault(); startRef.current?.focus(); }
+          e.preventDefault();
+          if (canStart) startRef.current?.focus();
+          else contentRef.current?.querySelector<HTMLElement>('[data-slot="connect-step"] button, button[aria-pressed]')?.focus();
         }}
         onKeyDownCapture={onKeyDownCapture}
+        // The arrow beside Start opens and closes the box itself; a press on it is not a press outside.
+        onInteractOutside={(e) => { if ((e.target as Element | null)?.closest?.("[data-setup-toggle]")) e.preventDefault(); }}
         className="z-50 w-[480px] rounded-lg bg-popover p-4 text-popover-foreground shadow-md ring-1 ring-foreground/10"
       >
-        <p className="mb-2 text-sm font-medium">{t("capture.setup.where")}</p>
+        <ConnectStep numbered className="mb-4" />
+        {onTitle && (
+          <div className="mb-4">
+            <Input
+              aria-label={t("capture.setup.title")}
+              placeholder={t("capture.notes.titlePlaceholder")}
+              value={title ?? ""}
+              onChange={(e) => onTitle(e.target.value)}
+              className="h-9 font-display text-base"
+            />
+            {participants && participants.trim() !== "" && (
+              <p className="mt-1 truncate text-xs text-muted-foreground" title={participants}>{t("capture.setup.with", { people: participants })}</p>
+            )}
+          </div>
+        )}
+        <p className="mb-2 flex items-center text-sm font-medium">{needsConnect && <StepNumber n={2} />}{t("capture.setup.where")}<FromMark from={pickedWhere ? whereFrom : null} /></p>
         <WhereChips value={pickedWhere ? dualMode : null} onChange={setDualMode} />
 
         <div className="mt-4 grid grid-cols-[112px_1fr] items-start gap-x-3 gap-y-3">
@@ -136,6 +189,9 @@ export function SetupBox({
               <LanguageButtons label={t("capture.setup.youSpeak")} value={youPressed} buttons={shownButtons(mine, offered, youPressed)} offered={offered} onChange={onYour} />
               <Label className={buttonsLabel}>{t("capture.setup.theySpeak")}</Label>
               <LanguageButtons label={t("capture.setup.theySpeak")} value={theirPressed} buttons={shownButtons(mine, offered, theirPressed)} offered={offered} onChange={onTheir} />
+              {theirPressed !== null && (theirFrom === "last" || theirFrom === "calendar") && (
+                <><span /><span className="-mt-2"><FromMark from={theirFrom} /></span></>
+              )}
               {!arvidAccount && (
                 <>
                   <Label className={selectLabel}>{t("capture.setup.translation")}</Label>
@@ -181,6 +237,10 @@ export function SetupBox({
           </select>
         </div>
 
+        {pickedWhere && dualMode && (
+          <p className="mt-4 text-xs text-muted-foreground">{t("capture.setup.headphones")}</p>
+        )}
+
         <Button
           ref={startRef}
           className="mt-5 w-full bg-go text-white hover:bg-go/90"
@@ -188,10 +248,10 @@ export function SetupBox({
           aria-describedby={hint !== null ? hintId : undefined}
           onClick={onStart}
         >
-          {t("capture.setup.start")}
+          {t("capture.setup.startRecording")}
         </Button>
         {hint !== null && (
-          <p id={hintId} className="mt-2 text-center text-[11px] text-muted-foreground">{t(hint)}</p>
+          <p id={hintId} className="mt-2 text-center text-xs text-muted-foreground">{t(hint)}</p>
         )}
       </Popover.Content>
     </Popover.Portal>

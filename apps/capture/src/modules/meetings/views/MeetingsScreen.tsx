@@ -28,8 +28,10 @@ type Request = { kind: "list"; params: ListParams } | { kind: "search"; params: 
 
 const wordOf = (e: unknown): unknown => (typeof e === "object" && e !== null ? (e as { message?: unknown }).message : undefined);
 
-export function MeetingsScreen({ client, openFolder, openPluginPage, pictures, rename, request }: {
-  client: IndexClient; openFolder: (id: string) => void; openPluginPage: () => void; pictures?: PictureDeps; rename?: Renamer;
+export function MeetingsScreen({ client, openFolder, openMeetingsFolder, openPluginPage, pictures, rename, request, search }: {
+  client: IndexClient; openFolder: (id: string) => void; openMeetingsFolder?: () => void; openPluginPage: () => void; pictures?: PictureDeps; rename?: Renamer;
+  /** Words to search for, put in the box as if typed. A new object is a new ask. */
+  search?: { q: string } | null;
   /** A meeting to open: the index is scanned first, since it learns of a new meeting there. A new object is a new request. */
   request?: { id: string } | null;
 }) {
@@ -76,6 +78,13 @@ export function MeetingsScreen({ client, openFolder, openPluginPage, pictures, r
     const id = setTimeout(() => setQuery(text.trim()), TYPING_WAIT_MS);
     return () => clearTimeout(id);
   }, [text, indexOn]);
+
+  useEffect(() => {
+    if (!search) return;
+    moved.current += 1;
+    setOpen(null);
+    setText(search.q);
+  }, [search]);
 
   const searching = text.trim() !== "";
   const onFilters = (next: FilterState) => {
@@ -295,7 +304,7 @@ export function MeetingsScreen({ client, openFolder, openPluginPage, pictures, r
           <p className="text-sm text-muted-foreground">{t("meetings.off.text")}</p>
           <Button variant="outline" size="sm" className="mt-2" onClick={openSettings}>{t("meetings.off.open")}</Button>
         </div>
-        <PluginHint form="line" link={t("meetings.pluginHint")} onOpen={openPluginPage} />
+        <PluginHint link={t("meetings.pluginHint")} onOpen={openPluginPage} />
       </div>
     );
   }
@@ -312,7 +321,10 @@ export function MeetingsScreen({ client, openFolder, openPluginPage, pictures, r
   return (
     <div className="flex min-h-full flex-col">
       <div className="flex flex-1 flex-col gap-4 p-6">
-        <h1 className="font-display text-2xl font-medium tracking-tight">{t("meetings.title")}</h1>
+        <div className="flex items-center justify-between gap-3">
+          <h1 className="font-display text-2xl font-medium tracking-tight">{t("meetings.title")}</h1>
+          {openMeetingsFolder && <Button variant="outline" size="sm" onClick={openMeetingsFolder}>{t("meetings.openFolder")}</Button>}
+        </div>
         <input
           type="search"
           aria-label={t("meetings.search.label")}
@@ -322,7 +334,7 @@ export function MeetingsScreen({ client, openFolder, openPluginPage, pictures, r
           className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         />
         {text.trim() === "" && (
-          <PluginHint form="line" className="-mt-2.5" link={t("meetings.pluginHint")} onOpen={openPluginPage} />
+          <PluginHint className="-mt-2.5" link={t("meetings.pluginHint")} onOpen={openPluginPage} />
         )}
         <Filters
           sounds={added !== null} t={t} filters={filters} onFilters={onFilters} sort={sort} order={order} onSort={setSort} onOrder={setOrder}

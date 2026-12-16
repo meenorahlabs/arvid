@@ -53,7 +53,7 @@ const FORBIDDEN =
 // `lib/meetingStamp` is main's alone: the file invokes `meeting_stamp_get`.
 // `modules/meetings` joined with the meetings index: the whole module is main's (its client invokes the seven index
 // commands, which Rust refuses to any other window), so a window's file importing any part of it is banned.
-const FORBIDDEN_LOCAL = /^modules\/[^/]+\/(activity|hooks)(\/|$)|^modules\/meetings(\/|$)|^lib\/meetingStamp$|^shell\/(update|calendar|login|Shell|registry)(\.tsx?)?(\/|$)/;
+const FORBIDDEN_LOCAL = /^modules\/[^/]+\/(activity|hooks)(\/|$)|^modules\/meetings(\/|$)|^lib\/meetingStamp$|^shell\/(update|calendar|login|permissions|Shell|registry)(\.tsx?)?(\/|$)/;
 
 const SRC = fileURLToPath(new URL("../../../src", import.meta.url));
 

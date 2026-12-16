@@ -117,9 +117,9 @@ const title = () => screen.getByRole("textbox", { name: /meeting title/i }) as H
 const participants = () => screen.getByRole("textbox", { name: /participants/i }) as HTMLInputElement;
 
 async function pressStart(n: number) {
-  fireEvent.click(screen.getAllByRole("button", { name: /start meeting/i })[0]);
+  fireEvent.click(screen.getByRole("button", { name: "Start meeting" }));
   if (n === 1) fireEvent.click(screen.getByRole("button", { name: "In the room" }));
-  const buttons = screen.getAllByRole("button", { name: /start meeting/i });
+  const buttons = screen.getAllByRole("button", { name: /start recording/i });
   fireEvent.click(buttons[buttons.length - 1]);
   await waitFor(() => expect(fakes.relayStarts.length).toBe(n));
 }

@@ -174,7 +174,7 @@ export function NotesSection({
       </div>
 
       <div className="flex shrink-0 items-center justify-between border-t border-border px-9 py-2
-                      font-mono text-[10px] uppercase tracking-[0.09em] text-muted-foreground">
+                      text-xs text-muted-foreground">
         <span>{statusLine}</span>
       </div>
     </section>
@@ -238,7 +238,7 @@ function NoteBlock({
     <div className="flex">
       <span
         aria-hidden="true"
-        className="w-12 shrink-0 select-none pt-[3px] font-mono text-[10.5px] leading-[1.85] text-muted-foreground/45"
+        className="w-12 shrink-0 select-none pt-[3px] font-mono text-xs leading-[1.85] text-muted-foreground/45"
       >
         {stamp}
       </span>

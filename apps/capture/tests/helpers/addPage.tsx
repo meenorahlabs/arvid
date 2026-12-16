@@ -9,12 +9,13 @@ import { shownButtons } from "@/modules/capture/lib/myLanguages";
 import { AddFileView } from "@/modules/capture/views/AddFileView";
 import { MADE, NB, NOW, fakeAdded } from "./addFakes";
 import { renderInShell, stubShell } from "./renderInShell";
+import type { ShellServices } from "@/shell/services";
 
 export * from "./addFakes";
 export interface Facts { seconds?: number | null | "unreadable"; date?: { date: Date; how: string }; taken?: Date | null; opens?: boolean }
 
 /** `usual` is what the person speaks, null when nobody has said it yet. `again` opens Arvid again over what is saved. */
-export function mountAddPage({ facts = {}, lang = "en", usual = "en", again = false }: { facts?: Record<string, Facts>; lang?: "en" | "nb"; usual?: string | null; again?: boolean } = {}) {
+export function mountAddPage({ facts = {}, lang = "en", usual = "en", again = false, account }: { facts?: Record<string, Facts>; lang?: "en" | "nb"; usual?: string | null; again?: boolean; account?: ShellServices["account"] } = {}) {
   if (!again) {
     for (const key of ["yourLang", "theirLang", "myLang", "langs"]) localStorage.removeItem(`arvid-capture.${key}`);
     if (usual !== null) localStorage.setItem("arvid-capture.yourLang", usual);
@@ -48,7 +49,7 @@ export function mountAddPage({ facts = {}, lang = "en", usual = "en", again = fa
       </>
     );
   }
-  renderInShell(<Harness />, { shell: lang === "nb" ? stubShell({ t: NB, locale: "nb" }) : stubShell() });
+  renderInShell(<Harness />, { shell: stubShell({ ...(lang === "nb" ? { t: NB, locale: "nb" as const } : {}), ...(account ? { account } : {}) }) });
   return { added, released, opened, away: (v: boolean) => act(() => leave(v)) };
 }
 

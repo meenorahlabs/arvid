@@ -269,6 +269,7 @@ describe("buildSnapshot", () => {
       "degradedLegs",
       "dual",
       "eventId",
+      "hideKey",
       "imagesOpen",
       "interim",
       "legStatus",

@@ -13,16 +13,16 @@
 // Shape: a header that never goes away (status, clock, window controls, stop —
 // and the camera, MEE-229: it is a session action, not an Images-tab action, so
 // it is reachable from every tab and never hidden behind the one the panel does
-// not open on), a body that is one of four tabs — Transcript, Notes (notes +
-// input), Images (photos + a +), or Arvid Help (tap to ask out loud, or type;
+// not open on), a body that is one of four tabs — Transcript, Notes, Images
+// (photos + a +), or Arvid Help (tap to ask out loud, or type;
 // the armed ask and the typed question live HERE, like the note draft, so a
-// glance at the transcript mid-ask loses nothing) — and the tab bar at the
-// bottom. Everything
+// glance at the transcript mid-ask loses nothing) — the quick note with its ★
+// under every tab, and the tab bar at the bottom. Everything
 // is sized for a strip: tiny type, tight padding, one column, and the body takes
 // the height left.
 
 import { useEffect, useState } from "react";
-import { AppWindowIcon, CameraIcon, MonitorIcon, ScanIcon } from "lucide-react";
+import { AppWindowIcon, CameraIcon, EyeOffIcon, MonitorIcon, ScanIcon } from "lucide-react";
 import { cn } from "@arvid/core/lib/utils";
 import {
   LegStatusDot,
@@ -89,6 +89,7 @@ export function PanelView({
   onOpenImages,
   onAsk,
   onOpenAssist,
+  onHide,
   onShowMain,
   onMoveDisplay,
   onKeyboard,
@@ -115,6 +116,8 @@ export function PanelView({
   /** The panel's `sendOpenAssist`: asks MAIN to open Help in its window, where
    *  the answer is read — a `ready` row calls onShowMain first, then this. */
   onOpenAssist: () => void;
+  /** The panel's `sendHide`: asks MAIN to hide the panel (the shortcut, when held, is in the label). */
+  onHide: () => void;
   onShowMain: () => void;
   onMoveDisplay: () => void;
   /** The panel's `takeKeyboard`: a press on a text field asks Rust for the
@@ -140,7 +143,7 @@ export function PanelView({
   if (!snapshot) {
     return (
       <div className="flex h-screen flex-col items-center justify-center bg-background px-3 text-foreground">
-        <p className="text-center font-mono text-[11px] text-muted-foreground">
+        <p className="text-center text-xs text-muted-foreground">
           {t("capture.panel.connecting")}
         </p>
       </div>
@@ -169,7 +172,7 @@ export function PanelView({
         // action and is the one thing that invalidates everything below it.
         <p
           role="status"
-          className="shrink-0 bg-warning/10 px-3 py-1 font-mono text-[10px] uppercase tracking-[0.13em] text-warning"
+          className="shrink-0 bg-warning/10 px-3 py-1 text-xs text-warning"
         >
           {t("capture.panel.lostContact")}
         </p>
@@ -191,7 +194,7 @@ export function PanelView({
               degraded={legDegraded(snapshot.degradedLegs, "them")}
             />
           )}
-          <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
+          <span className="font-mono text-xs tabular-nums text-muted-foreground">
             {formatElapsed(elapsedSeconds)}
           </span>
           <div className="ml-auto flex items-center gap-0.5">
@@ -239,9 +242,17 @@ export function PanelView({
             same fill for Take/Keep — and Screenshot is the quieter outline.
             Both are disabled, not hidden, when main takes no image, so they
             never move under the cursor. Each only asks main. */}
-        <p className="truncate font-display text-sm leading-tight" title={snapshot.name}>
-          {snapshot.name}
-        </p>
+        <div className="flex items-center gap-2">
+          <p className="min-w-0 flex-1 truncate font-display text-sm leading-tight" title={snapshot.name}>
+            {snapshot.name}
+          </p>
+          {/* Takes the panel off the screen without touching the meeting or the call's focus. Asks main, which
+              holds the fact that it is hidden, so it waits on `stale` like Stop. */}
+          <Button variant="ghost" size="xs" disabled={stale} onClick={onHide} className="shrink-0 text-muted-foreground">
+            <EyeOffIcon />
+            {snapshot.hideKey ? t("capture.panel.hideKey", { key: snapshot.hideKey }) : t("capture.panel.hide")}
+          </Button>
+        </div>
         <div className="flex flex-wrap items-center gap-2">
           <Button
             variant="default"
@@ -265,12 +276,12 @@ export function PanelView({
           </Button>
         </div>
         {phaseWord && (
-          <p className="font-mono text-[10px] uppercase tracking-[0.13em] text-muted-foreground">
+          <p className="text-xs text-muted-foreground">
             {t(phaseWord)}
           </p>
         )}
         {RECORDING_PHASES.has(snapshot.phase) && (
-          <p className="text-[11px] leading-snug text-muted-foreground">
+          <p className="text-xs leading-snug text-muted-foreground">
             {t("capture.recordingNotice")}
           </p>
         )}
@@ -309,34 +320,50 @@ export function PanelView({
             screenshotsRead={snapshot.screenshotsRead}
           />
         ) : (
-          <>
-            <PanelNotes notes={snapshot.notes} t={t} />
-            <div className="shrink-0 border-t border-border/70 px-3 py-2">
-              <Input
-                aria-label={t("capture.panel.quickNote")}
-                placeholder={t("capture.panel.quickNotePlaceholder")}
-                value={note}
-                disabled={stale}
-                // pointerdown, not focus: Chromium dispatches focus/blur only
-                // while the page has focus, and in a non-activating window it
-                // has none until Rust activates it, so focus would never fire.
-                // Pointer events arrive regardless, touch and pen included.
-                // The release is Rust's (Focused(false)), hence no onBlur.
-                // Not while disabled: pointer events reach a disabled field
-                // too, and a greyed field must not activate Arvid for nothing.
-                onPointerDown={stale ? undefined : onKeyboard}
-                onChange={(e) => setNote(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") {
-                    e.preventDefault();
-                    submitNote();
-                  }
-                }}
-                className="text-xs"
-              />
-            </div>
-          </>
+          <PanelNotes notes={snapshot.notes} t={t} />
         )}
+      </div>
+
+      {/* The quick note sits under every tab, not only Notes: "that was
+          important" is the commonest need in a meeting, and it must not cost a
+          tab switch and back. ★ adds a timestamped "★ Marked" note through the
+          same panel:note as a typed one, so main needs nothing new. */}
+      <div className="flex shrink-0 items-center gap-1.5 border-t border-border/70 px-3 py-2">
+        <Input
+          aria-label={t("capture.panel.quickNote")}
+          placeholder={t("capture.panel.quickNotePlaceholder")}
+          value={note}
+          disabled={stale}
+          // pointerdown, not focus: Chromium dispatches focus/blur only
+          // while the page has focus, and in a non-activating window it
+          // has none until Rust activates it, so focus would never fire.
+          // Pointer events arrive regardless, touch and pen included.
+          // The release is Rust's (Focused(false)), hence no onBlur.
+          // Not while disabled: pointer events reach a disabled field
+          // too, and a greyed field must not activate Arvid for nothing.
+          onPointerDown={stale ? undefined : onKeyboard}
+          onChange={(e) => setNote(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              submitNote();
+            }
+          }}
+          className="min-w-0 flex-1 text-xs"
+        />
+        {/* A button, not a field: a click here needs no keyboard, so it never
+            asks Rust for one (on Windows the meeting app keeps it). */}
+        <Button
+          variant="outline"
+          size="icon-xs"
+          disabled={stale}
+          aria-label={t("capture.panel.mark")}
+          title={t("capture.panel.mark")}
+          onClick={() => onNote(t("capture.panel.markNote"))}
+          className="shrink-0"
+        >
+          ★
+        </Button>
       </div>
 
       {/* Bottom tab bar. Deliberately not disabled by `stale`: switching views
@@ -352,7 +379,7 @@ export function PanelView({
             aria-controls={`panel-tab-${key}`}
             onClick={() => setTab(key)}
             className={cn(
-              "flex-1 border-t-2 py-2 font-mono text-[10px] uppercase tracking-[0.13em] transition-colors outline-none focus-visible:bg-muted",
+              "flex-1 border-t-2 py-2 text-xs transition-colors outline-none focus-visible:bg-muted",
               tab === key
                 ? "border-foreground text-foreground"
                 : "border-border/70 text-muted-foreground hover:text-foreground",

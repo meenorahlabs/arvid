@@ -4,7 +4,7 @@
  *  projects App's live state into `panel:snapshot` events through the shared
  *  scheduler in `@/modules/capture/lib/panelBridge`, forwards the panel's `panel:stop` /
  *  `panel:note` / `panel:visual` / `panel:camera` / `panel:screenshot` / `panel:ask` /
- *  `panel:open-assist` back to App's own handlers, and shows/hides the window.
+ *  `panel:open-assist` / `panel:hide` back to App's own handlers, and shows/hides the window.
  *  A `panel:visual` is ANSWERED (`panel:visual-ack`): delivery
  *  to this webview is an eval Rust never reports on, so without the ack a
  *  photo that died on the way would be silent in the panel (panelBridge.ts,
@@ -49,6 +49,8 @@ export interface PanelBridgeHandlers {
   onAsk: (ask: PanelAsk) => void;
   /** The panel's "Open in Arvid": MAIN navigates to the assist module. */
   onOpenAssist: () => void;
+  /** The panel's Hide button: MAIN hides the panel and remembers it (usePanelHide). */
+  onHide: () => void;
   onTrace?: (type: string, data?: unknown) => void;
 }
 
@@ -127,6 +129,7 @@ export function usePanelBridge(inputs: SnapshotInputs, handlers: PanelBridgeHand
           if (ask) handlersRef.current.onAsk(ask);
         }),
         listen("panel:open-assist", () => handlersRef.current.onOpenAssist()),
+        listen("panel:hide", () => handlersRef.current.onHide()),
       ]);
       if (disposed) { for (const un of uns) un(); return; }
       unlistens = uns;
@@ -151,7 +154,7 @@ export function usePanelBridge(inputs: SnapshotInputs, handlers: PanelBridgeHand
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [inputs.state, inputs.sawLive, inputs.captionsPhase, inputs.legStatus, inputs.degradedLegs,
     inputs.micMuted, inputs.dual, inputs.startedAt, inputs.name, inputs.folderSeed, inputs.eventId,
-    inputs.source, inputs.history, inputs.notes, inputs.visuals, inputs.assistEnabled, inputs.assists]);
+    inputs.source, inputs.history, inputs.notes, inputs.visuals, inputs.assistEnabled, inputs.assists, inputs.panelHideKey]);
 
   // The panel starts hidden on the Rust side, so only a TRANSITION may move it.
   const shown = inputs.state !== "disconnected";

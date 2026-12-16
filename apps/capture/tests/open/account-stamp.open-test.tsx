@@ -122,7 +122,7 @@ describe("an Arvid account meeting's meeting.json (open build)", () => {
     await settle();
     fireEvent.click(screen.getByRole("button", { name: /start meeting/i }));
     fireEvent.click(screen.getByRole("button", { name: "In the room" }));
-    const startButtons = screen.getAllByRole("button", { name: /start meeting/i });
+    const startButtons = screen.getAllByRole("button", { name: /start recording/i });
     fireEvent.click(startButtons[startButtons.length - 1]);
     await waitFor(() => expect(fakes.relayStarts.length).toBe(1));
     noteStartAnswer({ id: EVENT, access: ACCESS, hours: { balance_min: 142, warning: false }, photos: { left: 80 }, profile: "ceremony", owner: { account: "a-fjordlys", person: "17" }, profile_number: 4 });

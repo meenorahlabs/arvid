@@ -51,6 +51,8 @@ export interface PanelSnapshotState {
   sendAsk: (ask: PanelAsk) => void;
   /** Asks MAIN to open Arvid Help in its window — the answer lives there. */
   sendOpenAssist: () => void;
+  /** Asks MAIN to hide this panel (main holds the fact; Rust takes it off the screen). */
+  sendHide: () => void;
   /** A photo to main, the ORIGINAL bytes. Resolves with the outcome once
    *  main acks, or after VISUAL_ACK_TIMEOUT_MS without one; never rejects. */
   sendVisual: (bytes: Uint8Array, mime: string, source: VisualSource) => Promise<VisualSendOutcome>;
@@ -155,6 +157,10 @@ export function usePanelSnapshot(): PanelSnapshotState {
     void emitTo("main", "panel:screenshot").catch(() => {});
   }, []);
 
+  const sendHide = useCallback(() => {
+    void emitTo("main", "panel:hide").catch(() => {});
+  }, []);
+
   const sendOpenImages = useCallback(() => {
     void emitTo("main", "panel:open-images").catch(() => {});
   }, []);
@@ -231,6 +237,7 @@ export function usePanelSnapshot(): PanelSnapshotState {
     sendOpenImages,
     sendAsk,
     sendOpenAssist,
+    sendHide,
     sendVisual,
     showMain,
     moveDisplay,

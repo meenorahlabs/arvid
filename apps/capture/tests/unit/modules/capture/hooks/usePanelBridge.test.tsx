@@ -86,10 +86,10 @@ interface Props {
 const makeHandlers = () => ({
   onStop: vi.fn(), onNote: vi.fn(), onCamera: vi.fn(), onScreenshot: vi.fn(), onOpenImages: vi.fn(),
   onVisual: vi.fn((_b: Uint8Array, _m: string, _s: VisualSource) => true),
-  onAsk: vi.fn(), onOpenAssist: vi.fn(),
+  onAsk: vi.fn(), onOpenAssist: vi.fn(), onHide: vi.fn(),
   onTrace: vi.fn(),
 });
-const LISTENERS = ["panel:ask", "panel:camera", "panel:note", "panel:open-assist", "panel:open-images", "panel:ready", "panel:screenshot", "panel:stop", "panel:visual", "panel:visual-report"];
+const LISTENERS = ["panel:ask", "panel:camera", "panel:hide", "panel:note", "panel:open-assist", "panel:open-images", "panel:ready", "panel:screenshot", "panel:stop", "panel:visual", "panel:visual-report"];
 
 function mount(props: Partial<Props> = {}, opts: { wrapper?: React.ComponentType<{ children: React.ReactNode }> } = {}) {
   const initialProps: Props = { inputs: baseInputs(), handlers: makeHandlers(), ...props };
@@ -288,6 +288,9 @@ describe("usePanelBridge", () => {
 
     await act(async () => { bridge.handlers["panel:open-assist"]({ payload: null }); });
     expect(handlers.onOpenAssist).toHaveBeenCalledTimes(1);
+
+    await act(async () => { bridge.handlers["panel:hide"]({ payload: null }); });
+    expect(handlers.onHide).toHaveBeenCalledTimes(1);
   });
 
   it("5. shows/hides the panel on visibility TRANSITIONS only", async () => {

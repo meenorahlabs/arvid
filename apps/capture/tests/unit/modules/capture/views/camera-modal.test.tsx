@@ -65,7 +65,7 @@ describe("CameraModal — what each phase shows", () => {
   it("opening: the starting line and Done — nothing that could commit a frame", () => {
     renderInShell(<CameraModal camera={fakeCamera({ state: { phase: "opening" } })} />);
     expect(screen.getByRole("dialog", { name: "Camera" })).toBeTruthy();
-    expect(screen.getByText("starting the camera…")).toBeTruthy();
+    expect(screen.getByText("Starting the camera…")).toBeTruthy();
     onlyButtons("Done");
   });
 
@@ -92,11 +92,11 @@ describe("CameraModal — what each phase shows", () => {
   });
 
   it.each([
-    ["denied", "camera access is off — System Settings → Privacy & Security → Camera"],
-    ["notFound", "no camera found"],
-    ["busy", "the camera could not be started — is another app using it?"],
-    ["gone", "the camera went away — is the phone locked and still?"],
-    ["unknown", "the camera could not be started"],
+    ["denied", "Camera access is off — System Settings → Privacy & Security → Camera"],
+    ["notFound", "No camera found"],
+    ["busy", "The camera could not be started — is another app using it?"],
+    ["gone", "The camera went away — is the phone locked and still?"],
+    ["unknown", "The camera could not be started"],
   ] as const)("failed(%s) names what went wrong and offers Try again / Done", (failure, copy) => {
     renderInShell(<CameraModal camera={fakeCamera({ state: { phase: "failed", failure } })} />);
     expect(screen.getByText(copy)).toBeTruthy();
@@ -105,9 +105,9 @@ describe("CameraModal — what each phase shows", () => {
   });
 
   it.each([
-    ["defaultCamera", "using the default camera"],
-    ["grabFailed", "could not capture the frame"],
-    ["refused", "not added — the meeting is no longer running"],
+    ["defaultCamera", "Using the default camera"],
+    ["grabFailed", "Could not capture the frame"],
+    ["refused", "Not added — the meeting is no longer running"],
   ] as const)("the %s notice is announced", (notice, copy) => {
     renderInShell(<CameraModal camera={fakeCamera({ state: { phase: "aiming" }, notice })} />);
     expect(screen.getByRole("status").textContent).toBe(copy);
@@ -491,13 +491,13 @@ describe("CameraModal — one layout for every open phase", () => {
     unmount();
     renderInShell(<CameraModal camera={at("frozen", { notice: "refused" })} />);
     const full = screen.getByRole("status");
-    expect(full.textContent).toBe("not added — the meeting is no longer running");
+    expect(full.textContent).toBe("Not added — the meeting is no longer running");
     expect(full.className).toBe(cls);
   });
 
   it.each([
-    ["opening", "starting the camera…"],
-    ["failed", "the camera could not be started — is another app using it?"],
+    ["opening", "Starting the camera…"],
+    ["failed", "The camera could not be started — is another app using it?"],
   ] as const)("%s: its line is laid over the media box, not a row of its own", (phase, copy) => {
     renderInShell(<CameraModal camera={at(phase)} />);
     const line = screen.getByText(copy);

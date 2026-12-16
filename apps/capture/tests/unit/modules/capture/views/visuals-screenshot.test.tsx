@@ -69,7 +69,7 @@ describe("the lines", () => {
 
   it("refused: today's notice for an image after the meeting", () => {
     row({ notice: "refused" });
-    expect(screen.getByRole("status").textContent).toBe("not added — the meeting is no longer running");
+    expect(screen.getByRole("status").textContent).toBe("Not added — the meeting is no longer running");
   });
 
   it("no notice: no line and no Open System Settings", () => {
@@ -80,7 +80,7 @@ describe("the lines", () => {
 
   it("the line shows also when the row is dead (a picture that came back after the end)", () => {
     row({ enabled: false, notice: "refused" });
-    expect(screen.getByRole("status").textContent).toBe("not added — the meeting is no longer running");
+    expect(screen.getByRole("status").textContent).toBe("Not added — the meeting is no longer running");
   });
 });
 

@@ -24,9 +24,10 @@ export function useCalendarLink({ idle, details, patchDetails }: { idle: boolean
   // What Arvid itself put in the box: such a value is Arvid's to replace, anything else is the person's.
   const filledRef = useRef<Partial<MeetingDetailsValue>>({});
 
-  /** Fill empty details from the linked event. Idle only; a typed value is kept. */
-  const prefillFromCalendar = useCallback(async () => {
-    if (!idle) return;
+  /** Fill empty details from the linked event. Idle only; a typed value is kept. Answers the event (the setup sheet reads
+   *  its video link), or null. */
+  const prefillFromCalendar = useCallback(async (): Promise<CalendarEventRecord | null> => {
+    if (!idle) return null;
     const rec = await linkedEvent(null, false); // fresh: the card's event, else the rule — never a stale prefer
     const cur = detailsRef.current; // read AFTER the await: a name typed meanwhile is kept
     const f = filledRef.current;
@@ -37,6 +38,7 @@ export function useCalendarLink({ idle, details, patchDetails }: { idle: boolean
       filledRef.current = { name: patch.name ?? f.name, participants: patch.participants ?? f.participants };
       patchRef.current(patch);
     }
+    return rec;
   }, [idle]);
 
   /** At Start: the record for meeting.json. */

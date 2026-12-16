@@ -51,7 +51,7 @@ describe("VisualsSection — a photo refused because the account's photos are us
     renderInShell(<VisualsSection onCamera={vi.fn()} entries={[failed({ kind: "photos" })]} enabled onImage={() => true} onBuyPhotos={onBuyPhotos} />);
     const [item] = screen.getAllByRole("listitem");
     expect(within(item).getByText("You've used your photos.")).toBeTruthy();
-    expect(within(item).queryByText("no description — failed")).toBeNull();
+    expect(within(item).queryByText("No description — failed")).toBeNull();
     fireEvent.click(within(item).getByRole("button", { name: "Buy more photos" }));
     expect(onBuyPhotos).toHaveBeenCalledTimes(1);
   });
@@ -73,7 +73,7 @@ describe("VisualsSection — a photo refused because the account's photos are us
     expect(items.map((li) => li.lastElementChild!.textContent)).toEqual([
       "You've used this hour's photos. More in 25 minutes.",
       "You've used the trial's 20 photos.",
-      "no description — failed",
+      "No description — failed",
     ]);
     expect(screen.queryByRole("button", { name: "Buy more photos" })).toBeNull();
   });

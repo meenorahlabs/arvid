@@ -167,7 +167,7 @@ describe("UploadView", () => {
     const failed: UploadJob[] = [{ id: "x", filename: "a.m4a", folderName: "a", targets: [], sourceLang: "auto",
       status: "failed", progress: "failed", detectedLang: null, error: "Error: job status failed (401)", reason: "unauthorized" }];
     renderInShell(<UploadView jobs={failed} submit={submit} configured openSettings={openSettings} />);
-    expect(screen.getByText("the upload was refused — check the setup in Settings")).toBeTruthy();
+    expect(screen.getByText("The upload was refused — check the setup in Settings")).toBeTruthy();
     expect(document.body.textContent).not.toMatch(/\(401\)|token|failed:/);
   });
 
@@ -175,7 +175,7 @@ describe("UploadView", () => {
     const failed: UploadJob[] = [{ id: "y", filename: "b.m4a", folderName: "b", targets: [], sourceLang: "auto",
       status: "failed", progress: "failed", detectedLang: null, error: "TypeError: SENTINEL fetch failed", reason: undefined }];
     renderInShell(<UploadView jobs={failed} submit={submit} configured openSettings={openSettings} />);
-    expect(screen.getByText("failed — try again")).toBeTruthy();
+    expect(screen.getByText("Failed — try again")).toBeTruthy();
     expect(document.body.textContent).not.toMatch(/SENTINEL|TypeError|failed:/);
   });
 });

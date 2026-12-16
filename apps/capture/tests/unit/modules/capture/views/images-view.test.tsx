@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // The larger view (Ruling 31): every image of the meeting in the main window,
-// oldest first, each with its time, file name, picture (read from the meeting
+// oldest first, each with its time, its number in words ("Photo 3"), picture (read from the meeting
 // folder by main) and full text, a screenshot's reading one line per line. A
 // picture that cannot be read says so in its place. Close (or Escape) closes
 // it, and the pictures' object addresses are released.
@@ -41,10 +41,11 @@ const dialog = () => screen.getByRole("dialog", { name: "All images" });
 const items = () => within(dialog()).getAllByRole("listitem");
 
 describe("the larger view", () => {
-  it("lists every image of the meeting, oldest first, with its time and file name", () => {
+  it("lists every image of the meeting, oldest first, with its time and its number in words, never the file name", () => {
     show();
     expect(items()).toHaveLength(10);
-    expect(items().map((li) => li.textContent?.match(/photo_\d+\.png/)?.[0])).toEqual(ENTRIES.map((x) => x.file));
+    expect(items().map((li) => li.textContent?.match(/(Photo|Screenshot) \d+/)?.[0])).toEqual(ENTRIES.map((x) => `${x.kind === "screenshot" ? "Screenshot" : "Photo"} ${Number(/\d+/.exec(x.file)![0])}`));
+    expect(items().some((li) => /photo_\d+/.test(li.textContent ?? ""))).toBe(false);
     expect(items()[0].textContent).toContain("10:42");
   });
 
@@ -53,7 +54,7 @@ describe("the larger view", () => {
     await waitFor(() => expect(within(dialog()).getAllByRole("img")).toHaveLength(9));
     expect(s.readImage.mock.calls.map(([f]) => f).sort()).toEqual(ENTRIES.map((x) => x.file).sort());
     expect(within(items()[0]).getByRole("img").getAttribute("src")).toMatch(/^blob:picture-/);
-    expect(within(items()[0]).getByRole("img").getAttribute("alt")).toBe("photo_01.png");
+    expect(within(items()[0]).getByRole("img").getAttribute("alt")).toBe("Photo 1");
   });
 
   it("a picture that cannot be read says so in its place", async () => {
@@ -74,10 +75,10 @@ describe("the larger view", () => {
 
   it("a waiting screenshot says reading… in Arvid Open and describing… in the team build", () => {
     show({ screenshotsRead: true });
-    expect(within(items()[8]).getByText("reading…")).not.toBeNull();
+    expect(within(items()[8]).getByText("Reading…")).not.toBeNull();
     cleanup();
     show({ screenshotsRead: false });
-    expect(within(items()[8]).getByText("describing…")).not.toBeNull();
+    expect(within(items()[8]).getByText("Describing…")).not.toBeNull();
   });
 
   it("a refused photo keeps its words", () => {
@@ -133,6 +134,6 @@ describe("the larger view", () => {
       expect(table.nb[k], k).toBeTruthy();
       expect(table.nb[k], k).not.toBe(table.en[k]);
     }
-    expect(table.nb["capture.visual.reading"]).toBe("leser…");
+    expect(table.nb["capture.visual.reading"]).toBe("Leser…");
   });
 });

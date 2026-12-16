@@ -48,13 +48,13 @@ const SOURCE_OPTS = ["auto", "en", "no", "da", "sv", "de", "zh"];
 // Same label voice as the Live setup bar's sectionLabel — the strip should
 // read as the same machine.
 const stripLabel =
-  "block font-mono text-[10px] font-medium uppercase tracking-[0.22em] text-muted-foreground";
+  "block text-xs font-medium text-muted-foreground";
 
 function Chip({ active, label, onClick }: { active: boolean; label: string; onClick: () => void }) {
   return (
     <button type="button" onClick={onClick}
       className={cn(
-        "rounded-md border px-2 py-1 font-mono text-[11px] uppercase tracking-[0.12em] transition-colors",
+        "rounded-md border px-2 py-1 text-xs transition-colors",
         active ? "border-primary bg-primary text-primary-foreground"
                : "border-border text-muted-foreground hover:text-foreground")}>
       {label}
@@ -220,7 +220,7 @@ export function UploadView({
               {/* Guard sentence: a micro-caption under the file control, not a
                   floating paragraph — provenance guidance belongs to the
                   control that sets provenance. */}
-              <p className="max-w-[36ch] text-[11px] leading-snug text-muted-foreground">
+              <p className="max-w-[36ch] text-xs leading-snug text-muted-foreground">
                 {t("capture.upload.provenanceHint")}
               </p>
             </section>
@@ -303,7 +303,7 @@ export function UploadView({
               line. This is where the one-shot warning lives — a placeholder
               vanishes on the first keystroke; this does not. */}
           <div className="flex shrink-0 items-center justify-between gap-4 border-t border-border px-9 py-2
-                          font-mono text-[10px] uppercase tracking-[0.09em] text-muted-foreground">
+                          text-xs text-muted-foreground">
             {file ? (
               <>
                 <span>{t("capture.upload.filedAtTranscribe")}</span>
@@ -327,7 +327,7 @@ export function UploadView({
               <div key={job.id} className="flex items-center justify-between rounded-md border border-border bg-card px-3 py-2 shadow-xs">
                 <div className="min-w-0">
                   <div className="truncate font-mono text-xs">{job.filename}</div>
-                  <div className="font-mono text-[11px] text-muted-foreground">
+                  <div className="text-xs text-muted-foreground">
                     {job.status === "failed"
                       ? job.reason ? t(REASON_KEY[job.reason]) : t("capture.upload.failed")
                       : job.progress || job.status}

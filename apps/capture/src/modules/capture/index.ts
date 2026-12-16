@@ -9,29 +9,32 @@ import type { ModuleDefinition } from "@/shell/contract";
 import { CaptureSession } from "./activity/CaptureSession";
 import { CaptureView } from "./views/CaptureView";
 import { AddFileAction } from "./views/add-button";
-import { CurrentMeetingCard, LastMeetingCard, MeetingsFolderCard, ProcessingCard } from "./views/home-cards";
+import { CurrentMeetingCard, LastMeetingCard, ProcessingCard } from "./views/home-cards";
+import { cardIsOnlineCall } from "./hooks/useCardLine";
 import { CAPTURE_ROOT, EVENTS_DIR } from "./storage";
 
 export const capture: ModuleDefinition = {
   id: "capture",
-  title: "Capture",
+  title: "capture.title",
   icon: MicIcon,
   View: CaptureView,
   Activity: CaptureSession,
   home: {
-    // Navigates to the live view; it does NOT start a meeting — starting goes
-    // through the setup box (where the meeting is, languages, microphone),
-    // which is where this lands the user (§7.2, §13). `view` is read by CaptureView (§3.4).
+    // Opens the setup box on the live view; it does NOT start a meeting — the
+    // box's "Start recording" does, after one look at where the meeting is and
+    // its languages (§7.2, §13). `view` and `setup` are read by CaptureView (§3.4).
     primaryAction: {
       label: "capture.home.startMeeting",
-      onInvoke: (nav) => nav({ module: "capture", params: { view: "live" } }),
+      onInvoke: (nav, how) => nav({
+        module: "capture",
+        params: { view: "live", setup: how === "record" ? "record" : "open", ...(how === "record" && cardIsOnlineCall() ? { call: "online" } : {}) },
+      }),
     },
     actions: [AddFileAction],
     cards: [
       { id: "current-meeting", Component: CurrentMeetingCard },
       { id: "last-meeting", Component: LastMeetingCard },
       { id: "processing", Component: ProcessingCard },
-      { id: "meetings-folder", Component: MeetingsFolderCard },
     ],
   },
   storage: { root: CAPTURE_ROOT, meetings: EVENTS_DIR },

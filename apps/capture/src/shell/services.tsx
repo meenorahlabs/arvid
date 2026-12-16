@@ -7,7 +7,7 @@
 // it to `ShellServices` — visibly, in this one file — rather than reaching
 // into the shell.
 import { createContext, useContext, type ReactNode } from "react";
-import type { MeetingService, ModuleStatus, Navigate } from "./contract";
+import type { AccountConnectService, MeetingService, ModuleStatus, Navigate } from "./contract";
 import type { Locale, Translate } from "./i18n";
 
 // The pure half of the locale service, for module code that has no React
@@ -80,6 +80,9 @@ export interface ShellServices {
    *  `setCurrent`, `publish` and `registerSyncer` are the meeting module's
    *  side, the rest is anyone's. */
   meeting: MeetingService;
+  /** Whether this computer is connected to the Arvid account, and the connect itself, so a module's "not connected"
+   *  line can carry its own Connect button. */
+  account: AccountConnectService;
 }
 
 const ShellServicesContext = createContext<ShellServices | null>(null);

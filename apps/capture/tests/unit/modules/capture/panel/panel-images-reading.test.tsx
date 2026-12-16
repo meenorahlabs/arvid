@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // A screenshot's line in the panel's Images tab, as in the main window's row:
-// "reading…" while it waits in Arvid Open (the snapshot's screenshotsRead),
-// "describing…" in the team build, the reading's first line once read. A
+// "Reading…" while it waits in Arvid Open (the snapshot's screenshotsRead),
+// "Describing…" in the team build, the reading's first line once read. A
 // photo's line is today's.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
@@ -23,9 +23,9 @@ const lineOf = (v: PanelVisual, screenshotsRead: boolean) => {
 
 describe("the panel's line of a screenshot", () => {
   it("waiting: reading… in Arvid Open, describing… in the team build", () => {
-    expect(lineOf(shot(), true)).toBe("reading…");
+    expect(lineOf(shot(), true)).toBe("Reading…");
     cleanup();
-    expect(lineOf(shot(), false)).toBe("describing…");
+    expect(lineOf(shot(), false)).toBe("Describing…");
   });
 
   it("read: the reading's first line only", () => {
@@ -34,7 +34,7 @@ describe("the panel's line of a screenshot", () => {
 
   it("a photo's lines are today's in both builds", () => {
     const photo: PanelVisual = { id: "p", file: "photo_01.png", at: AT, source: "paste", status: "pending" };
-    expect(lineOf(photo, true)).toBe("describing…");
+    expect(lineOf(photo, true)).toBe("Describing…");
     cleanup();
     expect(lineOf({ ...photo, status: "described", text: "A whiteboard." }, true)).toBe("A whiteboard.");
   });
@@ -50,6 +50,6 @@ describe("the panel's line of a screenshot", () => {
       onVisual={vi.fn(async () => "ok" as const)} onCamera={vi.fn()} onScreenshot={vi.fn()} onAsk={vi.fn()} onOpenAssist={vi.fn()}
       onShowMain={vi.fn()} onMoveDisplay={vi.fn()} onKeyboard={vi.fn()} />);
     fireEvent.click(screen.getByRole("tab", { name: /images/i }));
-    expect(screen.getByRole("listitem").lastElementChild!.textContent).toBe("reading…");
+    expect(screen.getByRole("listitem").lastElementChild!.textContent).toBe("Reading…");
   });
 });

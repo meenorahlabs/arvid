@@ -55,7 +55,7 @@ export function SoundPlayer({ src, title, seconds, words, off = false, control }
       <div className="min-w-0 flex-1">
         <div className="flex justify-between gap-3 text-[12.5px] leading-[1.35]">
           <span className="truncate font-medium" title={title}>{title}</span>
-          <span className="shrink-0 font-mono text-[11.5px] leading-normal text-muted-foreground tabular-nums">
+          <span className="shrink-0 font-mono text-xs leading-normal text-muted-foreground tabular-nums">
             {clock(place)} / {seconds ? clock(seconds) : words.noLength}
           </span>
         </div>

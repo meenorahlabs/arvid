@@ -26,7 +26,7 @@ export function StatusBadge({
       data-slot="status-badge"
       data-tone={pending ? "pending" : "active"}
       className={cn(
-        "rounded px-2 py-0.5 font-mono text-[11px] uppercase tracking-[0.15em]",
+        "rounded px-2 py-0.5 text-xs",
         pending ? "bg-amber-500/15 text-amber-700" : "bg-destructive/15 text-destructive",
         className,
       )}

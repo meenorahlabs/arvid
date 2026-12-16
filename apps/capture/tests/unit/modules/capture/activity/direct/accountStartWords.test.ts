@@ -7,7 +7,7 @@
 // 402's, so it can put "Top up" beside it; the meeting screen's own copy of
 // the line (`capture.balance.startNoCredits`) is the same sentence.
 import { describe, expect, it } from "vitest";
-import { accountStartWords, noCreditsToStart } from "@/modules/capture/activity/direct/accountStartWords";
+import { NOT_CONNECTED_LINE, accountStartWords, noCreditsToStart, notConnectedToStart } from "@/modules/capture/activity/direct/accountStartWords";
 import { en, type MessageKey } from "@/shell/i18n/en";
 import { nb } from "@/shell/i18n/nb";
 
@@ -58,5 +58,14 @@ describe("the words on the meeting screen", () => {
     for (const words of [accountStartWords(402), en["capture.balance.startNoCredits" as MessageKey], nb["capture.balance.startNoCredits" as MessageKey]]) {
       expect(words).not.toMatch(/\d|about|omtrent|minut/);
     }
+  });
+});
+
+describe("notConnectedToStart", () => {
+  it("Rust's refusal is `not`, the 401's line is `noLonger`, every other line and none is null", () => {
+    expect(NOT_CONNECTED_LINE).toBe("This computer is not connected to the Arvid account. Press Connect in Settings");
+    expect(notConnectedToStart(NOT_CONNECTED_LINE)).toBe("not");
+    expect(notConnectedToStart("This computer is no longer connected to the Arvid account.")).toBe("noLonger");
+    for (const e of [NO_CREDITS, "The Arvid account is paused.", "Event creation failed (401)", "", null]) expect(notConnectedToStart(e), String(e)).toBeNull();
   });
 });

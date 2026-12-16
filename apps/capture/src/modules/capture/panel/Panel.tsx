@@ -29,6 +29,7 @@ export function Panel() {
       onOpenImages={s.sendOpenImages}
       onAsk={s.sendAsk}
       onOpenAssist={s.sendOpenAssist}
+      onHide={s.sendHide}
       onShowMain={s.showMain}
       onMoveDisplay={s.moveDisplay}
       onKeyboard={s.takeKeyboard}

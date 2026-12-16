@@ -16,6 +16,7 @@ import { LanguageButtons } from "./language-buttons";
 import { AddPhotoLarge } from "./add-photo-large";
 import { AddPhotos, DropCover, useHeldOver } from "./add-photos";
 import { AddMessage, AddStart } from "./add-start";
+import { ConnectStep } from "./connect-step";
 
 const pad = (n: number) => String(n).padStart(2, "0");
 const dayValue = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -134,6 +135,7 @@ export function AddFileView({ draft, added, buttons, onLanguage, onBack, onAdded
         </Button>
         <h1 className="border-l border-border pl-3.5 font-display text-xl font-medium leading-[34px] tracking-[-0.02em]">{t("capture.add.title")}</h1>
       </header>
+      <ConnectStep className="mx-6 mt-4 flex-none" />
 
       <fieldset disabled={saving} className="m-0 flex min-h-0 min-w-0 flex-1 flex-col border-0 p-0">
         {!sound || !d.date ? (
@@ -151,7 +153,7 @@ export function AddFileView({ draft, added, buttons, onLanguage, onBack, onAdded
               />
               <Button type="button" variant="outline" size="sm" disabled={saving} onClick={() => picks.sound.current?.click()}>{t("capture.add.replace")}</Button>
               <div className="flex basis-full items-start gap-3">
-                <span aria-hidden className="flex h-[26px] w-[158px] flex-none items-center text-[11.5px] text-muted-foreground">{t("capture.add.language")}</span>
+                <span aria-hidden className="flex h-[26px] w-[158px] flex-none items-center text-xs text-muted-foreground">{t("capture.add.language")}</span>
                 <LanguageButtons
                   label={t("capture.add.language")}
                   value={language}
@@ -225,7 +227,7 @@ export function AddFileView({ draft, added, buttons, onLanguage, onBack, onAdded
                     className="min-h-[60px] w-full flex-1 resize-none border-none bg-transparent p-0 text-[15px] leading-[1.8] outline-none placeholder:text-muted-foreground"
                   />
                 </div>
-                <footer className="flex-none border-t border-border px-7 py-[7px] text-[11.5px] text-muted-foreground min-[1100px]:px-9">
+                <footer className="flex-none border-t border-border px-7 py-[7px] text-xs text-muted-foreground min-[1100px]:px-9">
                   {t("capture.add.sentAlong")} {t("capture.add.noSpeakers")}
                 </footer>
               </section>

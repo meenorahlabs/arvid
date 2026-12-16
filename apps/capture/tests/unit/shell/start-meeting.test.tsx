@@ -73,6 +73,20 @@ describe("shell:start-meeting (MEE-276, MEE-86's entrance)", () => {
     expect(screen.getByTestId("view-a").getAttribute("data-view")).toBe("live");
   });
 
+  it("shell:record-meeting (the card's Start meeting) invokes the same action, asking it to record", async () => {
+    const onInvoke = vi.fn((nav: Navigate, how?: "record") => nav({ module: "a", params: { view: how ?? "none" } }));
+    const withPrimary: ModuleDefinition = { ...a.def, home: { primaryAction: { label: "capture.home.startMeeting", onInvoke } } };
+    render(<Shell modules={[withPrimary, b.def]} initialRoute={{ module: "b" }} />);
+    await settle();
+    expect(vi.mocked(listen).mock.calls.filter((c) => c[0] === "shell:record-meeting")).toHaveLength(1);
+    await fire("shell:record-meeting");
+    expect(onInvoke).toHaveBeenCalledTimes(1);
+    expect(onInvoke.mock.calls[0][1]).toBe("record");
+    expect(screen.getByTestId("view-a").getAttribute("data-view")).toBe("record");
+    await fire("shell:start-meeting");
+    expect(onInvoke.mock.calls[1][1], "Change… still opens the box").toBeUndefined();
+  });
+
   it("with no module declaring a primary action it does nothing (and does not throw)", async () => {
     await mount(a.def, b.def);
     // The listener must exist for "does nothing" to mean anything.

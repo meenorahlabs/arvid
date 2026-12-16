@@ -4,13 +4,16 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { beforeEach, describe, expect, it } from "vitest";
 import { en } from "@/shell/i18n/en";
+import { nb } from "@/shell/i18n/nb";
 import {
   DEFAULT_LOCALE,
   LOCALE_STORAGE_KEY,
+  clearStoredLocale,
   detectLocale,
   isLocale,
   makeT,
   persistLocale,
+  readLocaleChoice,
   readStoredLocale,
   resolveInitialLocale,
   translate,
@@ -19,8 +22,8 @@ import {
 
 // Shell i18n (plan D2 / D8). Three guarantees: every key the shell's source
 // references exists in the authored locale (a static scan, so a deleted key is
-// red here as well as at tsc); a locale with no table — or a table missing a
-// key — falls back to `en` rather than showing a raw key; and the
+// red here as well as at tsc); `nb` has every key of `en`, in its order, each
+// filled and with `en`'s placeholders; and the
 // navigator.language → locale mapping is exactly D8's table, persisted under
 // `arvid.locale` (§5.2).
 
@@ -157,9 +160,24 @@ describe("shell i18n", () => {
     }
   });
 
-  it("falls back to en for a locale that ships no table", () => {
-    expect(translate("nb", "shell.wordmark")).toBe(en["shell.wordmark"]);
-    expect(makeT("nb")("shell.unknownRoute", { module: "x" })).toBe("No view for x.");
+  describe("nb (registered)", () => {
+    const placeholders = (text: string) => [...text.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();
+
+    it("is used for the nb locale", () => {
+      expect(makeT("nb")("shell.unknownRoute", { module: "x" })).toBe("Ingen visning for x.");
+      expect(translate("nb", "shell.settings.done")).toBe(nb["shell.settings.done"]);
+    });
+
+    it("has exactly en's keys, in en's order", () => {
+      expect(Object.keys(nb)).toEqual(Object.keys(en));
+    });
+
+    it("every line is filled and has en's placeholders", () => {
+      for (const key of Object.keys(en) as Array<keyof typeof en>) {
+        expect(nb[key].trim().length, `nb "${key}" is empty`).toBeGreaterThan(0);
+        expect(placeholders(nb[key]), `nb "${key}" has other placeholders than en`).toEqual(placeholders(en[key]));
+      }
+    });
   });
 
   it("interpolates {params} and leaves an unknown placeholder visible", () => {
@@ -223,6 +241,16 @@ describe("shell i18n", () => {
     it("garbage in storage is ignored and detection takes over", () => {
       localStorage.setItem("arvid.locale", "xx");
       expect(readStoredLocale()).toBeNull();
+      expect(resolveInitialLocale()).toBe(detectLocale(navigator.language));
+    });
+
+    it("readLocaleChoice is auto with nothing stored, and clearStoredLocale goes back to auto", () => {
+      expect(readLocaleChoice()).toBe("auto");
+      persistLocale("nb");
+      expect(readLocaleChoice()).toBe("nb");
+      clearStoredLocale();
+      expect(localStorage.getItem("arvid.locale")).toBeNull();
+      expect(readLocaleChoice()).toBe("auto");
       expect(resolveInitialLocale()).toBe(detectLocale(navigator.language));
     });
 

@@ -62,7 +62,7 @@ export function SettingsSection({ client }: { client: IndexClient }) {
   const on = view.enabled;
   return (
     <div role="group" aria-labelledby="meetings-index-title" className="space-y-2 border-t border-border/70 pt-4">
-      <p id="meetings-index-title" className="font-mono text-[10px] font-medium uppercase tracking-[0.22em] text-muted-foreground">
+      <p id="meetings-index-title" className="text-xs font-medium text-muted-foreground">
         {t("meetings.settings.title")}
       </p>
       <button

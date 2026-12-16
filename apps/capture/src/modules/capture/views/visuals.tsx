@@ -34,9 +34,10 @@ import {
 } from "@/modules/capture/lib/visualContext";
 import type { ScreenshotNotice } from "@/modules/capture/lib/screenshot";
 import { IMAGE_ROW_LINES } from "@/modules/capture/lib/panelBridge";
+import { pictureWord } from "@/modules/capture/lib/pictureWord";
 
 const stripLabel =
-  "font-mono text-[10px] font-medium uppercase tracking-[0.22em] text-muted-foreground";
+  " text-xs font-medium text-muted-foreground";
 
 function pad(n: number): string { return n.toString().padStart(2, "0"); }
 
@@ -159,17 +160,17 @@ export function VisualsSection({
           {t("capture.visual.add")}
         </Button>
         {enabled && (
-          <span className="font-mono text-[10px] text-muted-foreground">{t("capture.visual.pasteHint")}</span>
+          <span className="text-xs text-muted-foreground">{t("capture.visual.pasteHint")}</span>
         )}
       </div>
       {notice && (
-        <p role="status" className="mt-1 font-mono text-[10px] text-amber-700">{t(NOTICE_KEY[notice])}</p>
+        <p role="status" className="mt-1 text-xs text-amber-700">{t(NOTICE_KEY[notice])}</p>
       )}
       {screenshotNotice && (
-        <p role="status" className="mt-1 font-mono text-[10px] text-amber-700">{t(SCREENSHOT_NOTICE_KEY[screenshotNotice])}</p>
+        <p role="status" className="mt-1 text-xs text-amber-700">{t(SCREENSHOT_NOTICE_KEY[screenshotNotice])}</p>
       )}
       {shortcutRefused && (
-        <p role="status" className="mt-1 font-mono text-[10px] text-amber-700">{t("capture.visual.shortcutRefused", { key: shortcutRefused })}</p>
+        <p role="status" className="mt-1 text-xs text-amber-700">{t("capture.visual.shortcutRefused", { key: shortcutRefused })}</p>
       )}
       {screenshotNotice === "denied" && onScreenSettings && (
         <div className="mt-1">
@@ -189,12 +190,12 @@ export function VisualsSection({
               : e.photoLimit ? photoLimitText(e.photoLimit, t, locale)
               : t("capture.visual.failed");
             return (
-              <li key={e.id} className="flex min-w-0 gap-2 font-mono text-[11px] leading-4 text-muted-foreground">
+              <li key={e.id} className="flex min-w-0 gap-2 text-xs leading-4 text-muted-foreground">
                 <span className="shrink-0 tabular-nums text-muted-foreground/60">{stamp}</span>
-                <span className="shrink-0">{e.file}</span>
+                <span className="shrink-0">{pictureWord(e, t)}</span>
                 <span className={cn("min-w-0 truncate", e.status === "described" && "text-foreground")}>{status}</span>
                 {e.status === "failed" && e.failure !== "unavailable" && (e.photoLimit?.kind === "photos" || (e.photoLimit?.kind === "credits" && e.photoLimit.payer === undefined)) && onBuyPhotos && (
-                  <Button type="button" variant="link" size="xs" className="h-auto shrink-0 p-0 font-mono text-[11px]" onClick={onBuyPhotos}>
+                  <Button type="button" variant="link" size="xs" className="h-auto shrink-0 p-0 text-xs" onClick={onBuyPhotos}>
                     {t(e.photoLimit.kind === "credits" ? "capture.balance.buyCredits" : "capture.visual.buyPhotos")}
                   </Button>
                 )}
@@ -207,7 +208,7 @@ export function VisualsSection({
       {entries.length > 0 && (
         <div className="h-4">
           {total > IMAGE_ROW_LINES && onAll && (
-            <Button type="button" variant="link" size="xs" className="h-4 p-0 font-mono text-[11px]" onClick={onAll}>
+            <Button type="button" variant="link" size="xs" className="h-4 p-0 text-xs" onClick={onAll}>
               {t("capture.visual.allImages", { count: total })}
             </Button>
           )}

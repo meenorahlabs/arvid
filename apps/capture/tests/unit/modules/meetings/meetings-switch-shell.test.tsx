@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // The switch "Index my meetings" in the real shell (the owner's decision of 2026-11-28; Global Constraint 3): starting
-// Arvid asks the index nothing, its settings included; the Meetings module's section is in Settings and reads the
+// Arvid asks the index only for Home's latest meetings, never its settings; the Meetings module's section is in Settings and reads the
 // index's settings only once Settings is open; with the switch off, Meetings says "Indexing is off" and scans
 // nothing; its button opens Settings at the switch; turning the switch on makes the screen scan and the list fill.
 // The shell is mounted with the Meetings module alone; Tauri is mocked as in meetings-shell.test.tsx, with an index
@@ -67,10 +67,11 @@ afterEach(() => {
 });
 
 describe("the index switch in the shell", () => {
-  it("starting Arvid asks the index nothing; Settings shows the switch and reads the index's settings once", async () => {
+  it("starting Arvid asks only for Home's latest meetings; Settings shows the switch and reads the index's settings once", async () => {
     render(<Shell modules={[meetings]} />);
     await settle();
-    expect(indexCalls()).toEqual([]);
+    expect(indexCalls()).toEqual([["index_list", { params: { limit: 5 } }]]);
+    vi.mocked(invoke).mockClear();
     await act(async () => { ipc.handlers.get("menu:settings")?.(); });
     await settle();
     const dialog = screen.getByRole("dialog", { name: "Settings" });

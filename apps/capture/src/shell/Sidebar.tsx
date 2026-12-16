@@ -68,12 +68,12 @@ export function Sidebar({
                 onClick={() => navigate({ module: m.id })}
               >
                 <Icon aria-hidden="true" className="size-4 shrink-0" />
-                <span className="truncate">{m.title}</span>
+                <span className="truncate">{t(m.title)}</span>
                 {/* The badge is the module's own `label` — the same word the
                     session strip and the quit prompt show — so a running
                     meeting is visible from any route (§3.1). */}
                 {status?.busy && status.label && (
-                  <StatusBadge pending={status.pending} className="ml-auto px-1.5 text-[10px] tracking-[0.12em]">
+                  <StatusBadge pending={status.pending} className="ml-auto px-1.5 text-xs">
                     {status.label}
                   </StatusBadge>
                 )}
@@ -91,7 +91,7 @@ export function Sidebar({
         {notice}
         {appVersion && (
           <span
-            className="font-mono text-[11px] tracking-[0.08em] text-muted-foreground/70"
+            className="font-mono text-xs text-muted-foreground/70"
             title={t("shell.sidebar.versionTitle", { version: appVersion })}
           >
             {t("shell.sidebar.version", { version: appVersion })}

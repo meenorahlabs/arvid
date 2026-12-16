@@ -53,6 +53,13 @@ pub(crate) fn sweep_temp(app: &AppHandle) {
     }
 }
 
+/// The person hid the panel (`true`) or it is up again (`false`): a screenshot's step-aside does not undo a hide.
+pub(crate) fn panel_by_hand(app: &AppHandle, hidden: bool) {
+    if let Some(state) = app.try_state::<ScreenshotState>() {
+        state.set_panel_by_hand(hidden);
+    }
+}
+
 /// The panel was put away (the meeting ended): a screenshot that is running must not bring it back.
 pub(crate) fn panel_put_away(app: &AppHandle) {
     if let Some(state) = app.try_state::<ScreenshotState>() {

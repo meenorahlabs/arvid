@@ -141,7 +141,7 @@ describe("what keeps its address", () => {
 describe("the wiring and the words", () => {
   it("the Shell hands the account's site to the sidebar line", () => {
     const shell = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), "../../../src/shell/Shell.tsx"), "utf8");
-    expect(shell).toContain("<AccountLine view={login.view} site={arvidConnect.view?.site ?? null} t={t} onOpenSettings={openSettings} />");
+    expect(shell).toContain("<AccountLine view={login.view} site={arvidConnect.view?.site ?? null} connect={arvidConnect} t={t} onOpenSettings={openSettings} />");
   });
 
   it("every new or reworded text has its Norwegian words, and none names a host", () => {

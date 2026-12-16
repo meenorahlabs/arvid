@@ -3,50 +3,29 @@
 // so they read `useCaptureSession()` like any other Capture view and get their
 // copy through `useShell().t`. In-memory state only — nothing here reads the
 // disk (§13, decision 3).
-import { useEffect, useState, useSyncExternalStore } from "react";
-import { documentDir } from "@tauri-apps/api/path";
-import { BaseDirectory, mkdir } from "@tauri-apps/plugin-fs";
-import { openPath } from "@tauri-apps/plugin-opener";
+import { useSyncExternalStore } from "react";
 import { languageLabel } from "@/modules/capture/lib/languages";
 import { formatDuration } from "@arvid/core/lib/transcript";
-import { LegStatusDot, legDegraded } from "@/components/blocks/leg-status-dot";
-import { StatusBadge } from "@/components/blocks/status-badge";
 import { Button } from "@/components/ui/button";
 import { useShell, type Translate } from "@/shell/services";
 import type { AddedState } from "@/shell/contract";
 import { isTerminal, type UploadJob } from "@/modules/capture/lib/uploadJobs";
 import { useCaptureSession } from "../activity/useCaptureSession";
-import { EVENTS_DIR } from "../storage";
 
 const cardClass = "space-y-3 rounded-xl border border-border/70 bg-card p-5 text-card-foreground shadow-xs";
-const cardTitle = "font-mono text-[10px] font-medium uppercase tracking-[0.22em] text-muted-foreground";
+const cardTitle = " text-xs font-medium text-muted-foreground";
 
-/** Seconds since `since`, ticking once a second; 0 when null. */
-function useElapsedSeconds(since: Date | null): number {
-  const compute = () => (since ? Math.max(0, Math.round((Date.now() - since.getTime()) / 1000)) : 0);
-  const [elapsed, setElapsed] = useState(compute);
-  useEffect(() => {
-    setElapsed(compute());
-    if (!since) return;
-    const id = setInterval(() => setElapsed(compute()), 1000);
-    return () => clearInterval(id);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [since]);
-  return elapsed;
-}
-
-/** *Pågående møte*: the running meeting's name, phase, elapsed time, leg dots
- *  and its Stop (Cancel while starting) — the same control the session strip
- *  carries, here beside the meeting it belongs to. Hidden while the relay is
+/** *Pågående møte*: the running meeting's name and its Stop (Cancel while
+ *  starting) — the same control the session strip carries, here beside the
+ *  meeting it belongs to. The phase, the time and how the sound is doing are
+ *  the session strip's alone (one recording line). Hidden while the relay is
  *  down: the post-meeting drain is the strip's to show, and an idle Hjem shows
  *  no meeting at all. Hidden too once the meeting is OVER while the relay is
  *  still reconnecting (an auto-end: the server ended it, the WS has not given
  *  up) — that meeting is LastMeetingCard's, and the strip still has Stop. */
 export function CurrentMeetingCard() {
   const { t } = useShell();
-  const { state, starting, statusLabel, stopLabel, stop, captions, legStatus, micMuted, dual, startedAt, details, meetingOver } =
-    useCaptureSession();
-  const elapsed = useElapsedSeconds(startedAt);
+  const { state, starting, stopLabel, stop, details, meetingOver } = useCaptureSession();
   if (state === "disconnected" || meetingOver) return null;
 
   return (
@@ -64,16 +43,6 @@ export function CurrentMeetingCard() {
           </Button>
         )}
       </div>
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-[11px] text-muted-foreground">
-        {statusLabel && <StatusBadge pending={starting}>{statusLabel}</StatusBadge>}
-        {startedAt && <span className="tabular-nums">{formatDuration(elapsed)}</span>}
-        <span className="flex items-center gap-2">
-          <LegStatusDot side="you" up={legStatus.you} degraded={legDegraded(captions.sttDegradedLegs, "you")} muted={micMuted} />
-          {dual && (
-            <LegStatusDot side="them" up={legStatus.them} degraded={legDegraded(captions.sttDegradedLegs, "them")} />
-          )}
-        </span>
-      </div>
     </section>
   );
 }
@@ -88,14 +57,18 @@ function clock(at: Date): string { return `${pad(at.getHours())}:${pad(at.getMin
  *  ended: the relay closed after Stop, or event_end landed on an auto-end), so
  *  it lives exactly as long as that state does — until the next Start or
  *  Clear, and not across a relaunch. It takes over from CurrentMeetingCard in
- *  the same render. Shows the folder, not a title: `details` is reset the
- *  instant the meeting is over (MEE-38), and a title read from the folder slug
- *  would be a derivation rule this card deliberately does not have. */
+ *  the same render. Shows the meeting's name as it was when it ended
+ *  (`endedName`: `details` is reset the instant the meeting is over, MEE-38),
+ *  and the folder only for a meeting with no name; a title read from the folder
+ *  slug would be a derivation rule this card deliberately does not have. Until
+ *  the summary has come (it comes before event_end) it says it is being written. */
 export function LastMeetingCard() {
   const { t } = useShell();
-  const { meetingOver, folderName, startedAt, durationSeconds, captions, yourLang, syncStatus, openFolder } =
+  const { meetingOver, folderName, startedAt, durationSeconds, captions, yourLang, syncStatus, openFolder, endedName, transcriptPath } =
     useCaptureSession();
   if (!meetingOver || !folderName) return null;
+  // A meeting with speech gets its summary before event_end; one with none gets no summary at all.
+  const writing = captions.summaries.length === 0 && captions.phase !== "ended" && transcriptPath !== null;
 
   // Source-language summary first, then the targets — the recap's order.
   const source = captions.summaries.find((s) => s.lang === yourLang);
@@ -113,13 +86,14 @@ export function LastMeetingCard() {
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0 space-y-1">
           <p className={cardTitle}>{t("capture.home.lastMeeting")}</p>
-          <p className="truncate font-mono text-[11px] tracking-wide text-muted-foreground">{folderName}</p>
+          {/* A meeting with no name reads "Untitled meeting", never its folder's name. */}
+          <p className="truncate font-display text-lg text-foreground">{endedName || t("capture.notes.titlePlaceholder")}</p>
         </div>
         <Button variant="outline" size="sm" onClick={() => void openFolder()}>
           {t("capture.recap.openFolder")}
         </Button>
       </div>
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-[11px] text-muted-foreground">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
         {startedAt && <span className="tabular-nums">{clock(startedAt)}</span>}
         {/* 0 until event_end has landed — the recap's number, not a guess. */}
         {durationSeconds > 0 && <span className="tabular-nums">{formatDuration(durationSeconds)}</span>}
@@ -127,6 +101,7 @@ export function LastMeetingCard() {
           <span title={syncStatus === "off" ? t("capture.footer.syncOffTitle") : undefined}>{syncWord}</span>
         )}
       </div>
+      {writing && <p className="text-sm text-muted-foreground">{t("capture.recap.summaryWriting")}</p>}
       {summaries.length > 0 && (
         <div className="space-y-4">
           {summaries.map((s) => (
@@ -174,7 +149,7 @@ export function ProcessingCard() {
         {rows.map((job) => (
           <li key={job.id} className="flex items-baseline justify-between gap-3 text-sm">
             <span className="truncate font-mono text-xs text-foreground">{job.filename}</span>
-            <span className="shrink-0 font-mono text-[11px] text-muted-foreground">{job.progress || job.status}</span>
+            <span className="shrink-0 text-xs text-muted-foreground">{job.progress || job.status}</span>
           </li>
         ))}
         {files.map((f) => (
@@ -202,32 +177,4 @@ const noChange = () => () => {};
 function inWork(state: AddedState, t: Translate): string {
   if (state.at === "waiting") return t("capture.add.waiting");
   return state.at === "working" && state.step === "sending" ? t("capture.add.sending", { p: state.sent }) : t("capture.add.writing");
-}
-
-/** Makes this edition's meetings folder if it is missing, then opens it. */
-async function openMeetingsFolder() {
-  try {
-    await mkdir(EVENTS_DIR, { baseDir: BaseDirectory.Document, recursive: true });
-    const docDir = await documentDir();
-    const sep = docDir.endsWith("/") ? "" : "/";
-    await openPath(`${docDir}${sep}${EVENTS_DIR}`);
-  } catch (err) {
-    console.warn("[meetingsFolder]", err);
-  }
-}
-
-/** *Møter*: always on Hjem, also before the first meeting. It reads no session;
- *  its one button opens the folder every meeting is saved in. */
-export function MeetingsFolderCard() {
-  const { t } = useShell();
-  return (
-    <section aria-label={t("capture.home.meetings")} className={cardClass}>
-      <div className="flex items-center justify-between gap-3">
-        <p className={cardTitle}>{t("capture.home.meetings")}</p>
-        <Button variant="outline" size="sm" onClick={() => void openMeetingsFolder()}>
-          {t("capture.home.openMeetingsFolder")}
-        </Button>
-      </div>
-    </section>
-  );
 }

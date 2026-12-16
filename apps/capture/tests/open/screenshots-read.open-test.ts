@@ -1,6 +1,6 @@
 // The open build's pipeline seam says screenshots are read: an account meeting's
 // server and own-cloud Arvid Open both use the extract prompt, so a waiting
-// screenshot says "reading…". Run only by vitest.open.config.ts, where the seam
+// screenshot says "Reading…". Run only by vitest.open.config.ts, where the seam
 // resolves to pipelineSeam.open.ts. The team build's `false` is pinned in the
 // closed pipelineSeam.test.ts.
 import { describe, expect, it } from "vitest";

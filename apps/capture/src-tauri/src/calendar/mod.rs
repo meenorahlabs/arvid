@@ -9,8 +9,8 @@
 //! thread per connected provider that keeps a window of events in memory
 //! (`sync.rs`, which also holds `start`, the launch side of that lifecycle), the
 //! record meeting.json carries (`record.rs`) and which event a started meeting
-//! belongs to (`choose.rs`), and the six `calendar_*` commands
-//! (`commands.rs`). `provider.rs` is the ONE place that names a provider file:
+//! belongs to (`choose.rs`), the six `calendar_*` commands
+//! (`commands.rs`), and Home's next meeting (`next.rs`, `calendar_next_meeting`). `provider.rs` is the ONE place that names a provider file:
 //! a second provider is its file, its `Provider` variant, and the arms the
 //! compiler then demands there and in `client_config.rs` — nothing else in this
 //! folder changes.
@@ -38,6 +38,7 @@ mod choose;
 // shared with login/: the same Desktop client, a separate grant
 pub(crate) mod client_config;
 mod commands;
+mod next;
 mod provider;
 mod record;
 mod secrets;
@@ -59,6 +60,7 @@ use status::Status;
 
 // A glob, not a name list: `generate_handler!` also needs each command's `__cmd__…` companion.
 pub use commands::*;
+pub use next::*;
 pub(crate) use choose::choose_for_meeting;
 pub use sync::start;
 

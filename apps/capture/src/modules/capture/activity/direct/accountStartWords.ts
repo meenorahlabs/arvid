@@ -24,6 +24,17 @@ export function payerRefusedStart(error: string | null): string | null {
   return name !== null && error === payerStartWords(name) ? name : null;
 }
 
+/** Rust's refusal of `arvid_account_get` on a website setup without the computer's key (arvid_account.rs). Kept as it is:
+ *  the trace's reason word and the plain-line list read it; only the meeting screen shows other words for it. */
+export const NOT_CONNECTED_LINE = "This computer is not connected to the Arvid account. Press Connect in Settings";
+
+/** A Start refused because this computer is not connected (Rust's line: `not`) or no longer is (the 401's line:
+ *  `noLonger`), so the meeting screen shows a Connect button with it; null for every other line. */
+export function notConnectedToStart(error: string | null): "not" | "noLonger" | null {
+  if (error === NOT_CONNECTED_LINE) return "not";
+  return error !== null && error === accountStartWords(401) ? "noLonger" : null;
+}
+
 /** True for exactly the 402's line, so the meeting screen can put "Top up" beside it. */
 export function noCreditsToStart(error: string | null): boolean {
   return error !== null && error === accountStartWords(402);

@@ -33,9 +33,9 @@ const NEW = APP_LANGUAGES[6];
 const ACCOUNT = { ready: true, reason: null, account: true, languages: null };
 const own = (...languages: string[]) => ({ ready: true, reason: null, account: false, languages });
 const button = (name: string) => screen.getByRole("button", { name });
-const line = () => button("Meeting setup");
+const line = () => document.querySelector<HTMLElement>('[data-slot="setup-summary"]')!;
 const box = () => screen.queryByRole("dialog", { name: "Meeting setup" });
-const start = () => within(box()!).getByRole("button", { name: "Start meeting" }) as HTMLButtonElement;
+const start = () => within(box()!).getByRole("button", { name: "Start recording" }) as HTMLButtonElement;
 const hint = () => document.getElementById(start().getAttribute("aria-describedby") ?? "")?.textContent ?? null;
 const save = (values: Record<string, string>) => { for (const [k, v] of Object.entries(values)) localStorage.setItem(`arvid-capture.${k}`, v); };
 const saved = (key: string) => localStorage.getItem(`arvid-capture.${key}`);
@@ -59,24 +59,24 @@ describe("the very first time", () => {
   it("the buttons are the computer's languages and English, none is pressed, nothing is saved, and Start says what to pick", async () => {
     computerSpeaks("nb-NO", "de-DE", NEW.code);
     await open(null);
-    expect([line().textContent, hint()]).toEqual(["? ⇄ ?", "Pick where the meeting is"]);
+    expect([line().textContent, hint()]).toEqual(["Choose where and who speaks what", "Pick where the meeting is"]);
     fireEvent.click(button("Online call"));
     for (const row of ["You speak", "They speak"]) expect([langButtons(row), pressed(row)], row).toEqual([["Norwegian", "German", "English"], []]);
     expect([start().disabled, hint()]).toEqual([true, "Pick what you speak"]);
     expect(languagesSaved()).toEqual([null, null, null, null]);
     pressLang("You speak", "Norwegian");
-    expect([start().disabled, hint(), line().textContent, saved("yourLang")]).toEqual([true, "Pick what they speak", "Norwegian ⇄ ?", "no"]);
+    expect([start().disabled, hint(), line().textContent, saved("yourLang")]).toEqual([true, "Pick what they speak", "Choose where and who speaks what", "no"]);
     pressLang("They speak", "German");
-    expect([start().disabled, hint(), line().textContent, saved("theirLang")]).toEqual([false, null, "Norwegian ⇄ German", "de"]);
+    expect([start().disabled, hint(), line().textContent, saved("theirLang")]).toEqual([false, null, "Online call · Norwegian and German", "de"]);
     expect(document.activeElement).toBe(start());
   });
 
   it("in a room it waits for the one language, and what was pressed is pressed the next time, with the buttons where they were", async () => {
     computerSpeaks("en-US", "nb-NO");
     await open("In the room");
-    expect([line().textContent, start().disabled, hint()]).toEqual(["?", true, "Pick what you speak"]);
+    expect([line().textContent, start().disabled, hint()]).toEqual(["Choose where and who speaks what", true, "Pick what you speak"]);
     pressLang("Language", "Norwegian");
-    expect([line().textContent, start().disabled]).toEqual(["Norwegian", false]);
+    expect([line().textContent, start().disabled]).toEqual(["In the room · Norwegian", false]);
     cleanup();
     await open("In the room");
     expect([langButtons("Language"), pressed("Language"), start().disabled]).toEqual([["English", "Norwegian"], ["Norwegian"], false]);
@@ -88,11 +88,12 @@ describe("the very first time", () => {
 });
 
 describe("somebody who already uses Arvid", () => {
-  it("keeps what they speak, pressed; what the other side spoke last is a button and not pressed; opening saves nothing new", async () => {
+  it("keeps what they speak, pressed; what the other side spoke last is pressed too, marked as last time; opening saves nothing new", async () => {
     save({ yourLang: "no", theirLang: "de" });
     await open();
-    expect([langButtons("You speak"), pressed("You speak"), pressed("They speak")]).toEqual([["Norwegian", "German", "English"], ["Norwegian"], []]);
-    expect([line().textContent, hint()]).toEqual(["Norwegian ⇄ ?", "Pick what they speak"]);
+    expect([langButtons("You speak"), pressed("You speak"), pressed("They speak")]).toEqual([["Norwegian", "German", "English"], ["Norwegian"], ["German"]]);
+    expect([line().textContent, hint(), start().disabled]).toEqual(["Online call · Norwegian and German", null, false]);
+    expect(within(box()!).getByText("As last time")).toBeTruthy();
     expect(languagesSaved()).toEqual(["no", "de", null, null]);
   });
 
@@ -123,7 +124,7 @@ describe("a language found in Other…", () => {
     await open();
     findLang("They speak", NEW.name);
     for (const row of ["You speak", "They speak"]) expect(langButtons(row), row).toEqual(["Norwegian", "English", NEW.name]);
-    expect([pressed("You speak"), pressed("They speak"), line().textContent]).toEqual([["Norwegian"], [NEW.name], `Norwegian ⇄ ${NEW.name}`]);
+    expect([pressed("You speak"), pressed("They speak"), line().textContent]).toEqual([["Norwegian"], [NEW.name], `Online call · Norwegian and ${NEW.name}`]);
     expect([saved("yourLang"), saved("theirLang")], "plain codes, as an older Arvid reads them").toEqual(["no", NEW.code]);
     fireEvent.click(start());
     await waitFor(() => expect(service.started[0]).toMatchObject({ sourceLang: "no", sourceLanguages: { you: "no", them: NEW.code } }));
@@ -135,7 +136,7 @@ describe("a language found in Other…", () => {
     expect(langs().used, "the same meeting counts once").toHaveLength(8);
     cleanup();
     await open();
-    expect([langButtons("They speak"), pressed("You speak"), pressed("They speak")]).toEqual([["Norwegian", "English", NEW.name], ["Norwegian"], []]);
+    expect([langButtons("They speak"), pressed("You speak"), pressed("They speak")]).toEqual([["Norwegian", "English", NEW.name], ["Norwegian"], [NEW.name]]);
   });
 
   it("a start that never got live counts nothing, and the choices stay for the next try", async () => {
@@ -165,8 +166,8 @@ describe("a language found in Other…", () => {
     save({ yourLang: "no", translate: "da" });
     await open();
     pressLang("They speak", "English");
-    expect(line().textContent).toBe("Norwegian ⇄ English → Danish");
-    expect(line().title).toBe("Online call · Norwegian ⇄ English → Danish");
+    expect(line().textContent).toBe("Online call · Norwegian and English · translated to Danish");
+    expect(line().title).toBe("Online call · Norwegian and English · translated to Danish");
     expect(line().innerHTML).not.toContain("uppercase");
   });
 
@@ -258,7 +259,7 @@ describe("what the service takes", () => {
     await open("In the room");
     expect([pressed("Language"), start().disabled]).toEqual([[NEW.name], false]);
     await answers(own("no", "da", "en"));
-    expect([langButtons("Language"), pressed("Language"), start().disabled, hint(), line().textContent]).toEqual([["Norwegian", "English"], [], true, "Pick what you speak", "?"]);
+    expect([langButtons("Language"), pressed("Language"), start().disabled, hint(), line().textContent]).toEqual([["Norwegian", "English"], [], true, "Pick what you speak", "Choose where and who speaks what"]);
     typeLang("Language", NEW.name);
     expect(hits()).toEqual([]);
     typeLang("Language", "Danish");
@@ -315,7 +316,7 @@ describe("a call, and a service that takes fewer", () => {
     pressLang("They speak", NEW.name);
     expect(start().disabled).toBe(false);
     await answers(own("no", "da", "en"));
-    expect([pressed("They speak"), start().disabled, hint(), line().textContent]).toEqual([[], true, "Pick what they speak", "Norwegian ⇄ ?"]);
+    expect([pressed("They speak"), start().disabled, hint(), line().textContent]).toEqual([[], true, "Pick what they speak", "Choose where and who speaks what"]);
     pressLang("They speak", "English");
     expect([start().disabled, langs().buttons]).toEqual([false, ["no", NEW.code, "en"]]);
   });

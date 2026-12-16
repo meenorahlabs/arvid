@@ -1,6 +1,6 @@
 // The Meetings module (Ruling 19): in both builds' sidebars right after Capture (registry.ts and registry.open.ts
-// read as files, so each run checks every registry it can see: the open copy has only registry.open.ts); a View and
-// nothing else, so nothing of it runs before the screen opens; its meetings folder is Capture's in this build; Open
+// read as files, so each run checks every registry it can see: the open copy has only registry.open.ts); a View, a Home
+// card and a Settings section, no Activity; its meetings folder is Capture's in this build; Open
 // folder opens exactly the meeting's own folder, never throws and never logs it; and the boundary: the module reaches
 // Tauri only through lib/tauriIndex.ts (the index commands), lib/folder.ts (the opener) and lib/pictures.ts (a
 // meeting's pictures: readFile and BaseDirectory alone), names the seven commands in lib/client.ts alone and never
@@ -13,7 +13,7 @@ import { MODULES } from "@/shell/registry";
 import { meetings } from "@/modules/meetings";
 import { CAPTURE_ROOT } from "@/modules/capture/storage";
 import { MEETINGS_ROOT } from "@/modules/meetings/lib/root";
-import { meetingFolderPath, openMeetingFolder } from "@/modules/meetings/lib/folder";
+import { meetingFolderPath, meetingsFolderPath, openMeetingFolder, openMeetingsFolder } from "@/modules/meetings/lib/folder";
 
 const SRC = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../../src");
 const MODULE_DIR = path.join(SRC, "modules", "meetings");
@@ -63,12 +63,13 @@ describe("the Meetings module", () => {
     }
   });
 
-  it("is a View and a Settings section, nothing else: no Activity, no Hjem card, no bar, no storage, no window", () => {
-    expect(Object.keys(meetings).sort()).toEqual(["View", "icon", "id", "settings", "title"]);
+  it("is a View, a Home card and a Settings section, nothing else: no Activity, no bar, no storage, no window", () => {
+    expect(Object.keys(meetings).sort()).toEqual(["View", "home", "icon", "id", "settings", "title"]);
+    expect(Object.keys(meetings.home ?? {})).toEqual(["cards"]);
     expect(Object.keys(meetings.settings ?? {})).toEqual(["Section"]);
     expect(typeof meetings.settings?.Section).toBe("function");
     expect(meetings.id).toBe("meetings");
-    expect(meetings.title).toBe("Meetings");
+    expect(meetings.title).toBe("meetings.title");
     expect(meetings.icon).toBeTruthy();
     expect(typeof meetings.View).toBe("function");
   });
@@ -100,6 +101,18 @@ describe("the Meetings module", () => {
     const logged = spies.flatMap((s) => s.mock.calls.flat()).map((a) => (a instanceof Error ? `${a.message} ${a.stack ?? ""}` : String(a))).join("\n");
     expect(logged).not.toContain(ID);
     expect(logged).not.toContain("/Users/ann");
+  });
+
+  it("the meetings folder is Documents, the root and events; opening it never throws and never logs it", async () => {
+    expect(meetingsFolderPath("/Users/ann/Documents/")).toBe(`/Users/ann/Documents/${MEETINGS_ROOT}/events`);
+    expect(meetingsFolderPath("C:\\Users\\ann\\Documents")).toBe(`C:\\Users\\ann\\Documents\\${MEETINGS_ROOT}\\events`);
+    const spies = (["log", "info", "warn", "error", "debug"] as const).map((k) => vi.spyOn(console, k).mockImplementation(() => {}));
+    const openPath = vi.fn(async (_p: string) => {});
+    await openMeetingsFolder({ documentDir: async () => "/Users/ann/Documents", openPath });
+    expect(openPath.mock.calls).toEqual([[`/Users/ann/Documents/${MEETINGS_ROOT}/events`]]);
+    openPath.mockRejectedValueOnce(new Error("not allowed: /Users/ann/Documents"));
+    await expect(openMeetingsFolder({ documentDir: async () => "/Users/ann/Documents", openPath })).resolves.toBeUndefined();
+    expect(spies.flatMap((s) => s.mock.calls.flat()).map(String).join("\n")).not.toContain("/Users/ann");
   });
 
   it("an id that is not one plain folder name is never opened", async () => {

@@ -129,6 +129,7 @@ fn take_keyboard(app: &AppHandle) {
 /// operation only: it sets no flag — busy is the shell's registry (`shell.rs`).
 #[tauri::command]
 pub fn panel_show(app: AppHandle) -> Result<(), String> {
+    crate::screenshot::panel_by_hand(&app, false);
     let window = panel_window(&app)?;
     // The cursor's display: that is where the call the user is looking at is.
     let monitor = window
@@ -169,11 +170,27 @@ pub fn show_after_screenshot(app: &AppHandle) {
     }
 }
 
+/// The person hides the panel (its Hide button or the shortcut): the same quiet take-off as a screenshot's, with
+/// main left where it is.
+#[tauri::command]
+pub fn panel_conceal(app: AppHandle) {
+    crate::screenshot::panel_by_hand(&app, true);
+    hide_for_screenshot(&app);
+}
+
+/// The person shows the panel again: the quiet put-back, never activating Arvid over the call.
+#[tauri::command]
+pub fn panel_reveal(app: AppHandle) {
+    crate::screenshot::panel_by_hand(&app, false);
+    show_after_screenshot(&app);
+}
+
 /// Main → Rust when the meeting ends (`state` returns to `disconnected`). A
 /// window operation only, like `panel_show`.
 #[tauri::command]
 pub fn panel_hide(app: AppHandle) -> Result<(), String> {
     crate::screenshot::panel_put_away(&app);
+    crate::screenshot::panel_by_hand(&app, false);
     let window = panel_window(&app)?;
     remember_width(&window);
     let _ = window.set_focusable(false);

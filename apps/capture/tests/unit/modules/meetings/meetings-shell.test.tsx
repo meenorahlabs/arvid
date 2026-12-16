@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-// Meetings in the real shell (Rulings 8, 16, 19; Global Constraint 3): starting Arvid asks the index nothing; opening
+// Meetings in the real shell (Rulings 8, 16, 19; Global Constraint 3): starting Arvid asks the index for Home's card's
+// latest meetings and nothing else (no scan, no status); opening
 // Meetings in the sidebar sends the screen's first commands (one scan among them) through the real client and Tauri's
 // invoke; leaving it stops its scans and its progress listener. The shell is mounted with the Meetings module alone, so
 // no other module's Activity runs (the Tauri stubs are shell.test.tsx's and build.open-test.tsx's surface).
@@ -55,11 +56,13 @@ afterEach(() => {
 });
 
 describe("Meetings in the shell", () => {
-  it("starting Arvid asks the index nothing; opening Meetings sends one scan, the list and the status", async () => {
+  it("starting Arvid asks only for Home's latest meetings; opening Meetings sends one scan, the list and the status", async () => {
     render(<Shell modules={[meetings]} />);
     await settle();
-    expect(indexCalls()).toEqual([]);
-    expect(ipc.listened).not.toContain("index:progress");
+    expect(indexCalls()).toEqual([["index_list", { params: { limit: 5 } }]]);
+    expect(ipc.listened.filter((e) => e === "index:progress")).toHaveLength(1);
+    vi.mocked(invoke).mockClear();
+    ipc.listened.length = 0;
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Meetings" })); });
     await settle();
     expect(screen.getByRole("heading", { level: 1, name: "Meetings" })).toBeTruthy();

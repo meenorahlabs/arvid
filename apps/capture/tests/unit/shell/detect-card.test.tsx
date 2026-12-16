@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 // The meeting-detected card (MEE-276). Props-driven `DetectCard` for the
-// words and the buttons; `useDetectCard` for the wire: `detect:show` in, five
+// words and the buttons; `useDetectCard` for the wire: `detect:show` in, six
 // global emits out, `detect:ready` only after the listener exists, and the
-// 15 s timer that emits `detect:closed`.
+// 15 s timer that emits `detect:closed`. The line asked of main and
+// answered (`detect:line-wanted` / `detect:line`), and Start meeting and Not now.
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import React from "react";
 import { render, screen, fireEvent, renderHook, act } from "@testing-library/react";
@@ -38,7 +39,7 @@ beforeEach(() => { bus.handlers.length = 0; bus.emits.length = 0; bus.log.length
 afterEach(() => { vi.useRealTimers(); });
 
 describe("DetectCard (props)", () => {
-  const props = (payload = zoom) => ({ payload, t, onStart: vi.fn(), onNotNow: vi.fn(), onMute: vi.fn() });
+  const props = (payload = zoom) => ({ payload, line: null as string | null, t, onRecord: vi.fn(), onNotNow: vi.fn(), onMute: vi.fn() });
 
   it("says what v1 knows: a call for a meeting app, the microphone for a browser", () => {
     const { rerender } = render(<DetectCard {...props()} />);
@@ -49,13 +50,22 @@ describe("DetectCard (props)", () => {
     expect(screen.getByRole("alertdialog", { name: "Foo is using your microphone" })).toBeTruthy();
   });
 
-  it("Start and Not now call their handlers once", () => {
+  it("Start meeting and Not now call their own handlers once, and there is no Change…", () => {
     const p = props();
     render(<DetectCard {...p} />);
-    fireEvent.click(screen.getByRole("button", { name: "Start Arvid" }));
+    fireEvent.click(screen.getByRole("button", { name: "Start meeting" }));
     fireEvent.click(screen.getByRole("button", { name: "Not now" }));
-    expect(p.onStart).toHaveBeenCalledTimes(1);
+    expect(p.onRecord).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("button", { name: "Change…" })).toBeNull();
     expect(p.onNotNow).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows main's line in place of the question, and the question without one", () => {
+    const { rerender } = render(<DetectCard {...props()} />);
+    expect(screen.getByText("Record this meeting with Arvid?")).toBeTruthy();
+    rerender(<DetectCard {...props()} line="Online call · Norwegian ⇄ English · MacBook mic" />);
+    expect(screen.getByText("Online call · Norwegian ⇄ English · MacBook mic")).toBeTruthy();
+    expect(screen.queryByText("Record this meeting with Arvid?")).toBeNull();
   });
 
   it("the overflow menu offers Don't ask for this app, and mutes by key and name", () => {
@@ -77,13 +87,13 @@ describe("useDetectCard (wire)", () => {
   it("emits detect:ready only AFTER its listeners exist", async () => {
     renderHook(() => useDetectCard());
     await settle();
-    expect(bus.handlers.map((h) => h.name).sort()).toEqual(["detect:hide", "detect:show"]);
+    expect(bus.handlers.map((h) => h.name).sort()).toEqual(["detect:hide", "detect:line", "detect:show"]);
     expect(bus.emits).toEqual([["detect:ready", undefined]]);
     // Order, not just the end state: every listen precedes the ready emit.
     const ready = bus.log.indexOf("emit:detect:ready");
     expect(ready).toBeGreaterThan(-1);
-    expect(bus.log.filter((e) => e.startsWith("listen:")).length).toBe(2);
-    expect(bus.log.slice(0, ready).filter((e) => e.startsWith("listen:"))).toHaveLength(2);
+    expect(bus.log.filter((e) => e.startsWith("listen:")).length).toBe(3);
+    expect(bus.log.slice(0, ready).filter((e) => e.startsWith("listen:"))).toHaveLength(3);
   });
 
   it("under StrictMode's mount → unmount → remount there is ONE listener per event and ONE detect:ready", async () => {
@@ -93,13 +103,13 @@ describe("useDetectCard (wire)", () => {
     expect(bus.emits.filter(([n]) => n === "detect:ready")).toHaveLength(1);
   });
 
-  it("detect:show sets the payload; Start / Not now / mute emit globally WITH the app's key, and clear it", async () => {
+  it("detect:show sets the payload; Start meeting / Not now / mute emit globally WITH the app's key, and clear it", async () => {
     const { result } = renderHook(() => useDetectCard());
     await settle();
     act(() => bus.fire("detect:show", zoom));
     expect(result.current.payload).toEqual(zoom);
-    act(() => result.current.start());
-    expect(bus.emits).toContainEqual(["detect:start", { key: "us.zoom.xos" }]);
+    act(() => result.current.record());
+    expect(bus.emits).toContainEqual(["detect:record", { key: "us.zoom.xos" }]);
     expect(result.current.payload).toBeNull();
     act(() => bus.fire("detect:show", chrome));
     act(() => result.current.notNow());
@@ -113,8 +123,8 @@ describe("useDetectCard (wire)", () => {
   it("an action with no card up emits nothing (a double click on a vanishing button)", async () => {
     const { result } = renderHook(() => useDetectCard());
     await settle();
-    act(() => result.current.start());
-    expect(bus.emits.filter(([n]) => n === "detect:start")).toHaveLength(0);
+    act(() => result.current.record());
+    expect(bus.emits.filter(([n]) => n === "detect:record")).toHaveLength(0);
   });
 
   it("detect:hide from Rust drops the payload and the timer, and emits nothing", async () => {
@@ -149,9 +159,57 @@ describe("useDetectCard (wire)", () => {
     const { result } = renderHook(() => useDetectCard());
     await settle();
     act(() => bus.fire("detect:show", zoom));
-    act(() => result.current.start());
+    act(() => result.current.record());
     act(() => { vi.advanceTimersByTime(CARD_TIMEOUT_MS + 1000); });
     expect(bus.emits.filter(([n]) => n === "detect:closed")).toHaveLength(0);
+  });
+
+  it("Start meeting emits detect:record with the key, and the event id when the card named one", async () => {
+    const { result } = renderHook(() => useDetectCard());
+    await settle();
+    act(() => bus.fire("detect:show", zoom));
+    act(() => result.current.record());
+    expect(bus.emits.at(-1)).toEqual(["detect:record", { key: "us.zoom.xos" }]);
+    expect(result.current.payload).toBeNull();
+    act(() => bus.fire("detect:show", withEvent(chrome)));
+    act(() => result.current.record());
+    expect(bus.emits.at(-1)).toEqual(["detect:record", { key: "com.google.Chrome", eventId: "e1" }]);
+  });
+
+  it("each show asks main for the line, saying whether it is an online call", async () => {
+    renderHook(() => useDetectCard());
+    await settle();
+    act(() => bus.fire("detect:show", { ...withEvent(chrome), source: "calendar" }));
+    expect(bus.emits.at(-1)).toEqual(["detect:line-wanted", { key: "com.google.Chrome", online: true }]);
+    act(() => bus.fire("detect:show", { ...withEvent(chrome, null), source: "calendar" }));
+    expect(bus.emits.at(-1)).toEqual(["detect:line-wanted", { key: "com.google.Chrome", online: false }]);
+  });
+
+  it("a card raised by an app using the microphone is an online call, with or without an event's link", async () => {
+    renderHook(() => useDetectCard());
+    await settle();
+    act(() => bus.fire("detect:show", { ...zoom, source: "mic", event: null }));
+    expect(bus.emits.at(-1)).toEqual(["detect:line-wanted", { key: "us.zoom.xos", online: true }]);
+    act(() => bus.fire("detect:show", { ...withEvent(chrome, null), source: "mic" }));
+    expect(bus.emits.at(-1)).toEqual(["detect:line-wanted", { key: "com.google.Chrome", online: true }]);
+  });
+
+  it("takes main's line for the card on screen only, and drops it with the card", async () => {
+    const { result } = renderHook(() => useDetectCard());
+    await settle();
+    act(() => bus.fire("detect:show", zoom));
+    act(() => bus.fire("detect:line", { key: "com.google.Chrome", line: "an old card's line" }));
+    expect(result.current.line).toBeNull();
+    act(() => bus.fire("detect:line", { key: "us.zoom.xos", line: "Online call · Norwegian ⇄ English" }));
+    expect(result.current.line).toBe("Online call · Norwegian ⇄ English");
+    act(() => bus.fire("detect:line", { key: "us.zoom.xos", line: null }));
+    expect(result.current.line).toBeNull();
+    act(() => bus.fire("detect:line", { key: "us.zoom.xos", line: "again" }));
+    act(() => bus.fire("detect:show", chrome));
+    expect(result.current.line, "a new card starts without the last one's line").toBeNull();
+    act(() => bus.fire("detect:line", { key: "com.google.Chrome", line: "x" }));
+    act(() => bus.fire("detect:hide", null));
+    expect(result.current.line).toBeNull();
   });
 
   it("CARD_TIMEOUT_MS is the spec's ~15 s", () => {
@@ -165,7 +223,7 @@ const mic = (p: CardPayload): CardPayload => ({ ...p, source: "mic", event: null
 const calendar: CardPayload = { kind: "meeting", key: "calendar:e1", name: "", source: "calendar", event: { id: "e1", title: "Design sync", conference: "meet" } };
 
 describe("DetectCard with a calendar event (MEE-275, D1)", () => {
-  const props = (payload: CardPayload) => ({ payload, t, onStart: vi.fn(), onNotNow: vi.fn(), onMute: vi.fn() });
+  const props = (payload: CardPayload) => ({ payload, line: null as string | null, t, onRecord: vi.fn(), onNotNow: vi.fn(), onMute: vi.fn() });
 
   it("names the meeting: '(Meet)' for a browser with a Meet link, else the app's name", () => {
     const { rerender } = render(<DetectCard {...props(withEvent(chrome))} />);
@@ -186,7 +244,7 @@ describe("DetectCard with a calendar event (MEE-275, D1)", () => {
   it("the one-minute card says the meeting starts in a minute, keeps both buttons and has no more-options menu", () => {
     render(<DetectCard {...props(calendar)} />);
     expect(screen.getByRole("alertdialog", { name: "Design sync starts in a minute" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Start Arvid" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Start meeting" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Not now" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "More options" })).toBeNull();
   });
@@ -199,7 +257,7 @@ describe("DetectCard with a calendar event (MEE-275, D1)", () => {
 });
 
 describe("useDetectCard carries the event id back (D5)", () => {
-  it("not-now, start and closed emit eventId when the card named an event; mute never emits for a calendar card", async () => {
+  it("not-now, record and closed emit eventId when the card named an event; mute never emits for a calendar card", async () => {
     const { result } = renderHook(() => useDetectCard());
     await settle();
     await act(async () => { bus.fire("detect:show", withEvent(chrome)); });
@@ -213,8 +271,8 @@ describe("useDetectCard carries the event id back (D5)", () => {
     await act(async () => { result.current.mute(); });
     expect(bus.emits.slice(before).filter(([n]) => n === "detect:mute"), "no detect:mute for a calendar card").toEqual([]);
     expect(result.current.payload?.key).toBe("calendar:e1");
-    await act(async () => { result.current.start(); });
-    expect(bus.emits.at(-1)).toEqual(["detect:start", { key: "calendar:e1", eventId: "e1" }]);
+    await act(async () => { result.current.record(); });
+    expect(bus.emits.at(-1)).toEqual(["detect:record", { key: "calendar:e1", eventId: "e1" }]);
   });
 
   it("the timeout's detect:closed carries the eventId too", async () => {

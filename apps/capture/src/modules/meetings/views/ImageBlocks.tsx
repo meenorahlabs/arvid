@@ -11,6 +11,7 @@ import type { NearWatch } from "../lib/near";
 import type { Preview, ShrinkQueue, Size } from "../lib/shrink";
 import type { Lines } from "../lib/types";
 import { PictureView } from "./PictureView";
+import { photoWord } from "../lib/format";
 
 export interface PictureDeps {
   read: (id: string, name: string) => Promise<Uint8Array | null>;
@@ -149,7 +150,7 @@ function Block({ id, n, b, on, pictures, t, waiting = false }: { id: string; n: 
   const text = (
     <>
       {b.time !== null && (
-        <h4 className="mb-1 font-mono text-[11px] leading-4 tracking-[0.02em] text-muted-foreground">{`${b.time} · ${b.name}`}</h4>
+        <h4 className="mb-1 text-xs leading-4 text-muted-foreground">{`${b.time} · ${pictureN(b.name, t)}`}</h4>
       )}
       {b.lead !== null && part("lead", b.lead, `${waiting ? WAITING : LINE} ${b.text.length > 0 ? "mb-1.5" : ""}`, "lead")}
       {b.text.map((x, k) => part("text", x, LINE, `t${k}`))}
@@ -167,7 +168,7 @@ function Block({ id, n, b, on, pictures, t, waiting = false }: { id: string; n: 
             <img src={url} alt="" decoding="async" className="max-h-full max-w-full object-contain" />
           </button>
         ) : missing ? (
-          <p className="p-2 text-center text-[11.5px] leading-4 text-muted-foreground">{t("meetings.page.pictureMissing")}</p>
+          <p className="p-2 text-center text-xs leading-4 text-muted-foreground">{t("meetings.page.pictureMissing")}</p>
         ) : (
           <ImageIcon aria-hidden="true" className="size-6 text-muted-foreground/40" />
         )}
@@ -198,4 +199,9 @@ export function ImageBlocks({ id, lines, hit, t, pictures, pending }: {
       })}
     </>
   );
+}
+
+/** "Photo 3", from the file's number; the file's name is never shown. */
+function pictureN(name: string | null, t: Translate): string {
+  return photoWord(t("meetings.file.photo"), name);
 }

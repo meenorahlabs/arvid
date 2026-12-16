@@ -58,7 +58,7 @@ function stateWords(state: AddedState, t: Translate): string | null {
   }
 }
 
-const label = "block font-mono text-[10px] font-medium uppercase tracking-[0.22em] text-muted-foreground";
+const label = "block text-xs font-medium text-muted-foreground";
 
 /** The drawing: a sound file in front of two sheets. */
 function Sheets() {

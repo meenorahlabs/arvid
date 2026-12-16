@@ -5,6 +5,10 @@
 // prefers-reduced-motion (styles.css / the class below). The window never
 // becomes key, so keyboard focus never lands here — the menu bar (MEE-86) and
 // the main window are the keyboard's way to Start.
+//
+// the second line says what the setup box will have chosen, when main
+// has said (`line`); without it the card asks the old question. "Start
+// recording" opens the setup box in main.
 import { useState } from "react";
 import { CalendarIcon, EllipsisIcon, MicIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -13,14 +17,16 @@ import type { CardPayload, CardSource } from "./useDetectCard";
 
 export function DetectCard({
   payload,
+  line,
   t,
-  onStart,
+  onRecord,
   onNotNow,
   onMute,
 }: {
   payload: CardPayload | null;
+  line: string | null;
   t: Translate;
-  onStart: () => void;
+  onRecord: () => void;
   onNotNow: () => void;
   onMute: (app: { key: string; name: string }) => void;
 }) {
@@ -48,7 +54,7 @@ export function DetectCard({
         <Icon className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
         <div className="min-w-0 flex-1">
           <p className="truncate text-sm font-medium">{title}</p>
-          <p className="text-xs text-muted-foreground">{t("shell.detect.subtitle")}</p>
+          <p className="truncate text-xs text-muted-foreground" title={line ?? undefined}>{line ?? t("shell.detect.subtitle")}</p>
         </div>
         {source === "mic" && (
         <div className="relative">
@@ -80,7 +86,7 @@ export function DetectCard({
       </div>
       <div className="flex justify-end gap-2">
         <Button variant="outline" size="sm" onClick={onNotNow}>{t("shell.detect.notNow")}</Button>
-        <Button size="sm" onClick={onStart}>{t("shell.detect.start")}</Button>
+        <Button size="sm" onClick={onRecord}>{t("shell.detect.start")}</Button>
       </div>
     </div>
   );

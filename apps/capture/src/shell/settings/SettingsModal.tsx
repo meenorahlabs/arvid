@@ -10,7 +10,7 @@
 // The dialog is never taller than the window: the title and Done stay in view and every part sits in one scroll
 // area between them, focused when Settings opens so the arrow keys and Page Down scroll at once. The parts run
 // Account first, then (own cloud) the gateway and token, detection, the meetings folder, the assistants, the modules'
-// sections and the calendar.
+// sections, the calendar and the language.
 //
 // While the setup is an Arvid account both fields (and the sentence about them)
 // are hidden; their values stay in storage.
@@ -23,13 +23,14 @@ import { Button } from "@/components/ui/button";
 import { PathText } from "@/components/blocks/path-text";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import type { Translate } from "../i18n";
+import type { LocaleChoice, Translate } from "../i18n";
 import { CalendarSection } from "../calendar/CalendarSection";
 import type { CalendarView } from "../calendar/useCalendar";
 import { LoginSection } from "../login/LoginSection";
 import type { ArvidConnect } from "../login/useArvidConnect";
 import type { LoginView, SetupFile, SetupPreview } from "../login/useLogin";
 import { AssistantsSection } from "./AssistantsSection";
+import { LanguageSection } from "./LanguageSection";
 import type { Assistants } from "./assistants";
 import type { MeetingsFolder } from "./meetingsFolder";
 import { Toggle } from "./Toggle";
@@ -61,6 +62,7 @@ export function SettingsModal({
   meetingsFolder,
   assistants,
   sections,
+  language,
 }: {
   serverUrl: string;
   token: string;
@@ -106,6 +108,8 @@ export function SettingsModal({
   assistants?: Assistants;
   /** The modules' own sections, in registry order. */
   sections?: ReactNode;
+  /** Settings → Language; no section without it. */
+  language?: { choice: LocaleChoice; onChange: (choice: LocaleChoice) => void };
 }) {
   // An Arvid account's meetings use the account's server and key, never these fields.
   const isArvidAccount = login?.direct === true && login.setup?.state === "account";
@@ -174,7 +178,7 @@ export function SettingsModal({
               <p className="text-sm text-muted-foreground">{t("shell.settings.intro")}</p>
               <div className="space-y-4">
                 <div className="space-y-1.5">
-                  <Label htmlFor="settings-server" className="block font-mono text-[10px] font-medium uppercase tracking-[0.22em] text-muted-foreground">
+                  <Label htmlFor="settings-server" className="block text-xs font-medium text-muted-foreground">
                     {t("shell.settings.gateway")}
                   </Label>
                   <Input
@@ -197,7 +201,7 @@ export function SettingsModal({
                 </div>
 
                 <div className="space-y-1.5">
-                  <Label htmlFor="settings-token" className="block font-mono text-[10px] font-medium uppercase tracking-[0.22em] text-muted-foreground">
+                  <Label htmlFor="settings-token" className="block text-xs font-medium text-muted-foreground">
                     {t("shell.settings.token")}
                   </Label>
                   <Input
@@ -215,7 +219,7 @@ export function SettingsModal({
 
           {detect !== null && (
             <div className="space-y-2 border-t border-border/70 pt-4">
-              <p className="font-mono text-[10px] font-medium uppercase tracking-[0.22em] text-muted-foreground">{t("shell.settings.detectTitle")}</p>
+              <p className="text-xs font-medium text-muted-foreground">{t("shell.settings.detectTitle")}</p>
               {!detect.supported ? (
                 <p className="text-xs text-muted-foreground">{t("shell.settings.detectUnsupported")}</p>
               ) : (
@@ -254,6 +258,8 @@ export function SettingsModal({
           {calendar !== null && (
             <CalendarSection view={calendar} t={t} onConnect={onCalendarConnect} onCancel={onCalendarCancel} onDisconnect={onCalendarDisconnect} onChange={onCalendar} />
           )}
+
+          {language && <LanguageSection choice={language.choice} t={t} onChange={language.onChange} />}
         </div>
 
         <div className="flex shrink-0 justify-end border-t border-border/70 px-6 py-4">

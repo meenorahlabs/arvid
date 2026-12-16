@@ -140,3 +140,11 @@ describe("metadataToJson", () => {
     });
   });
 });
+
+describe("transcriptLost", () => {
+  it("is written only when true", () => {
+    const base = { endedAt: "2026-12-16T10:00:00.000Z" };
+    expect(JSON.parse(metadataToJson({ ...base, transcriptLost: true })).transcriptLost).toBe(true);
+    for (const v of [false, undefined]) expect("transcriptLost" in JSON.parse(metadataToJson({ ...base, transcriptLost: v }))).toBe(false);
+  });
+});

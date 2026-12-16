@@ -7,7 +7,7 @@ import { nb } from "@/shell/i18n/nb";
 const WORDS: Record<string, [string, string]> = {
   "capture.add.title": ["Add a recording", "Legg til et opptak"],
   "capture.add.notAdded": ["Not added yet", "Ikke lagt til ennå"],
-  "capture.add.back": ["Back to Capture", "Tilbake til Capture"],
+  "capture.add.back": ["Back to Meeting", "Tilbake til Møte"],
   "capture.add.dropTitle": ["Drop a recording of a meeting here", "Slipp et opptak av et møte her"],
   "capture.add.dropText": ["For example from your phone. Arvid writes the transcript and the summary. You can add photos from the meeting too.", "For eksempel fra telefonen. Arvid skriver transkripsjonen og sammendraget. Du kan også legge til bilder fra møtet."],
   "capture.add.choose": ["Choose files", "Velg filer"],
@@ -22,7 +22,7 @@ const WORDS: Record<string, [string, string]> = {
   "capture.add.place": ["Place in the recording", "Sted i opptaket"],
   "capture.add.language": ["Language in the recording", "Språk i opptaket"],
   "capture.add.replace": ["Replace", "Bytt fil"],
-  "capture.add.noLength": ["length not known", "ukjent lengde"],
+  "capture.add.noLength": ["Length not known", "Ukjent lengde"],
   "capture.add.name": ["Name", "Navn"],
   "capture.add.namePlaceholder": ["Untitled recording", "Opptak uten navn"],
   "capture.add.people": ["People", "Deltakere"],

@@ -1,8 +1,8 @@
 // The Meetings page reads a meeting's saved smaller copy, `<meetings folder>/events/<id>/.thumbnails/<name>.jpg`. On the
 // Mac, Tauri's glob does not match a name starting with a dot inside `**`, so each build's main window names the
 // `.thumbnails` folder literally, in its own meetings folder, exactly once, under fs:allow-read-file; no other scope of
-// the main window names a dot folder or a wider dot pattern, and the opener's URL list stays the one system-settings
-// address (the plugin page opens through opener:default, as Settings' link always has). A static check of the closed
+// the main window names a dot folder or a wider dot pattern, and the opener's URL list stays the two system-settings
+// addresses (the plugin page opens through opener:default, as Settings' link always has). A static check of the closed
 // build's default.json and the open and staging configs' inline "open-main".
 import fs from "node:fs";
 import { dirname, resolve } from "node:path";
@@ -37,11 +37,12 @@ describe("the saved copies' read scope", () => {
     }
   });
 
-  it("the opener's URL list is the one system-settings address in every build", () => {
+  it("the opener's URL list is the two system-settings addresses in every build", () => {
     for (const b of BUILDS) {
       const urls = b.permissions.filter((p): p is Exclude<Permission, string> => typeof p !== "string" && p.identifier === "opener:allow-open-url");
       expect(urls.flatMap((p) => p.allow ?? []), b.name).toStrictEqual([
         { url: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture" },
+        { url: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone" },
       ]);
     }
   });

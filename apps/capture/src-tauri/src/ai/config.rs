@@ -154,8 +154,8 @@ fn parse_arvid(v: &Value) -> Result<Vendor, ConfigError> {
     if top.contains_key("meetingStorage") {
         return invalid("an Arvid account has no meeting storage");
     }
-    if top.keys().any(|k| k != "vendor" && k != "arvid") {
-        return invalid("an Arvid account setup holds only a vendor and an arvid block");
+    if top.keys().any(|k| k != "vendor" && k != "arvid" && k != "keepSound") {
+        return invalid("an Arvid account setup holds only a vendor, an arvid block and the optional keepSound");
     }
     let Some(block) = v["arvid"].as_object() else { return invalid("no arvid block") };
     let Some(server) = block.get("server").and_then(Value::as_str) else { return invalid("the Arvid account needs a server address") };
@@ -235,6 +235,24 @@ pub(crate) fn parse_sign_in_choice(json: &str) -> Result<Option<SignInChoice>, C
         return invalid("no sign-in domain");
     }
     Ok(Some(SignInChoice { provider, domain }))
+}
+
+/// The one value server mode and Direct mode both read from the setup document: whether the voice files stay. Only an
+/// explicit `true` keeps them; `false` and any other value mean they go. `None` when the document does not say (no key,
+/// or not JSON), so the next document is asked, and when none does they go.
+pub(crate) fn parse_keep_sound(json: &str) -> Option<bool> {
+    let v: Value = serde_json::from_str(json).ok()?;
+    match v.get("keepSound")? {
+        Value::Bool(b) => Some(*b),
+        _ => Some(false),
+    }
+}
+
+/// `keepSound` from the per-install file, else from the baked document; false when neither says. Nothing else of the
+/// document is read, so server mode may call it.
+pub(crate) fn read_keep_sound(dir: Option<PathBuf>, baked: Option<&str>) -> bool {
+    let from_file = dir.and_then(|d| std::fs::read_to_string(d.join(FILE)).ok()).and_then(|t| parse_keep_sound(&t));
+    from_file.or_else(|| baked.and_then(parse_keep_sound)).unwrap_or(false)
 }
 
 /// The `ai.json` baked into this build (`ARVID_SETUP_AI_JSON` at build time), if any.
@@ -607,7 +625,7 @@ mod tests {
             (r#"{"vendor":"arvid","arvid":{"site":"https://account.example.test","server":"http://gw.example.test"}}"#, "the Arvid account server must be https://<host> with no path"),
             (r#"{"vendor":"arvid","arvid":{"server":"https://gw.example.test"},"signIn":{"provider":"google"}}"#, "an Arvid account has no sign-in"),
             (r#"{"vendor":"arvid","arvid":{"server":"https://gw.example.test"},"meetingStorage":{}}"#, "an Arvid account has no meeting storage"),
-            (r#"{"vendor":"arvid","arvid":{"server":"https://gw.example.test"},"extra":1}"#, "an Arvid account setup holds only a vendor and an arvid block"),
+            (r#"{"vendor":"arvid","arvid":{"server":"https://gw.example.test"},"extra":1}"#, "an Arvid account setup holds only a vendor, an arvid block and the optional keepSound"),
             (r#"{"vendor":"arvid"}"#, "no arvid block"),
             (r#"{"vendor":"arvid","arvid":{}}"#, "the Arvid account needs a server address"),
             (r#"{"vendor":"arvid","arvid":{"server":5}}"#, "the Arvid account needs a server address"),
@@ -652,5 +670,42 @@ mod tests {
         assert_eq!(prod.matches("[\"key\"]").count(), 1, "only import_key reads the key");
         let f = parse(ACCOUNT_IMPORT).unwrap();
         assert!(!format!("{f:?}").contains("arvid_ck_"), "{f:?}");
+    }
+
+    #[test]
+    fn keep_sound_is_only_an_explicit_true() {
+        for (json, want) in [
+            (r#"{"keepSound":true}"#, Some(true)),
+            (r#"{"keepSound":false}"#, Some(false)),
+            (r#"{"keepSound":"true"}"#, Some(false)),
+            (r#"{"keepSound":1}"#, Some(false)),
+            (r#"{"keepSound":null}"#, Some(false)),
+            (r#"{"vendor":"google"}"#, None),
+            ("not json", None),
+            ("", None),
+        ] {
+            assert_eq!(parse_keep_sound(json), want, "{json}");
+        }
+        // The key is not a setup error in either reader: the full parse ignores it, and the sign-in read never sees it.
+        assert!(parse(r#"{"vendor":"google","google":{"project":"p1"},"keepSound":true}"#).is_ok());
+        assert_eq!(parse_sign_in_choice(r#"{"keepSound":true}"#), Ok(None));
+    }
+
+    #[test]
+    fn keep_sound_is_read_from_the_file_then_the_baked_document() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = || Some(dir.path().to_path_buf());
+        assert!(!read_keep_sound(None, None), "no document: the voice files go");
+        assert!(!read_keep_sound(d(), None), "no file: the voice files go");
+        assert!(read_keep_sound(None, Some(r#"{"keepSound":true}"#)), "the baked document alone serves");
+        assert!(!read_keep_sound(None, Some(r#"{"signIn":{"provider":"google","domain":"a.com"}}"#)), "a baked document without the key: they go");
+        std::fs::write(dir.path().join(FILE), r#"{"keepSound":true}"#).unwrap();
+        assert!(read_keep_sound(d(), None));
+        std::fs::write(dir.path().join(FILE), r#"{"keepSound":false}"#).unwrap();
+        assert!(!read_keep_sound(d(), Some(r#"{"keepSound":true}"#)), "the file wins");
+        std::fs::write(dir.path().join(FILE), r#"{"vendor":"google"}"#).unwrap();
+        assert!(read_keep_sound(d(), Some(r#"{"keepSound":true}"#)), "a file without the key gives way to the baked document");
+        std::fs::write(dir.path().join(FILE), "broken").unwrap();
+        assert!(!read_keep_sound(d(), None), "a broken file: they go");
     }
 }

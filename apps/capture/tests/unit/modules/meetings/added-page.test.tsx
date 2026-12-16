@@ -81,7 +81,7 @@ describe("the box on the meeting's page", () => {
     ["failed", stopped("failed"), NO_YET, FAILED, [AGAIN]],
     ["not_offered", stopped("not_offered"), NO_YET, FAILED, [AGAIN]],
     ["unsure", stopped("unsure"), NO_YET, ["Arvid could not finish the transcript.", "Arvid klarte ikke å gjøre transkripsjonen ferdig."], [AGAIN]],
-    ["not_connected", stopped("not_connected"), NO_YET, ["This computer is not connected to the Arvid account. Press Connect in Settings.", "Denne datamaskinen er ikke koblet til Arvid-kontoen. Trykk Koble til under Innstillinger."], [AGAIN]],
+    ["not_connected", stopped("not_connected"), NO_YET, ["This computer is not connected to your Arvid account yet.", "Denne datamaskinen er ikke koblet til Arvid-kontoen din ennå."], [AGAIN]],
     ["paused", stopped("paused"), NO_YET, ["The Arvid account is paused.", "Arvid-kontoen er satt på pause."], [ACCOUNT, AGAIN]],
     ["unreadable", final("unreadable"), NONE, UNREAD, []],
     ["kind", final("kind"), NONE, UNREAD, []],
@@ -106,6 +106,36 @@ describe("the box on the meeting's page", () => {
         cleanup();
       }
     }
+  });
+
+  it("not connected: Connect sits first in the box where there is an account website, and starts the shell's connect", async () => {
+    added.items = [{ folder: ID, name: "New roof", state: stopped("not_connected") }];
+    const connect = vi.fn();
+    const bus = createMeetingBus();
+    bus.registerAddedFiles(added as never);
+    renderInShell(<MeetingsScreen client={f.client} openFolder={() => {}} request={{ id: ID }} />, { shell: stubShell({ meeting: bus, account: { state: "notConnected", connect } }) });
+    await flush();
+    expect(buttons().filter((b) => b === "Connect" || b === "Try again")).toEqual(["Connect", "Try again"]);
+    await press("Connect");
+    expect(connect).toHaveBeenCalledTimes(1);
+  });
+
+  it("not connected while connecting: the button says Connecting… and waits; no Connect for another state or without a website", async () => {
+    const at = async (state: object, account: "none" | "notConnected" | "connecting" | "connected") => {
+      added = fakeAdded();
+      added.items = [{ folder: ID, name: "New roof", state }];
+      const bus = createMeetingBus();
+      bus.registerAddedFiles(added as never);
+      renderInShell(<MeetingsScreen client={f.client} openFolder={() => {}} request={{ id: ID }} />, { shell: stubShell({ meeting: bus, account: { state: account, connect: vi.fn() } }) });
+      await flush();
+      const b = screen.queryAllByRole("button").find((x) => /^Connect/.test(x.textContent ?? ""));
+      cleanup();
+      return b ? [b.textContent, (b as HTMLButtonElement).disabled] : null;
+    };
+    expect(await at(stopped("not_connected"), "connecting")).toEqual(["Connecting…", true]);
+    expect(await at(stopped("not_connected"), "connected")).toEqual(["Connect", false]); // a key the account no longer takes
+    expect(await at(stopped("not_connected"), "none")).toBeNull();
+    expect(await at(stopped("offline"), "notConnected")).toBeNull();
   });
 
   it("names the one before while it waits", async () => {
@@ -150,7 +180,7 @@ describe("from Add to finished", () => {
     await flush();
     expect(screen.getByRole("article", { name: "New roof" })).toBeTruthy();
     expect(text()).toContain("A red boathouse.");
-    expect(text()).toContain("describing…");
+    expect(text()).toContain("Describing…");
     expect(text()).not.toContain("(description pending)");
     f.answers.meeting = () => meeting(["notes.txt", "visual.txt", "summary_en.txt", "transcript.txt"]);
     added.tell([{ folder: ID, name: "New roof", state: { at: "done", summary: true } }]);
@@ -163,8 +193,9 @@ describe("from Add to finished", () => {
   it("a photo without a description is just the photo when the file stopped", async () => {
     added.items = [{ folder: ID, name: "New roof", state: { at: "stopped", why: "failed", again: true } }];
     await mount();
-    expect(text()).toContain("photo_02.jpg");
-    expect(text()).not.toMatch(/describing…|description pending/);
+    expect(text()).toContain("Photo 2");
+    expect(text()).not.toContain("photo_02.jpg");
+    expect(text()).not.toMatch(/describing…|description pending/i);
   });
 
   it("with the index off Meetings is as it always was, also when a meeting is asked for", async () => {

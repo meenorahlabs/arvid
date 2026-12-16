@@ -433,6 +433,17 @@ describe("useUploadJobs", () => {
     expect(dump).not.toContain('"T"');
   });
 
+  it("traces what became of the audio copy once the result is saved (a reason or a count, no names)", async () => {
+    const deps = fakeDeps(["transcribing", "done"]);
+    deps.save.saveUploadResult = vi.fn(async () => ({ at: "kept", why: "no-transcript" })) as never;
+    const onTrace = vi.fn();
+    const { result } = renderHook(() => useUploadJobs("https://x", "T", { ...deps, onTrace }));
+    await act(async () => { await result.current.submit(new File([new Uint8Array([1])], "m.m4a"), [], "auto"); });
+    await waitFor(() => expect(result.current.jobs[0].status).toBe("done"), { timeout: 1000 });
+    const line = onTrace.mock.calls.map(c => c[1] as Record<string, unknown>).find(d => d.step === "voice_files");
+    expect(line).toMatchObject({ at: "kept", why: "no-transcript" });
+  });
+
   it("a failure trace never carries the error's own text, even when it leaks a body", async () => {
     const deps = fakeDeps(["transcribing"]);
     deps.client.createJob = vi.fn(async () => { throw new Error("create job failed (503) secret-body"); });

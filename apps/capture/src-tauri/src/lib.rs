@@ -40,6 +40,7 @@ mod keychain_file;
 mod ai;
 // Operating-system calls declared by hand (screen permission, hot key, clipboard, the Windows launcher, the window's AppKit messages), no extra crate.
 mod ffi;
+mod permissions;
 mod meeting_storage;
 #[cfg(test)]
 mod meeting_stamp_tests;
@@ -57,6 +58,8 @@ mod meeting_stamp;
 // Sending the sound of an added file from its meeting folder, and removing Arvid's own copy once its transcript is written.
 mod added_sound;
 mod added_sound_clear;
+// Removing a finished meeting's own voice files once its transcript is saved.
+mod voice_files;
 // Renaming a meeting afterwards: the name in meeting.json, edited in place on its bytes.
 mod meeting_name;
 mod meeting_name_edit;
@@ -353,16 +356,22 @@ pub fn run() {
             capture_core::url_fetch::fetch_url_captions,
             panel::panel_show,
             panel::panel_hide,
+            panel::panel_conceal,
+            panel::panel_reveal,
             panel::main_present,
             panel::main_restore,
             screenshot::screenshot_take,
             hotkey::hotkey_register,
             hotkey::hotkey_unregister,
+            hotkey::hotkey_panel_register,
+            hotkey::hotkey_panel_unregister,
             shell::set_busy,
             shell::set_unsaved,
             added_sound::added_sound_put,
             added_sound::added_sound_size,
             added_sound_clear::added_sounds_clear,
+            voice_files::voice_files_remove,
+            voice_files::voice_files_sweep,
             shell::quit_app,
             shell::check_update,
             shell::apply_update,
@@ -375,6 +384,8 @@ pub fn run() {
             calendar::calendar_disconnect,
             calendar::calendar_settings_set,
             calendar::calendar_linked_event,
+            calendar::calendar_next_meeting,
+            permissions::permissions_get,
             login::login_status_get,
             login::login_sign_in,
             login::login_cancel,

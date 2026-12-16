@@ -30,7 +30,7 @@ describe("visual.txt: a photo refused at a limit", () => {
     });
   }
 
-  it("a failure with no limit is still 'no description — failed'; unavailable and pending are today's", () => {
+  it("a failure with no limit is still 'No description — failed'; unavailable and pending are today's", () => {
     expect(formatVisualLine(entry())).toBe("[09:08:33] photo_03.png: (no description — failed)\n");
     expect(formatVisualLine(entry({ failure: "unavailable" }))).toBe("[09:08:33] photo_03.png: (no description — unavailable)\n");
     expect(formatVisualLine(entry({ status: "pending", failure: undefined }))).toBe("[09:08:33] photo_03.png: (description pending)\n");

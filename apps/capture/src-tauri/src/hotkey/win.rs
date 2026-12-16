@@ -9,7 +9,7 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 use super::state::{Held, OnPress, Refused, Registrar};
-use super::{Key, HOTKEY_ID};
+use super::Key;
 
 /// What the message loop reads: `GetMessageW`'s answers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -86,24 +86,24 @@ impl<O: WinOs> WinRegistrar<O> {
 /// The hotkey thread: the queue, the key, the answer, the loop, the release.
 fn run_thread<O: WinOs>(os: &O, key: Key, on_press: OnPress, answer: mpsc::Sender<Result<u32, ()>>) {
     os.prepare_queue();
-    if !os.register(HOTKEY_ID, key.modifiers, key.code) {
+    if !os.register(key.id, key.modifiers, key.code) {
         let _ = answer.send(Err(()));
         return;
     }
     if answer.send(Ok(os.thread_id())).is_err() {
-        os.unregister(HOTKEY_ID);
+        os.unregister(key.id);
         return;
     }
     loop {
         match os.next_message() {
-            WinMessage::Hotkey(id) if id == HOTKEY_ID => {
+            WinMessage::Hotkey(id) if id == key.id => {
                 let _ = catch_unwind(AssertUnwindSafe(|| on_press()));
             }
             WinMessage::Hotkey(_) | WinMessage::Other => {}
             WinMessage::Quit | WinMessage::Failed => break,
         }
     }
-    os.unregister(HOTKEY_ID);
+    os.unregister(key.id);
 }
 
 /// A key held by a running hotkey thread.

@@ -3,7 +3,9 @@
 // "capture"; the name shown now is the placeholder) with Save and Cancel. Enter saves, Escape cancels (not while
 // composing), and the focus goes back to the button. Unchanged text closes without a call; a refusal after Save keeps the
 // field and the typed text. After a save a status line says so and `onRenamed` is told the new name ("" = cleared).
-import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+// A page that offers Rename elsewhere (its ⋯ menu) passes `openRef`: the heading then has no button of its own, the
+// menu calls `openRef.current()`, and the focus goes back through `focusBack` instead.
+import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type MutableRefObject } from "react";
 import { useShell } from "@/shell/services";
 import type { MessageKey } from "@/shell/services";
 import type { Reason, Renamer } from "../lib/rename";
@@ -23,7 +25,13 @@ const BUTTON =
 
 type Mode = "idle" | "asking" | "editing" | "saving";
 
-export function RenameTitle({ id, shown, renamer, onRenamed }: { id: string; shown: string; renamer?: Renamer; onRenamed?: (name: string) => void }) {
+export function RenameTitle({ id, shown, renamer, onRenamed, openRef, focusBack }: {
+  id: string; shown: string; renamer?: Renamer; onRenamed?: (name: string) => void;
+  /** Set to this heading's "start renaming" when Rename lives elsewhere; the heading then draws no button. */
+  openRef?: MutableRefObject<(() => void) | null>;
+  /** Where the focus goes back to when there is no button of its own. */
+  focusBack?: () => void;
+}) {
   const { t } = useShell();
   const [mode, setMode] = useState<Mode>("idle");
   const [value, setValue] = useState("");
@@ -49,7 +57,8 @@ export function RenameTitle({ id, shown, renamer, onRenamed }: { id: string; sho
     }
     if (mode === "idle" && giveBack.current) {
       giveBack.current = false;
-      button.current?.focus();
+      if (button.current) button.current.focus();
+      else focusBack?.();
     }
     before.current = mode;
   }, [mode]);
@@ -105,12 +114,13 @@ export function RenameTitle({ id, shown, renamer, onRenamed }: { id: string; sho
     }
   };
 
+  if (openRef) openRef.current = renamer ? () => void press() : null;
   const busy = mode === "saving";
   return (
     <div className="min-w-0">
       <div className="flex items-start gap-3">
         <h2 title={shown} className="line-clamp-3 min-w-0 font-display text-2xl font-medium tracking-tight [overflow-wrap:anywhere]">{shown}</h2>
-        {renamer && (
+        {renamer && !openRef && (
           <button ref={button} type="button" aria-label={t("meetings.rename.buttonLabel")} disabled={mode !== "idle"} onClick={() => void press()} className={BUTTON}>
             {t("meetings.rename.button")}
           </button>

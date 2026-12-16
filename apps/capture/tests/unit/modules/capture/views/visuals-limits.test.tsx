@@ -1,6 +1,6 @@
 /* @vitest-environment jsdom */
 // The photo list's line for a photo refused at a photo limit: the sentence
-// takes the place of "no description — failed" in that photo's line, from the
+// takes the place of "No description — failed" in that photo's line, from the
 // entry's photoLimit (the minutes fixed when the photo was refused). Every
 // other failed photo keeps today's words. nb.ts holds the same sentences.
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -44,11 +44,11 @@ describe("VisualsSection — a photo refused at a photo limit (en)", () => {
   }
 
   it("a failed photo without a photoLimit keeps today's words", () => {
-    expect(lineText(failed())).toBe("no description — failed");
+    expect(lineText(failed())).toBe("No description — failed");
   });
 
   it("an unavailable photo keeps its own words whatever it carries", () => {
-    expect(lineText(failed({ kind: "meeting" }, { failure: "unavailable" }))).toBe("no description — not available");
+    expect(lineText(failed({ kind: "meeting" }, { failure: "unavailable" }))).toBe("No description — not available");
   });
 
   it("the sentence is not counted down: rendered ten minutes later, the same entry says the same minutes", () => {
