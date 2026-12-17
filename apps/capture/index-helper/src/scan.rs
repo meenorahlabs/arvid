@@ -130,6 +130,7 @@ fn source_str(s: Source) -> &'static str {
         Source::Visual => "visual",
         Source::Summary => "summary",
         Source::Translation => "translation",
+        Source::Assistant => "assistant",
     }
 }
 

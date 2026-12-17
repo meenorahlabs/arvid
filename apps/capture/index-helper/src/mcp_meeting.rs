@@ -201,11 +201,13 @@ pub fn read_meeting(conn: &Connection, r: &Read) -> Answer {
     }
     let last = r.to.unwrap_or(from + DEFAULT_LINES - 1).min(from + MAX_LINES - 1).min(total);
     let candidates: Vec<String> = (from..=last).map(|n| format!("{n}\t{}", all[(n - 1) as usize])).collect();
+    let source = found["files"].as_array().into_iter().flatten().find(|f| f["name"] == r.file.as_str()).map(|f| f["source"].clone());
     let head = |n: usize| -> Value {
         let sent = from - 1 + n as u64;
         let mut b = meeting(conn, &found["meeting"]);
         b.remove("length_min");
         b.insert("file".into(), json!(r.file));
+        b.insert("source".into(), source.clone().unwrap_or(Value::Null));
         b.insert("from_line".into(), json!(from));
         b.insert("to_line".into(), json!(sent));
         b.insert("total_lines".into(), json!(total));

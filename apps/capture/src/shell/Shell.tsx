@@ -30,6 +30,7 @@ import { DEFAULT_ROUTE, isHomeRoute, routableModules, type Route } from "./navig
 import { clearStoredLocale, detectLocale, makeT, persistLocale, readLocaleChoice, resolveInitialLocale, type Locale, type LocaleChoice } from "./i18n";
 import { createMeetingBus } from "./meeting";
 import { FRESH_SCAN_COMMAND, watchMeetingEnds } from "./freshScans";
+import { RUNNING_MEETING_COMMAND, watchRunningMeeting } from "./runningMeeting";
 import { QuitModal } from "./quit/QuitModal";
 import { SettingsModal } from "./settings/SettingsModal";
 import { useDetectSettings } from "./settings/useDetectSettings";
@@ -383,6 +384,13 @@ export function Shell({
   // (another window, before setup) is dropped; Rust logs every skip. The scan is a background chore.
   useEffect(
     () => watchMeetingEnds(meeting, () => { void invoke(FRESH_SCAN_COMMAND).catch(() => {}); }),
+    [meeting],
+  );
+  // Which meeting runs: the assistants' door reads it from a file Rust writes on
+  // this call, at each change and every minute. Rust has no timer. The watcher sends one call at a
+  // time, so it is handed the call's own promise, and it drops a refusal.
+  useEffect(
+    () => watchRunningMeeting(meeting, (args) => invoke(RUNNING_MEETING_COMMAND, args)),
     [meeting],
   );
 

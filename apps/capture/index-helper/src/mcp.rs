@@ -8,8 +8,9 @@ use std::time::Instant;
 
 use serde_json::{json, Map, Value};
 
-use crate::mcp_tools::{call, is_tool, tools, INSTRUCTIONS};
+use crate::mcp_tools::{call, instructions, is_tool, tools, Ctx, Outcome};
 use crate::protocol::{parse, read_line, ErrorCode, Line, Parsed};
+use crate::settings::{settings_for, switch, ASSISTANT_NOTES};
 
 /// The app id for an edition value: unset or empty is open Arvid, `staging` is Arvid Staging, any other value stops the
 /// build (this runs at compile time for `APP_ID`). A byte compare, as `identity.rs::same`: `==` on `str` is not `const`.
@@ -36,9 +37,20 @@ pub const fn app_id_for(edition: Option<&str>) -> &'static str {
     panic!("ARVID_EDITION must be unset, empty or staging")
 }
 
+/// The edition this helper was built for: the one place the build value `ARVID_EDITION` is read.
+pub const EDITION: Option<&str> = option_env!("ARVID_EDITION");
+
 /// The app id of the Arvid this helper was built for: `OPEN_APP_ID` or `STAGING_APP_ID` in `src-tauri/src/identity.rs`
 /// by edition (tests read that file). Its app data folder holds the index.
-pub const APP_ID: &str = app_id_for(option_env!("ARVID_EDITION"));
+pub const APP_ID: &str = app_id_for(EDITION);
+
+/// The settings file of this helper's edition (`apps/capture/settings/`).
+pub const SETTINGS: &str = settings_for(EDITION);
+
+/// Whether the door has the assistant's notes: this edition's `ASSISTANT_NOTES` line. An error in the file reads as off.
+pub fn assistant_notes() -> bool {
+    switch(SETTINGS, ASSISTANT_NOTES) == Ok(true)
+}
 
 /// Where Arvid keeps its index: `HOME` (absolute, not empty) on a Mac, `LOCALAPPDATA` (absolute, not empty) on
 /// Windows, nothing elsewhere, under the folder of `app_id`. Nothing is checked for existence or touched.
@@ -110,19 +122,44 @@ fn negotiated(params: &Value) -> &'static str {
     LEGACY.iter().find(|v| **v == asked).unwrap_or(&LEGACY[0])
 }
 
+const CLIENT_INFO_KEY: &str = "io.modelcontextprotocol/clientInfo";
+
+/// The client's name for one request. A modern request names its client itself, and nothing is kept from it. In the
+/// older era `initialize` names it once: `kept` holds it for the run, and every other request answers `kept`.
+pub fn client_name(method: &str, params: &Value, modern: bool, kept: &mut Option<String>) -> Option<String> {
+    let name = |info: Option<&Value>| info.and_then(|i| i.get("name")).and_then(Value::as_str).map(str::to_string);
+    if modern {
+        return name(params.get("_meta").and_then(|m| m.get(CLIENT_INFO_KEY)));
+    }
+    if method == "initialize" {
+        *kept = name(params.get("clientInfo"));
+    }
+    kept.clone()
+}
+
+fn now_ms() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
+}
+
+/// A tool's log line: its name, result word, item count and time, and ` folder_moved` when a saved note's folder moved.
+pub fn tool_line(name: &str, out: &Outcome, ms: u128) -> String {
+    let moved = if out.moved { " folder_moved" } else { "" };
+    format!("tool={name} result={} items={} ms={ms}{moved}", out.word, out.items)
+}
+
 /// The result of one request, without the keys the modern era adds around it.
-fn answer(method: &str, params: &Value, modern: bool, index: Option<&Path>) -> Result<Map<String, Value>, Failure> {
+fn answer(method: &str, params: &Value, modern: bool, index: Option<&Path>, client: Option<&str>) -> Result<Map<String, Value>, Failure> {
     let mut r = Map::new();
     match method {
         "initialize" if !modern => {
             r.insert("protocolVersion".into(), json!(negotiated(params)));
             r.insert("capabilities".into(), capabilities());
             r.insert("serverInfo".into(), server_info());
-            r.insert("instructions".into(), json!(INSTRUCTIONS));
+            r.insert("instructions".into(), json!(instructions(assistant_notes())));
         }
         "ping" => {}
         "tools/list" => {
-            r.extend(tools().as_object().cloned().unwrap_or_default());
+            r.extend(tools(assistant_notes()).as_object().cloned().unwrap_or_default());
             if modern {
                 r.insert("ttlMs".into(), json!(LIST_TTL_MS));
                 r.insert("cacheScope".into(), json!("public"));
@@ -134,20 +171,20 @@ fn answer(method: &str, params: &Value, modern: bool, index: Option<&Path>) -> R
             }
             r.insert("supportedVersions".into(), json!([MODERN]));
             r.insert("capabilities".into(), capabilities());
-            r.insert("instructions".into(), json!(INSTRUCTIONS));
+            r.insert("instructions".into(), json!(instructions(assistant_notes())));
             r.insert("ttlMs".into(), json!(LIST_TTL_MS));
             r.insert("cacheScope".into(), json!("public"));
         }
         "tools/call" => {
-            let name = params.get("name").and_then(Value::as_str).filter(|n| is_tool(n)).ok_or(ErrorCode::InvalidParams)?;
+            let name = params.get("name").and_then(Value::as_str).filter(|n| is_tool(n, assistant_notes())).ok_or(ErrorCode::InvalidParams)?;
             let args = match params.get("arguments") {
                 None => json!({}),
                 Some(a) if a.is_object() => a.clone(),
                 Some(_) => return Err(ErrorCode::InvalidParams.into()),
             };
             let started = Instant::now();
-            let out = call(name, &args, index);
-            log(&format!("tool={name} result={} items={} ms={}", out.word, out.items, started.elapsed().as_millis()));
+            let out = call(name, &args, index, &Ctx::new(assistant_notes(), client, now_ms()));
+            log(&tool_line(name, &out, started.elapsed().as_millis()));
             r.extend(out.result.as_object().cloned().unwrap_or_default());
         }
         _ => return Err(ErrorCode::UnknownMethod.into()),
@@ -156,9 +193,10 @@ fn answer(method: &str, params: &Value, modern: bool, index: Option<&Path>) -> R
 }
 
 /// One request's answer line, and the era line the first time an era serves a request.
-fn handle(id: Value, method: &str, params: &Value, index: Option<&Path>, logged: &mut Logged) -> Value {
+fn handle(id: Value, method: &str, params: &Value, index: Option<&Path>, logged: &mut Logged, kept: &mut Option<String>) -> Value {
     let served = era(params).and_then(|modern| {
-        let mut r = answer(method, params, modern, index)?;
+        let client = client_name(method, params, modern, kept);
+        let mut r = answer(method, params, modern, index, client.as_deref())?;
         let (seen, version) = if modern {
             (&mut logged.modern, MODERN)
         } else {
@@ -194,12 +232,13 @@ pub fn run(index: Option<PathBuf>) -> i32 {
     let index = index.or_else(|| default_index(APP_ID, &|k| std::env::var_os(k)));
     let mut input = io::stdin().lock();
     let mut logged = Logged::default();
+    let mut kept = None;
     loop {
         let reply = match read_line(&mut input) {
             Ok(Line::Text(bytes)) => match parse(&bytes) {
                 Parsed::Ignore => None,
                 Parsed::Bad(id, code) => Some(failure(id, code.into())),
-                Parsed::Call(id, method, params) => Some(handle(id, &method, &params, index.as_deref(), &mut logged)),
+                Parsed::Call(id, method, params) => Some(handle(id, &method, &params, index.as_deref(), &mut logged, &mut kept)),
             },
             Ok(Line::TooLong) => Some(failure(Value::Null, Failure(ErrorCode::InvalidRequest.code(), ErrorCode::RequestTooLarge.message(), None))),
             Ok(Line::Eof) | Err(_) => return 0,

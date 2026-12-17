@@ -19,7 +19,11 @@ pub enum Source {
     Visual,
     Summary,
     Translation,
+    Assistant,
 }
+
+/// The file in a meeting folder that holds the notes an assistant saved there at the person's request.
+pub const ASSISTANT_NOTES_FILE: &str = "assistant-notes.txt";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Passage {
@@ -64,6 +68,7 @@ pub fn lines(text: &str) -> Vec<&str> {
 /// What a file name is read as: its source and language, or `None` for a file that is never read.
 pub fn file_kind(name: &str) -> Option<(Source, Option<String>)> {
     match name {
+        ASSISTANT_NOTES_FILE => return Some((Source::Assistant, None)),
         "transcript.txt" => return Some((Source::Transcript, None)),
         "notes.txt" => return Some((Source::Notes, None)),
         "visual.txt" => return Some((Source::Visual, None)),
@@ -189,9 +194,27 @@ fn passage(
     }
 }
 
+/// An assistant-notes file: one passage per entry, the lines up to a blank line, kept as they are.
+fn cut_entries(file: &str, source: Source, lang: Option<&str>, all: &[&str]) -> Vec<Passage> {
+    let mut out = Vec::new();
+    let mut start = 0;
+    for end in 0..=all.len() {
+        if end == all.len() || all[end].trim().is_empty() {
+            if end > start {
+                out.push(passage(file, source, lang, (start as u32 + 1, end as u32), None, None, None, None, all[start..end].join("\n")));
+            }
+            start = end + 1;
+        }
+    }
+    out
+}
+
 /// Cuts one file's text into passages. `kinds` maps a photo file name to its `visuals[]` kind.
 pub fn cut(file: &str, source: Source, lang: Option<&str>, text: &str, kinds: &HashMap<String, String>) -> Vec<Passage> {
     let all = lines(text);
+    if source == Source::Assistant {
+        return cut_entries(file, source, lang, &all);
+    }
     let skip = if source == Source::Transcript { header_len(&all) } else { 0 };
     let limit = if source == Source::Summary { SUMMARY_WORDS } else { PASSAGE_WORDS };
     let mut out = Vec::new();

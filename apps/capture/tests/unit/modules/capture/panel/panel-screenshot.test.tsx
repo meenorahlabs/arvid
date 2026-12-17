@@ -47,6 +47,9 @@ describe("the panel's Screenshot button", () => {
     view();
     const names = Array.from(document.querySelector("header")!.querySelectorAll("button")).map((b) => b.textContent);
     expect(names[names.indexOf("Take a photo") + 1]).toBe("Screenshot");
+    const photo = screen.getByRole("button", { name: "Take a photo" });
+    expect(photo.classList.contains("bg-white")).toBe(true);
+    expect(photo.querySelector("svg")).toBeTruthy();
   });
 
   it("a press asks main once and opens no camera", () => {

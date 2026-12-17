@@ -68,17 +68,14 @@ describe("VisualsSection — taking an image in", () => {
     expect(onImage).not.toHaveBeenCalled();
   });
 
-  it("the camera is the strip's lead action: first, ahead of Add image, amber, and the only one with an icon", async () => {
-    // MEE-229: the row shipped with the camera last, unfilled and iconless, and
-    // it was missed. Order + fill + icon are the whole affordance here — the two
-    // buttons carry no other difference, so each is pinned.
+  it("leads the strip with the white camera button and its icon", () => {
     renderInShell(<VisualsSection onCamera={vi.fn()} entries={[]} enabled onImage={() => true} />);
     const camera = screen.getByRole("button", { name: /take a photo/i });
     const add = screen.getByRole("button", { name: /add image/i });
     expect(camera.compareDocumentPosition(add) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(camera.querySelector("svg")).not.toBeNull();
     expect(add.querySelector("svg")).toBeNull();
-    expect(camera.dataset.variant).toBe("default");
+    expect(camera.classList.contains("bg-white")).toBe(true);
     expect(add.dataset.variant).toBe("outline");
   });
 

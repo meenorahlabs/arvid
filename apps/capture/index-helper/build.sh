@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Builds arvid-index into the Tauri sidecar folder as arvid-index-<target-triple>.
 # Idempotent: skips the build when the output exists and is newer than the
-# manifest, the lock and the sources and the edition recorded beside it
+# manifest, the lock, the sources and the app's settings files (`../settings`,
+# which the helper takes in when it is compiled) and the edition recorded beside it
 # (`<binary>.edition`) is the one asked for in ARVID_EDITION: the door's app id
 # is fixed at compile time from it. `-f` / `--force` builds regardless.
 set -euo pipefail
@@ -21,7 +22,7 @@ case "${1:-}" in
   *) echo "usage: $0 [-f|--force]" >&2; exit 2 ;;
 esac
 EDITION_LINE="edition=${ARVID_EDITION:-}"
-if [ "$FORCE" -eq 0 ] && [ -x "$BIN" ] && [ -f "$BIN.edition" ] && [ "$(cat "$BIN.edition")" = "$EDITION_LINE" ] && [ -z "$(find "$HERE/Cargo.toml" "$HERE/Cargo.lock" "$HERE/src" -newer "$BIN")" ]; then
+if [ "$FORCE" -eq 0 ] && [ -x "$BIN" ] && [ -f "$BIN.edition" ] && [ "$(cat "$BIN.edition")" = "$EDITION_LINE" ] && [ -z "$(find "$HERE/Cargo.toml" "$HERE/Cargo.lock" "$HERE/src" "$HERE/../settings" -newer "$BIN")" ]; then
   echo "up to date: $BIN (skipping cargo; pass -f to force)"
   exit 0
 fi

@@ -169,7 +169,9 @@ describe("the import", () => {
     mount(none);
     picked();
     const cancel = await screen.findByRole("button", { name: "Cancel" });
-    expect(document.activeElement).toBe(cancel);
+    // The focus moves in an effect that runs just after the confirm step is drawn, not at the same moment, so it is
+    // waited for (at most Testing Library's default second) rather than read at once.
+    await waitFor(() => expect(document.activeElement).toBe(cancel));
     expect(screen.getByText(/Your meetings will be processed/).getAttribute("aria-live")).toBe("polite");
   });
   it("an error line is announced politely", async () => {

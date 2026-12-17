@@ -814,6 +814,7 @@ export const nb: Record<MessageKey, string> = {
   "meetings.file.title": "Møtedetaljer",
   "meetings.file.transcript": "Transkripsjon",
   "meetings.file.notes": "Notater",
+  "meetings.file.assistant": "Assistentnotater",
   "meetings.file.summary": "Sammendrag",
   "meetings.file.images": "Bilder",
   "meetings.file.translation": "Oversettelse",

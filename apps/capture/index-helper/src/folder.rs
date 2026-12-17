@@ -196,6 +196,11 @@ fn name_parts(name: &str) -> (&str, Option<String>) {
     (name, None)
 }
 
+/// The title of a meeting that has no details: its folder name's slug, with spaces for the dashes.
+pub fn title_from_name(name: &str) -> String {
+    name_parts(name).0.replace('-', " ")
+}
+
 fn text<'a>(v: &'a Value, key: &str) -> Option<&'a str> {
     v.get(key).and_then(Value::as_str).map(str::trim).filter(|t| !t.is_empty())
 }
@@ -289,11 +294,11 @@ fn from_json(dir: &Path, id: &str, v: &Value) -> Parsed {
 
 /// The meta of a folder with no usable `meeting.json`, from the folder name and the files.
 fn from_name(dir: &Path, id: &str, meta_ok: bool) -> Parsed {
-    let (slug, local) = name_parts(id);
+    let local = name_parts(id).1;
     let kind = kind_of(dir, false);
     let meta = MeetingMeta {
         id: id.to_string(),
-        title: slug.replace('-', " "),
+        title: title_from_name(id),
         date: local.map_or_else(|| MeetingDate::Modified(modified_ms(dir)), MeetingDate::Local),
         length_s: None,
         ended: kind != Kind::Live,
@@ -311,7 +316,7 @@ fn from_name(dir: &Path, id: &str, meta_ok: bool) -> Parsed {
 }
 
 /// At most `cap` bytes, decoded with replacement characters. A file longer than `cap`, and a file Arvid adds to line
-/// by line while a meeting runs (`line_wise`: the transcript and the translations), is kept up to and including its
+/// by line while a meeting runs (`line_wise`: the transcript, the translations and the assistant notes), is kept up to and including its
 /// last line break; any other file is kept whole, its last line too when no line break follows it.
 fn read_text(path: &Path, cap: usize, line_wise: bool) -> IoResult<String> {
     let mut buf = Vec::new();
@@ -339,7 +344,7 @@ fn read_files(dir: &Path, cap: usize, kinds: &HashMap<String, String>) -> IoResu
         let meta = fs::metadata(&path)?;
         let mtime_ns = meta.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0, |d| d.as_nanos() as i64);
         let kind = passages::file_kind(&name);
-        let line_wise = matches!(kind, Some((Source::Transcript | Source::Translation, _)));
+        let line_wise = matches!(kind, Some((Source::Transcript | Source::Translation | Source::Assistant, _)));
         let text = read_text(&path, cap, line_wise)?;
         if let Some((source, lang)) = kind {
             cut.extend(passages::cut(&name, source, lang.as_deref(), &text, kinds));

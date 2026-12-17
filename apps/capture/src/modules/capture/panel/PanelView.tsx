@@ -22,12 +22,13 @@
 // the height left.
 
 import { useEffect, useState } from "react";
-import { AppWindowIcon, CameraIcon, EyeOffIcon, MonitorIcon, ScanIcon } from "lucide-react";
+import { AppWindowIcon, EyeOffIcon, MonitorIcon } from "lucide-react";
 import { cn } from "@arvid/core/lib/utils";
 import {
   LegStatusDot,
   legDegraded,
 } from "@/components/blocks/leg-status-dot";
+import { ImageButtons } from "@/modules/capture/views/image-buttons";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { MessageKey, Translate } from "@/shell/services";
@@ -238,8 +239,6 @@ export function PanelView({
         {/* The name has its own line; Take a photo and Screenshot sit on a row
             under it at every panel width, so two labelled buttons never crowd
             the name at the panel's 240px minimum width (panel.rs MIN_WIDTH).
-            Take a photo is amber (`default`) — the sheet it opens uses the
-            same fill for Take/Keep — and Screenshot is the quieter outline.
             Both are disabled, not hidden, when main takes no image, so they
             never move under the cursor. Each only asks main. */}
         <div className="flex items-center gap-2">
@@ -254,26 +253,7 @@ export function PanelView({
           </Button>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Button
-            variant="default"
-            size="xs"
-            disabled={!imagesEnabled}
-            onClick={onCamera}
-            className="shrink-0"
-          >
-            <CameraIcon />
-            {t("capture.panel.camera")}
-          </Button>
-          <Button
-            variant="outline"
-            size="xs"
-            disabled={!imagesEnabled}
-            onClick={onScreenshot}
-            className="shrink-0"
-          >
-            <ScanIcon />
-            {t("capture.panel.screenshot")}
-          </Button>
+          <ImageButtons panel t={t} disabled={!imagesEnabled} onCamera={onCamera} onScreenshot={onScreenshot} />
         </div>
         {phaseWord && (
           <p className="text-xs text-muted-foreground">

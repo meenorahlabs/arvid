@@ -41,7 +41,7 @@ export interface ListResult {
   total: number;
 }
 
-export type Source = "title" | "transcript" | "notes" | "visual" | "summary" | "translation";
+export type Source = "title" | "transcript" | "notes" | "assistant" | "visual" | "summary" | "translation";
 
 export interface Hit {
   passage: number;

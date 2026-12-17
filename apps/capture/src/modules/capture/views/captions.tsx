@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Label } from "@/components/ui/label";
-import { SpeakerMark } from "@/components/blocks/speaker-mark";
-import { cn } from "@arvid/core/lib/utils";
+import { TranscriptLines } from "@/modules/capture/views/transcript-lines";
 import { useShell } from "@/shell/services";
 import type { Captions } from "../activity/context";
 
@@ -28,9 +27,6 @@ export function CaptionsSection({
   // live in captions.history; this shows below them while it's still forming.
   const interim = !captions.source.isFinal ? captions.source.text.trim() : "";
   const hasHistory = captions.history.length > 0;
-  // With a translation the translated line is the one to read and the original sits back; without one the original is
-  // all there is, so it reads at full strength.
-  const translated = captions.history.some((e) => e.kind === "translation");
 
   // Follow the newest line only while the person is at the bottom. Scrolled up to read something said earlier, the text
   // stays where it is and "Latest" brings them back. A ref, not state, decides: the scroll handler and the effect run in
@@ -52,7 +48,7 @@ export function CaptionsSection({
   useEffect(() => {
     const el = scrollRef.current;
     if (el && following.current) el.scrollTop = el.scrollHeight;
-  }, [captions.history.length, interim]);
+  }, [captions.history, interim]);
 
   return (
     <section className="flex min-h-0 flex-1 flex-col gap-3">
@@ -78,33 +74,11 @@ export function CaptionsSection({
         ref={scrollRef}
         data-slot="captions-scroll"
         onScroll={onScroll}
-        className="min-h-0 flex-1 space-y-2 overflow-y-auto pr-1"
+        className="min-h-0 flex-1 overflow-y-auto pr-1"
       >
-        {captions.history.map((e, i) => (
-          <div key={`${e.ts}-${i}`} className="flex items-baseline gap-2 text-[15px] leading-relaxed">
-            {e.kind === "translation" && e.lang ? (
-              <span className={langTag}>{e.lang}</span>
-            ) : e.speaker === "you" || e.speaker === "them" ? (
-              // Dual-capture source lines show who spoke, in the meters' colours.
-              <SpeakerMark speaker={e.speaker} label={t(e.speaker === "you" ? "capture.captions.you" : "capture.captions.them")} />
-            ) : (
-              // A single-stream meeting shows the usual "original" tag.
-              <span className={langTag}>{t("capture.captions.sourceTag")}</span>
-            )}
-            <span
-              dir="auto"
-              className={cn(
-                e.kind === "translation" || !translated
-                  ? "text-foreground"
-                  : "text-foreground/55",
-              )}
-            >
-              {e.text}
-            </span>
-          </div>
-        ))}
+        <TranscriptLines lines={captions.history} t={t} />
         {interim && (
-          <div className="flex items-baseline gap-2 text-[15px] italic leading-relaxed text-foreground/50">
+          <div className="mt-2 flex items-baseline gap-2 text-[15px] italic leading-relaxed text-foreground/50 first:mt-0">
             <span className={langTag}>{t("capture.captions.interimTag")}</span>
             <span dir="auto">{interim}</span>
           </div>

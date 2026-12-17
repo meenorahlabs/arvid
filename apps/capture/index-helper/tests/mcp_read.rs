@@ -659,7 +659,9 @@ fn get_meeting_and_read_meeting_answers_hold_exactly_their_fields() {
     let a = d.tool(2, "read_meeting", json!({"meeting_id": DUAL, "file": "transcript.txt", "to_line": 2}));
     assert_eq!(
         door::key_set(a.ok()),
-        BTreeSet::from(["meeting_id", "title", "date", "file", "from_line", "to_line", "total_lines", "lines", "next_from_line"])
+        BTreeSet::from([
+            "meeting_id", "title", "date", "file", "source", "from_line", "to_line", "total_lines", "lines", "next_from_line",
+        ])
     );
     assert_eq!(d.finish(), Some(0));
 }

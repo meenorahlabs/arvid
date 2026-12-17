@@ -25,8 +25,10 @@ export interface PageTarget { file: string; line_start: number; line_end: number
 
 type FileState = { status: "loading" } | { status: "ok"; lines: Lines } | { status: "gone" } | { status: "failed" };
 
-// Notes and images before the transcript: they are short and the person's own, and a long transcript would push them far down.
-const ORDER: Record<MeetingFile["source"], number> = { summary: 0, notes: 1, visual: 2, transcript: 3, translation: 4 };
+// Notes, assistant notes and images before the transcript: they are short and the person's own, and a long transcript would push them far down.
+const ORDER: Record<MeetingFile["source"], number> = { summary: 0, notes: 1, assistant: 2, visual: 3, transcript: 4, translation: 5 };
+/** The first line of an assistant note: the time (with the day when the meeting was not running), a dot, then the assistant. */
+const ENTRY_HEAD = /^(\d{4}-\d{2}-\d{2} )?\d{2}:\d{2} · \S/;
 /** "YOU: " or "THEM: " at the end of a line's head: drawn as the speaker mark the live text uses. */
 const SPEAKER = /(YOU|THEM): $/;
 const notFound = (e: unknown) => typeof e === "object" && e !== null && (e as { message?: unknown }).message === "not_found";
@@ -55,6 +57,16 @@ function FileBody({ id, file, state, target, t, pictures, added }: { id: string;
           const n = lines.from + i;
           const on = hit && n >= target.line_start && n <= target.line_end;
           const timed = added && file.source === "transcript" ? timedLine(text) : null;
+          if (file.source === "assistant") {
+            // An entry starts at the file's first line or right after a line with no characters at all (not trimmed: the index cuts by Rust's rule).
+            const first = (i === 0 || lines.lines[i - 1] === "") && ENTRY_HEAD.test(text);
+            const plain = <span dir="auto">{text}</span>;
+            return (
+              <p key={n} data-line={n} className={`min-h-[1.5em] py-px text-sm leading-6 text-foreground ${first ? "font-medium" : ""} ${on ? "border-l-2 border-primary bg-primary/10 pl-2" : ""}`}>
+                {on ? <mark className="bg-transparent text-inherit">{plain}</mark> : plain}
+              </p>
+            );
+          }
           if (added && file.source === "transcript" && isHead(lines.lines, i)) return null;
           if (timed) return <TimedRow key={n} n={n} time={timed.time} text={timed.text} on={on} />;
           const shown = added && file.source === "notes" ? withoutTime(text) : text;

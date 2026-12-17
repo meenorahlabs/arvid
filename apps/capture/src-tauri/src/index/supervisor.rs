@@ -38,6 +38,10 @@ pub(super) struct Inner {
     pub(super) scans_waiting: usize,
     /// One remembered ask, made when the waiting scan or rebuild is gone.
     pub(super) follow_up: Option<Why>,
+    /// The meeting the running file was last written for in this run.
+    pub(super) running_last: Option<String>,
+    /// The last look at a running meeting's notes file: the meeting and the file's size and time, none when absent.
+    pub(super) notes_look: Option<(String, Option<(u64, std::time::SystemTime)>)>,
 }
 
 impl Inner {
@@ -57,13 +61,17 @@ pub(crate) struct Supervisor {
     pub(super) inner: Mutex<Inner>,
     /// Held for the whole of one switch change (save, switch, view), so two changes run one after the other.
     pub(super) switching: Mutex<()>,
+    /// Held for the whole of one call that writes or removes the running meeting's file, so two calls run one after the
+    /// other. Always taken before `inner`, never while `inner` is held. Its value is true once the exit has removed
+    /// the file, and then no call writes it again.
+    pub(super) running_file: Mutex<bool>,
     pub(super) stdin: Mutex<Option<Box<dyn std::io::Write + Send>>>,
     pub(super) child: Mutex<Option<Box<dyn Child>>>,
 }
 
 impl Supervisor {
     pub(crate) fn new(launch: Launch, spawner: Arc<dyn Spawner>, clock: Arc<dyn Clock>, log: Log, on_notice: OnNotice) -> Arc<Supervisor> {
-        let inner = Inner { state: SupState::NotStarted, generation: 0, next_id: 1, restarts: Vec::new(), pending: HashMap::new(), scans_waiting: 0, follow_up: None };
+        let inner = Inner { state: SupState::NotStarted, generation: 0, next_id: 1, restarts: Vec::new(), pending: HashMap::new(), scans_waiting: 0, follow_up: None, running_last: None, notes_look: None };
         Arc::new(Supervisor {
             launch,
             spawner,
@@ -72,6 +80,7 @@ impl Supervisor {
             on_notice,
             inner: Mutex::new(inner),
             switching: Mutex::new(()),
+            running_file: Mutex::new(false),
             stdin: Mutex::new(None),
             child: Mutex::new(None),
         })
@@ -87,6 +96,11 @@ impl Supervisor {
 
     pub(crate) fn index_folder(&self) -> PathBuf {
         self.launch.index.parent().map(Path::to_path_buf).unwrap_or_default()
+    }
+
+    /// The folder holding one folder per meeting.
+    pub(super) fn events_folder(&self) -> &Path {
+        &self.launch.events
     }
 
     /// The helper program and the index file this supervisor launches with.

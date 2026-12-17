@@ -2,8 +2,10 @@
 // staging edition only. Tauri merges each --config file as a JSON merge patch:
 // objects merge and arrays are replaced whole, so the window and the
 // capability list are given whole. They must be production's with only the
-// title and the meetings folder changed, the names must be the ones Rust uses,
-// and nothing else (an updater address, a version) may be in the file.
+// title, the window's timers line and the meetings folder changed, the names
+// must be the ones Rust uses, and nothing else (an updater address, a version)
+// may be in the file. The timers line (`backgroundThrottling`) follows the
+// edition's assistant notes switch: tests/unit/shell/running-meeting.test.ts.
 // A static check; nothing is built. Run only by vitest.open.config.ts.
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -37,11 +39,11 @@ describe("Arvid Staging's Tauri config", () => {
     expect(staging.productName).not.toBe(base.productName);
   });
 
-  it("has production's window with only the title changed; the open build's lets the page take dropped files", () => {
+  it("has production's window with only the title and the timers line changed; the open build's lets the page take dropped files", () => {
     expect(base.app.windows).toHaveLength(1);
     expect(base.app.windows[0]).not.toHaveProperty("dragDropEnabled");
     expect(open.app.windows).toEqual([{ ...base.app.windows[0], dragDropEnabled: false }]);
-    expect(staging.app.windows).toEqual([{ ...open.app.windows[0], title: "Arvid Staging" }]);
+    expect(staging.app.windows).toEqual([{ ...open.app.windows[0], title: "Arvid Staging", backgroundThrottling: "disabled" }]);
   });
 
   it("has the open build's capabilities with only the meetings folder changed", () => {

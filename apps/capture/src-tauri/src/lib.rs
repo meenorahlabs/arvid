@@ -47,6 +47,8 @@ mod meeting_stamp_tests;
 // Whether Arvid calls Google itself (Direct mode) instead of Arvid's server.
 mod direct_mode;
 mod identity;
+// The app's settings files, one per edition, read by the build's own edition.
+mod edition_settings;
 // Importing the two setup files that choose the sign-in and the AI vendor (Direct mode).
 mod setup_import;
 // The Arvid account's server and key, handed to the main window at each Start (Direct mode).
@@ -131,6 +133,18 @@ mod index_assistants_tests;
 // during a scan is made once when it ends.
 #[cfg(test)]
 mod index_fresh_tests;
+// The app's settings files as Arvid's Rust reads them: both taken in, the build's own picked by the build, the
+// helper's rule, and the two readers agreeing per edition.
+#[cfg(test)]
+mod edition_settings_tests;
+// The running meeting's file beside the index: written whole on the main window's call only, removed for none, at
+// launch and at exit, never with the switch off, never on a timer.
+#[cfg(test)]
+mod index_running_tests;
+// The minute look: at the window's call, the running meeting's assistant notes file is looked at (size and time, never
+// read) and one fresh scan is asked when it changed.
+#[cfg(test)]
+mod index_running_look_tests;
 // The sign-in: the person's Google or Microsoft work account (in the full build, the Google sign-in also reaches the design-spec service); status, keychain item, refresh, spec_fetch.
 mod login;
 // The Microsoft sign-in: Entra's particulars (Direct mode), chosen by the sign-in setup.
@@ -421,6 +435,7 @@ pub fn run() {
             index::index_open_folder,
             index::index_fresh_scan,
             index::index_assistants_get,
+            index::running_meeting_set,
             #[cfg(feature = "full")]
             login::spec_fetch,
             #[cfg(feature = "full")]
@@ -439,6 +454,7 @@ pub fn run() {
             // Every way out of the app ends the index helper too.
             if let tauri::RunEvent::Exit = event {
                 index::stop(app);
+                index::running_exit(app);
             }
         });
 }

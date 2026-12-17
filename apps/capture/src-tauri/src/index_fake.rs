@@ -293,6 +293,11 @@ pub(crate) fn rig(default: Option<Behaviour>) -> Rig {
 
 /// The same over an index path of the test's own (in a temp folder), for the tests that look at the index's files.
 pub(crate) fn rig_at(default: Option<Behaviour>, index: PathBuf) -> Rig {
+    rig_with(default, index, PathBuf::from(EVENTS))
+}
+
+/// The same over a meetings folder of the test's own too, for the tests that look at a meeting folder's files.
+pub(crate) fn rig_with(default: Option<Behaviour>, index: PathBuf, events: PathBuf) -> Rig {
     let clock = Arc::new(FakeClock::default());
     let spawner = Arc::new(FakeSpawner::new(default));
     let logs = Arc::new(Mutex::new(Vec::new()));
@@ -300,7 +305,7 @@ pub(crate) fn rig_at(default: Option<Behaviour>, index: PathBuf) -> Rig {
     let (l2, n2) = (logs.clone(), notices.clone());
     let launch = Launch {
         program: PathBuf::from(PROGRAM),
-        events: PathBuf::from(EVENTS),
+        events,
         index,
         logs: PathBuf::from(LOGS),
         version: VERSION.to_string(),

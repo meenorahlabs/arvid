@@ -24,7 +24,7 @@
 // T+ε resolves into a refusal, and a photo taken in the last seconds is
 // exactly the loss MEE-214 names as the biggest risk.
 import { useEffect, useRef, useState } from "react";
-import { CameraIcon, ScanIcon } from "lucide-react";
+import { ImageButtons } from "@/modules/capture/views/image-buttons";
 import { cn } from "@arvid/core/lib/utils";
 import { Button } from "@/components/ui/button";
 import { useShell, type MessageKey } from "@/shell/services";
@@ -140,23 +140,14 @@ export function VisualsSection({
             void take(file, "file");
           }}
         />
-        {/* MEE-229: the camera LEADS the row. Taking a photo is the deliberate,
-            occasional action — the one a user goes looking for — and this row
-            was missed on the day it shipped, with the camera last, unfilled and
-            iconless. Same icon, same fill and the same words as the panel
-            header's button (its own key, capture.panel.camera), so the two
-            windows read as one control. Add image and paste
-            are the secondary routes: outline, no icon, unchanged. */}
-        <Button variant="default" size="sm" disabled={!enabled} onClick={onCamera}>
-          <CameraIcon />
-          {t("capture.visual.camera")}
-        </Button>
-        <Button variant="outline" size="sm" disabled={!enabled} onClick={onScreenshot}
-          title={shortcutKey ? t("capture.visual.screenshotShortcut", { key: shortcutKey }) : undefined}>
-          <ScanIcon />
-          {t("capture.visual.screenshot")}
-        </Button>
-        <Button variant="outline" size="sm" disabled={!enabled} onClick={() => inputRef.current?.click()}>
+        <ImageButtons
+          t={t}
+          disabled={!enabled}
+          onCamera={onCamera}
+          onScreenshot={onScreenshot}
+          screenshotTitle={shortcutKey ? t("capture.visual.screenshotShortcut", { key: shortcutKey }) : undefined}
+        />
+        <Button variant="outline" className="h-9 bg-white/60 text-[13px]" disabled={!enabled} onClick={() => inputRef.current?.click()}>
           {t("capture.visual.add")}
         </Button>
         {enabled && (

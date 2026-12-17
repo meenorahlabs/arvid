@@ -4,7 +4,9 @@
 //! and Codex with `index_assistants_get` (`assistants.rs`) and the switch "Index my meetings" (`settings.rs`).
 //! `start` makes the supervisor in `setup` and starts the helper, unless the switch is off; with the switch on the
 //! launch asks it for one scan (`fresh.rs`), and so does each meeting end the main window reports, never on a timer;
-//! `stop` and `during_install` end it before a quit or an update. Nothing here touches a meeting folder.
+//! `stop` and `during_install` end it before a quit or an update. The running meeting's file beside the index is
+//! written on the main window's call (`running.rs`) and removed at launch and at exit. Nothing here touches a meeting
+//! folder.
 
 mod assistants;
 mod child;
@@ -15,6 +17,7 @@ mod paths;
 #[allow(dead_code)]
 mod process;
 mod reader;
+mod running;
 mod settings;
 mod stop;
 mod supervisor;
@@ -34,6 +37,7 @@ use crate::identity;
 pub use assistants::*;
 pub use commands::*;
 pub use fresh::*;
+pub use running::*;
 pub use settings::*;
 // Several of these names are used by the tests only.
 #[allow(unused_imports)]
@@ -90,6 +94,7 @@ pub fn start(app: &AppHandle) {
         let _ = writeln!(std::io::stderr(), "{line}");
     });
     let sup = Supervisor::new(launch, Arc::new(ProcessSpawner), Arc::new(SystemClock::new()), log, commands::notice_to_main(app.clone()));
+    sup.running_clear_left();
     match failure {
         Some(why) => {
             let _ = writeln!(std::io::stderr(), "index: {why}");
@@ -106,6 +111,13 @@ pub fn start(app: &AppHandle) {
 pub fn stop(app: &AppHandle) {
     if let Some(sup) = app.try_state::<IndexState>().and_then(|s| s.get().cloned()) {
         sup.stop();
+    }
+}
+
+/// Removes the running meeting's file before the app quits; does nothing when it was never set up.
+pub fn running_exit(app: &AppHandle) {
+    if let Some(sup) = app.try_state::<IndexState>().and_then(|s| s.get().cloned()) {
+        sup.running_clear_at_exit();
     }
 }
 

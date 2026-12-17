@@ -1,5 +1,5 @@
-//! Keeping the index fresh with no timer: one `scan` asked of the helper after the launch start and once each time
-//! the main window says a meeting ended. The ask returns at once; the wait for the answer is on a thread of its own
+//! Keeping the index fresh with no timer: one `scan` asked of the helper after the launch start, once each time
+//! the main window says a meeting ended and once when the running meeting's assistant notes changed. The ask returns at once; the wait for the answer is on a thread of its own
 //! and goes through `request`, so it measures with the supervisor's clock. One scan or rebuild waits at a time: an
 //! ask that finds one waiting is skipped and remembered once, and made when the waiting one leaves `request`.
 //! Each ask leaves one `index: fresh_scan …` line with a reason word, counts, milliseconds and codes only.
@@ -13,11 +13,12 @@ use super::commands::SCAN_WAIT;
 use super::supervisor::{lock, Supervisor};
 use super::{IndexError, IndexState, SupState, INTERNAL, RESTARTING};
 
-/// Why a fresh scan was asked; its log word is `launch` or `meeting_end`.
+/// Why a fresh scan was asked; its log word is `launch`, `meeting_end` or `assistant_notes`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Why {
     Launch,
     MeetingEnd,
+    AssistantNotes,
 }
 
 impl Why {
@@ -25,6 +26,7 @@ impl Why {
         match self {
             Why::Launch => "launch",
             Why::MeetingEnd => "meeting_end",
+            Why::AssistantNotes => "assistant_notes",
         }
     }
 }

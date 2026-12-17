@@ -142,6 +142,18 @@ mod tests {
         }
     }
 
+    /// The notes an assistant saved at the person's request (`assistant-notes.txt`) stay on this computer: company
+    /// storage never takes them, in any spelling, so sending them later is a decision of its own. `assist.txt` is Arvid
+    /// Help's file and is refused here as it always was.
+    #[test]
+    fn assistant_notes_stay_on_the_computer() {
+        for no in ["assistant-notes.txt", "Assistant-notes.txt", "assistant_notes.txt", "assistant-notes.txt.tmp", "assistant-notes.md", "assistant-notes"] {
+            assert!(!allowed(no), "{no:?} never goes up");
+        }
+        let l = listing(&[("assistant-notes.txt", "QUJD"), ("notes.txt", "REVG"), ("meeting.json", "R0hJ")]);
+        assert_eq!(to_upload(&l, &Marker::default()), s(&["meeting.json", "notes.txt"]));
+    }
+
     #[test]
     fn the_order_is_text_then_photos() {
         let got = order(s(&["photo_02.jpg", "visual.txt", "photo_01.jpg", "transcript.txt", "meeting.json", "summary_nb.txt", "notes.txt"]));

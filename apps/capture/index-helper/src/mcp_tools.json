@@ -24,7 +24,7 @@
     {
       "name": "search_meetings",
       "title": "Search meetings",
-      "description": "Searches the words of the person's Arvid meetings on this computer: transcripts, notes, summaries, translations, picture descriptions and the meeting's own details (name, topic, people). A meeting titled \"capture\" was recorded without a name; its topic, when it has one, says what it was about. It matches words, not meaning, so try other words, names or spellings when a search finds nothing. Each hit gives the meeting's local date, the file, the line numbers and, in a transcript, the time; the matched words are marked with **. When a topic may come up in several meetings, search without a date bound first, then read the lines around each hit. A later meeting's decision may supersede an earlier one, so say so and give both dates, and point out changed numbers and decisions that were reversed or left open. Cite the meeting date with every claim. order newest puts the newest meetings first.",
+      "description": "Searches the words of the person's Arvid meetings on this computer: transcripts, notes, assistant notes, summaries, translations, picture descriptions and the meeting's own details (name, topic, people). A meeting titled \"capture\" was recorded without a name; its topic, when it has one, says what it was about. It matches words, not meaning, so try other words, names or spellings when a search finds nothing. Each hit gives the meeting's local date, the file, the line numbers and, in a transcript, the time; the matched words are marked with **. When a topic may come up in several meetings, search without a date bound first, then read the lines around each hit. A later meeting's decision may supersede an earlier one, so say so and give both dates, and point out changed numbers and decisions that were reversed or left open. Cite the meeting date with every claim. order newest puts the newest meetings first.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -86,6 +86,34 @@
         "additionalProperties": false
       },
       "annotations": {"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}
+    },
+    {
+      "name": "get_running_meeting",
+      "title": "Get the running meeting",
+      "description": "Says which meeting is running in Arvid now: its meeting_id, title, local start time and folder, with starting true while Arvid has not made its folder yet. When none runs, running is false and latest names the person's latest meeting. Call it before add_assistant_note.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "annotations": {"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}
+    },
+    {
+      "name": "add_assistant_note",
+      "title": "Save a note in a meeting",
+      "description": "Saves a short note at the end of a meeting's assistant-notes.txt, where Arvid shows it with the meeting. Save a note in a meeting only when the person asks, never on your own. Call get_running_meeting first and save it in the running meeting; when none runs, name the latest meeting and ask before saving there. Give a heading and the most important points only, at most 800 characters and up to 3 sources, never a whole answer; when the answer is too_long, shorten it and try again. Then tell the person where it was saved.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "heading": {"type": "string", "minLength": 1, "maxLength": 120, "description": "A short heading, one line."},
+          "text": {"type": "string", "minLength": 1, "maxLength": 800, "description": "The most important points."},
+          "sources": {"type": "array", "maxItems": 3, "items": {"type": "string", "minLength": 1, "maxLength": 300}, "description": "Where the points come from, such as a web page or a file and its lines, one line each."},
+          "meeting_id": {"type": "string", "minLength": 1, "maxLength": 255, "description": "Leave it out for the running meeting; else a meeting_id from get_running_meeting, list_meetings or search_meetings."}
+        },
+        "required": ["heading", "text"],
+        "additionalProperties": false
+      },
+      "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false}
     }
   ]
 }

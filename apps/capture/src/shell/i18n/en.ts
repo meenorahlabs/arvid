@@ -825,6 +825,7 @@ export const en = {
   "meetings.file.title": "Meeting details",
   "meetings.file.transcript": "Transcript",
   "meetings.file.notes": "Notes",
+  "meetings.file.assistant": "Assistant notes",
   "meetings.file.summary": "Summary",
   "meetings.file.images": "Images",
   "meetings.file.translation": "Translation",

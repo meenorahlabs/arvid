@@ -206,6 +206,22 @@ impl Helper {
     pub fn stderr(&self) -> String {
         String::from_utf8_lossy(&self.stderr.lock().unwrap()).into_owned()
     }
+
+    /// Waits, at most `BOUND`, until the helper's stderr holds `n` lines `arvid-index: previews …`, and answers them.
+    /// The pictures pass writes that one line when it is done, after a good scan or rebuild has answered, so a test
+    /// that must not race the pass (it reads inside the meetings folder) waits for it here.
+    pub fn previews_lines(&self, n: usize) -> Vec<String> {
+        let start = Instant::now();
+        loop {
+            let log = self.stderr();
+            let lines: Vec<String> = log.lines().filter(|l| l.starts_with("arvid-index: previews ")).map(str::to_string).collect();
+            if lines.len() >= n {
+                return lines;
+            }
+            assert!(start.elapsed() < BOUND, "{} previews lines within the bound, not {n}:\n{log}", lines.len());
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
 }
 
 impl Drop for Helper {

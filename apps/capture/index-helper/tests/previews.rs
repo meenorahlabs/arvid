@@ -14,7 +14,7 @@ use std::cell::Cell;
 use std::ffi::OsStr;
 use std::fs::{self, File};
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use arvid_index::previews::{self, Failed, Report};
 use arvid_index::state::{Phase, Shared};
@@ -23,7 +23,7 @@ use image::{GenericImageView, ImageFormat, Rgb, RgbImage};
 use serde_json::json;
 
 use fixtures::{empty, write, Fixture};
-use process::{Helper, BOUND};
+use process::Helper;
 
 const MIB: usize = 1_048_576;
 const MEETING: &str = "fjelltur_2026-01-05_100000";
@@ -216,20 +216,6 @@ fn outside(dir: &Path) -> Vec<(PathBuf, Vec<u8>, Option<SystemTime>)> {
 
 fn set_time(p: &Path, t: SystemTime) {
     File::options().write(true).open(p).unwrap().set_modified(t).unwrap();
-}
-
-/// Waits, at most `BOUND`, until the helper's log holds `n` lines `arvid-index: previews …`, and answers them.
-fn previews_lines(h: &Helper, n: usize) -> Vec<String> {
-    let start = Instant::now();
-    loop {
-        let log = h.stderr();
-        let lines: Vec<String> = log.lines().filter(|l| l.starts_with("arvid-index: previews ")).map(str::to_string).collect();
-        if lines.len() >= n {
-            return lines;
-        }
-        assert!(start.elapsed() < BOUND, "{} previews lines within the bound, not {n}:\n{log}", lines.len());
-        std::thread::sleep(Duration::from_millis(5));
-    }
 }
 
 /// `made` and `failed` of a line `arvid-index: previews made=<n> failed=<n> ms=<n>`, which has exactly that form.
@@ -511,7 +497,7 @@ fn a_scan_answers_as_before_and_its_copies_follow() {
     keys.sort();
     assert_eq!(keys, ["added", "changed", "changed_during_read", "failed", "ms", "removed", "seen", "unchanged"], "{answer}");
     assert_eq!((answer["seen"].clone(), answer["added"].clone(), answer["failed"].clone()), (json!(1), json!(1), json!(0)));
-    let lines = previews_lines(&h, 1);
+    let lines = h.previews_lines(1);
     assert_eq!(counts(&lines[0]), (1, 0));
     assert_eq!(names(&thumbs(&d)), ["photo_01.png.jpg"], "one copy, no temp file, none for the small picture");
     let copy = fs::read(thumbs(&d).join("photo_01.png.jpg")).unwrap();
@@ -558,7 +544,7 @@ fn the_next_scan_and_queries_are_served_while_copies_are_made() {
     let second = h.call(2, "scan", json!({}));
     assert!(second.get("error").is_none(), "the next scan was refused: {second}");
     assert!(h.call(3, "status", json!({})).get("error").is_none());
-    let lines = previews_lines(&h, 2);
+    let lines = h.previews_lines(2);
     let made: usize = lines.iter().map(|l| counts(l).0).sum();
     let failed: usize = lines.iter().map(|l| counts(l).1).sum();
     assert_eq!((made, failed), (4, 0), "one line per pass; the second pass makes what the first left:\n{lines:?}");
@@ -579,7 +565,7 @@ fn closing_stdin_after_a_scan_ends_the_helper_and_the_next_pass_finishes() {
     fs::write(t.join("photo_01.png.jpg.tmp"), b"a write cut short").unwrap();
     let mut h = Helper::start(&f.events, &f.index);
     h.result(1, "scan", json!({}));
-    assert_eq!(counts(&previews_lines(&h, 1)[0]).1, 0);
+    assert_eq!(counts(&h.previews_lines(1)[0]).1, 0);
     for id in [MARKED, MARKED_TOO] {
         assert_eq!(names(&thumbs(&f.folder(id))), ["photo_01.png.jpg", "photo_02.png.jpg"], "{id}: every copy, no temp file");
     }

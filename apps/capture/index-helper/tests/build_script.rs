@@ -1,5 +1,6 @@
 //! `build.sh` builds the helper into the app's sidecar folder and skips cargo while the binary is newer than the
-//! manifest, the lock and the sources. The door's app id is fixed when the helper is compiled, from `ARVID_EDITION`
+//! manifest, the lock, the sources and the app's settings files (`apps/capture/settings/`, which the helper takes in
+//! when it is compiled). The door's app id is fixed when the helper is compiled, from `ARVID_EDITION`
 //! (`src/mcp.rs`), so the script also writes the edition it built with beside the binary, `<binary>.edition` holding the
 //! one line `edition=<value>` (unset written as empty), and builds again whenever the edition asked for differs from
 //! the recorded one or no record is there: a Staging build after a production build never reuses production's helper,
@@ -28,6 +29,7 @@ struct Layout {
     out: PathBuf,
     bin: PathBuf,
     record: PathBuf,
+    settings: PathBuf,
 }
 
 fn executable(path: &Path, text: &str) {
@@ -42,9 +44,16 @@ fn layout() -> Layout {
     fs::copy(concat!(env!("CARGO_MANIFEST_DIR"), "/build.sh"), helper.join("build.sh")).unwrap();
     // The sources are old, set explicitly, so a binary written by the run is newer than all of them.
     let past = SystemTime::UNIX_EPOCH + Duration::from_secs(1_600_000_000);
-    for name in ["Cargo.toml", "Cargo.lock", "src/main.rs"] {
-        fs::write(helper.join(name), "x\n").unwrap();
-        File::options().write(true).open(helper.join(name)).unwrap().set_modified(past).unwrap();
+    fs::create_dir_all(root.path().join("settings")).unwrap();
+    for name in [
+        "index-helper/Cargo.toml",
+        "index-helper/Cargo.lock",
+        "index-helper/src/main.rs",
+        "settings/staging.settings",
+        "settings/production.settings",
+    ] {
+        fs::write(root.path().join(name), "x\n").unwrap();
+        File::options().write(true).open(root.path().join(name)).unwrap().set_modified(past).unwrap();
     }
     let fake = root.path().join("fake-bin");
     fs::create_dir_all(&fake).unwrap();
@@ -65,6 +74,7 @@ fn layout() -> Layout {
         out: root.path().join("build-output"),
         bin: binaries.join(format!("arvid-index-{TRIPLE}")),
         record: binaries.join(format!("arvid-index-{TRIPLE}.edition")),
+        settings: root.path().join("settings"),
         fake,
         _root: root,
     }
@@ -134,6 +144,20 @@ fn build_sh_builds_again_when_the_edition_differs_and_skips_when_it_is_the_same(
     let (_, out) = run(&l, None, &["-f"]);
     assert_eq!(calls(&l).len(), 5, "-f builds whatever the record says: {out}");
     assert_eq!(record(&l).as_deref(), Some("edition=\n"));
+}
+
+#[test]
+fn a_changed_settings_file_builds_again() {
+    let l = layout();
+    let (code, out) = run(&l, Some("staging"), &[]);
+    assert_eq!(code, 0, "{out}");
+    let (_, out) = run(&l, Some("staging"), &[]);
+    assert_eq!(calls(&l).len(), 1, "nothing changed, so it is skipped: {out}");
+    let later = SystemTime::now() + Duration::from_secs(60);
+    File::options().write(true).open(l.settings.join("production.settings")).unwrap().set_modified(later).unwrap();
+    let (code, out) = run(&l, Some("staging"), &[]);
+    assert_eq!(code, 0, "{out}");
+    assert_eq!(calls(&l), ["edition=staging", "edition=staging"], "a settings file newer than the binary builds again: {out}");
 }
 
 #[test]

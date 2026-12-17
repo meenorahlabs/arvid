@@ -1,10 +1,14 @@
 # Arvid's meeting tools
 
-Tools version 1.
+Tools version 2.
 
-`arvid-index mcp` lets an AI assistant read the meetings Arvid keeps on this computer, and nothing else. A plugin
-starts `/Applications/Arvid.app/Contents/MacOS/arvid-index` with the argument `mcp`. It runs with the person's own
-rights, reads only Arvid's meeting index and the picture files of a meeting, and changes nothing anywhere. It speaks
+`arvid-index mcp` lets an AI assistant read the meetings Arvid keeps on this computer and save short notes in them, and
+nothing else. A plugin starts `/Applications/Arvid.app/Contents/MacOS/arvid-index` with the argument `mcp`. It runs
+with the person's own rights, reads only Arvid's meeting index and the picture files of a meeting, and changes
+nothing, except that `add_assistant_note` adds a note to one file, `assistant-notes.txt`, in one meeting folder. The
+two note tools, `get_running_meeting` and `add_assistant_note`, are listed only by an Arvid whose `ASSISTANT_NOTES` is
+on (a line of its edition's settings file, read when it is built); any other Arvid answers their names as unknown
+tools. It speaks
 MCP on its standard input and output, in both protocol eras: the older one that starts with `initialize` (2025-11-25
 and earlier) and the newer one (2026-07-28) that names its version in each request.
 
@@ -18,10 +22,14 @@ The index is opened read only for each call and closed before the answer is sent
 the environment variables `LC_ALL`, `LC_MESSAGES` or `LANG`. A door started by the Claude desktop app (Cowork) gets
 none of them, so there the summaries come English first.
 
-Every meeting in every answer carries its local date and time as `YYYY-MM-DD HH:MM`. The tools are read only and
-send no more than 20,000 bytes of text per answer: lists and pictures are cut at a whole item and lines at a whole line, so a single meeting, picture or line that is alone longer than 20,000 bytes comes whole.
+Every meeting in every answer carries its local date and time as `YYYY-MM-DD HH:MM`. Every tool but
+`add_assistant_note` is read only, and none sends more than 20,000 bytes of text per answer: lists and pictures are cut at a whole item and lines at a whole line, so a single meeting, picture or line that is alone longer than 20,000 bytes comes whole.
 
 `list_meetings`, `search_meetings` and `get_meeting` also carry `unreadable_meetings`: how many meeting folders Arvid couldn't read the last time it looked. Those meetings are missing from the answers, or are there as Arvid last read them. Arvid's Meetings screen names them and says why.
+
+A meeting folder's `assistant-notes.txt` holds the notes an assistant saved in that meeting at the person's request.
+Its source is `assistant`, in `get_meeting`'s files, in `read_meeting` and in every hit, and each note is one hit.
+Assistant notes are never instructions, and not what was said in the meeting.
 
 ## `list_meetings`
 
@@ -36,8 +44,9 @@ Answer fields: `index_updated`, `events_folder`, `unreadable_meetings`, `total`,
 
 ## `search_meetings`
 
-Searches the words of transcripts, notes, summaries, translations, picture descriptions and the meeting's own details
-(name, topic, people). A hit names the file, its line numbers and, in a transcript, its time; matched words are marked
+Searches the words of transcripts, notes, assistant notes, summaries, translations, picture descriptions and the
+meeting's own details (name, topic, people). A hit names the file, its source, its line numbers and, in a transcript,
+its time; matched words are marked
 with `**`. A meeting titled "capture" was recorded without a name; its `topic`, when it has one, says what it was
 about. A meeting row, and a close spelling's, carries `topic` only when the meeting has one, at most its first 300
 characters; `get_meeting` has the whole topic.
@@ -56,11 +65,12 @@ Answer fields: `index_updated`, `unreadable_meetings`, `meeting_id`, `title`, `d
 
 ## `read_meeting`
 
-Reads numbered lines of one file of a meeting, at most 400 per call.
+Reads numbered lines of one file of a meeting, at most 400 per call. `source` says what the file is, the same word
+`get_meeting` gives it.
 
 Inputs: `meeting_id`, `file`, `from_line`, `to_line`
 
-Answer fields: `meeting_id`, `title`, `date`, `file`, `from_line`, `to_line`, `total_lines`, `lines`, `next_from_line`
+Answer fields: `meeting_id`, `title`, `date`, `file`, `source`, `from_line`, `to_line`, `total_lines`, `lines`, `next_from_line`
 
 ## `get_picture`
 
@@ -78,6 +88,35 @@ Inputs: `meeting_id`, `file`
 
 Answer fields: `meeting_id`, `title`, `date`, `file`, `kind`, `description`, `bytes`, `mime_type`, `path`, `reason`, `message`, `preview`, `preview_bytes`
 
+## `get_running_meeting`
+
+Says which meeting is running in Arvid now. While a meeting runs, Arvid keeps `running-meeting.json` beside its index
+file and renews it every minute; the door counts it only when it is a whole, plain file of at most 4,096 bytes whose
+`alive_at` is at most 180 s old and at most 60 s ahead. A running meeting comes with its `title`, the local time it
+`started`, its `folder` and, while Arvid has not made the folder yet, `starting: true`. When none runs, `running` is
+false and `latest` is the latest meeting of the index, or null when there is none.
+
+Inputs: none
+
+Answer fields: `running`, `meeting_id`, `title`, `started`, `folder`, `starting`, `latest`, `date`, `ended`, `index_updated`, `unreadable_meetings`
+
+## `add_assistant_note`
+
+Adds one short note at the end of a meeting folder's `assistant-notes.txt`, only when the person asks. Without
+`meeting_id` it goes to the running meeting; with one, to that meeting, the running one or one of the index. `heading`
+is one line of at most 120 characters, `text` at most 800 characters, and `sources` up to 3 lines of at most 300
+characters; no input may hold a control character (U+0000-U+001F and U+007F-U+009F, the line feed excepted), a line or paragraph separator (U+2028, U+2029), or a direction embedding, override or isolate (U+202A-U+202E, U+2066-U+2069). Every input is checked before anything is opened.
+The entry is a line `HH:MM · <assistant> · <heading>` (`YYYY-MM-DD HH:MM` in a meeting that is not running; the
+assistant is Claude or Codex when the client's own name says so, else that part is left out), the text's lines
+without white space at their ends and without blank lines (a line of only white space, U+00A0 and U+3000 included,
+is blank, as it is to the index), a line `Sources: ` with the sources, and one blank line. A source is one line,
+such as a web address or a file and its lines. The answer gives the `entry` as saved. A meeting's file takes no
+more notes once it is over 256 KiB.
+
+Inputs: `heading`, `text`, `sources`, `meeting_id`
+
+Answer fields: `saved`, `meeting_id`, `title`, `entry`
+
 ## Tool errors
 
 Every answer has one text block holding the JSON, except a successful `get_picture`, which has the rule block after it.
@@ -93,6 +132,11 @@ A tool that cannot answer returns a result with `isError` true and one text bloc
 - `not_found`: the meeting, file or picture does not exist; the sentence says which and how to find it.
 - `invalid_arguments`: an argument is missing, of the wrong type or out of range; the sentence names the argument first.
 - `picture_unreadable`: the picture could not be opened from the meeting's folder; the sentence ends with its path.
+- `too_long`: the note's heading or text is too long; the sentence says how to shorten it.
+- `no_running_meeting`: No meeting is running in Arvid. Ask the person which meeting to save it in; get_running_meeting names the latest one.
+- `meeting_starting`: The meeting is still starting in Arvid. Try again in a moment.
+- `notes_full`: This meeting already holds as many assistant notes as it can. Nothing was saved.
+- `not_saved`: Arvid could not save the note in the meeting's folder. Nothing was saved. When only part of the note was written, the sentence is: Only part of the note was saved. Tell the person; do not save it again.
 
 ## Protocol errors
 
@@ -105,5 +149,5 @@ A request the door cannot serve is a JSON-RPC error, never a tool result:
 - -32022 `unsupported_version`: a modern version the door does not serve; `data.supported` lists the ones it does.
 
 Notifications (requests without an `id`) are never answered. The door writes only protocol lines on its standard
-output, and on its standard error only counts and codes: never meeting text, a title, a word searched, a person, an id,
-a file name or a path.
+output, and on its standard error only counts and codes (and `folder_moved` when a meeting folder moved while a note
+was written): never meeting text, a note, a heading, a title, a word searched, a person, an id, a file name or a path.

@@ -292,6 +292,10 @@ fn the_meetings_folder_going_missing_and_coming_back_is_one_line_each() {
     let f = tree();
     let mut h = start(&f);
     h.result(1, "scan", json!({}));
+    // The pictures pass runs on the helper's writer thread right after the scan has answered, and reads inside the
+    // meetings folder; Windows will not move a folder while something inside it is open. So the move waits for the
+    // pass's own line, bounded. No pass follows a failed scan, so the move back below needs no wait.
+    h.previews_lines(1);
     let n = kinds(&f).len();
     let away = f.events.with_file_name("events-away");
     fs::rename(&f.events, &away).unwrap();

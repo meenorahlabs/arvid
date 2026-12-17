@@ -59,9 +59,10 @@ export function formatNumber(n: number, locale: Locale): string {
   return new Intl.NumberFormat(tag(locale)).format(n);
 }
 
-const FILE_KEYS: Record<"transcript" | "notes", MessageKey> = {
+const FILE_KEYS: Record<"transcript" | "notes" | "assistant", MessageKey> = {
   transcript: "meetings.file.transcript",
   notes: "meetings.file.notes",
+  assistant: "meetings.file.assistant",
 };
 
 /** What a hit says before its snippet: the file in words, the time and the line or lines; never a file name. */
@@ -74,7 +75,8 @@ export function hitLabel(hit: Hit, t: Translate, locale: Locale): string {
   switch (hit.source) {
     case "title": return t("meetings.file.title");
     case "transcript":
-    case "notes": return place(t(FILE_KEYS[hit.source]));
+    case "notes":
+    case "assistant": return place(t(FILE_KEYS[hit.source]));
     case "translation": return place(withLang("meetings.file.translation"));
     case "summary": return withLang("meetings.file.summary");
     case "visual":
@@ -96,6 +98,7 @@ export function sectionLabel(file: MeetingFile, t: Translate, locale: Locale): s
     case "summary": return named("meetings.file.summary");
     case "transcript": return t("meetings.file.transcript");
     case "notes": return t("meetings.file.notes");
+    case "assistant": return t("meetings.file.assistant");
     case "visual": return t("meetings.file.images");
     case "translation": return named("meetings.file.translation");
   }

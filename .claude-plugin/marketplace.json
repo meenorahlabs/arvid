@@ -8,7 +8,7 @@
     {
       "name": "arvid",
       "source": "./apps/capture/plugin",
-      "description": "Search and read your Arvid meetings on this computer. Works in Cowork tasks that run on your computer; tasks that run in the cloud are not promised to reach Arvid."
+      "description": "Search and read your Arvid meetings on this computer, and save short notes in them. Works in Cowork tasks that run on your computer; tasks that run in the cloud are not promised to reach Arvid."
     }
   ]
 }

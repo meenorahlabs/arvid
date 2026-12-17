@@ -44,12 +44,62 @@ pub const PICTURE_MAX_BYTES: usize = 1_048_576;
 /// A `meta.last_read_at` the tests set: 2026-11-20T23:30:00Z, `2026-11-21 00:30` in the door's zone.
 pub const UPDATED_MS: i64 = 1_795_217_400_000;
 
-/// The five tools, in the order `tools/list` names them.
-pub const TOOLS: [&str; 5] = ["list_meetings", "search_meetings", "get_meeting", "read_meeting", "get_picture"];
+/// The seven tools, in the order `tools/list` names them and the golden list holds them.
+pub const TOOLS: [&str; 7] = [
+    "list_meetings", "search_meetings", "get_meeting", "read_meeting", "get_picture", "get_running_meeting", "add_assistant_note",
+];
+
+/// The two tools an Arvid lists only when its edition's `ASSISTANT_NOTES` is on.
+pub const NOTE_TOOLS: [&str; 2] = ["get_running_meeting", "add_assistant_note"];
+
+/// The note sentences of the door's `instructions` and of `add_assistant_note`'s description, in lower case. The
+/// plugin's skill carries the same words.
+pub const NOTE_RULES: [&str; 6] = [
+    "save a note in a meeting only when the person asks, never on your own",
+    "call get_running_meeting first and save it in the running meeting",
+    "name the latest meeting and ask before saving there",
+    "give a heading and the most important points only, at most 800 characters and up to 3 sources, never a whole answer",
+    "when the answer is too_long, shorten it and try again",
+    "then tell the person where it was saved",
+];
+
+/// Whether this build lists the note tools: the line `ASSISTANT_NOTES=on` in its edition's settings file, read here
+/// apart from the helper's own reader. `ARVID_EDITION` is the value the tests were compiled with, the program's too.
+pub fn notes_on() -> bool {
+    let name = if option_env!("ARVID_EDITION") == Some("staging") { "staging" } else { "production" };
+    let path = format!("{}/../settings/{name}.settings", env!("CARGO_MANIFEST_DIR"));
+    let text = fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path}: {e}"));
+    text.lines().any(|l| l.trim_end_matches('\r') == "ASSISTANT_NOTES=on")
+}
+
+/// The tools this build lists: all seven, or the five reading tools when `notes_on` is false.
+pub fn listed_tools() -> Vec<&'static str> {
+    TOOLS.iter().copied().filter(|t| notes_on() || !NOTE_TOOLS.contains(t)).collect()
+}
+
+/// The golden list as this build answers `tools/list`.
+pub fn listed() -> Value {
+    let mut g: Value = serde_json::from_str(include_str!("../golden/tools_list.json")).unwrap();
+    let on = notes_on();
+    g["tools"].as_array_mut().unwrap().retain(|t| on || !NOTE_TOOLS.iter().any(|n| t["name"] == *n));
+    g
+}
+
+/// Now, in ms since 1970.
+pub fn now_ms() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as i64
+}
+
+/// Arvid's `running-meeting.json` beside `index`: `id`, started 2026-12-17 09:05 UTC, renewed at `alive_at`.
+pub fn write_running(index: &Path, id: &str, alive_at: i64) {
+    fs::create_dir_all(index.parent().unwrap()).unwrap();
+    let text = json!({"version": 1, "meeting_id": id, "started_at": "2026-12-17T09:05:00.000Z", "alive_at": alive_at});
+    fs::write(index.parent().unwrap().join("running-meeting.json"), text.to_string()).unwrap();
+}
 
 /// Every key a tool's answer may hold, at any depth. `TOOLS.md`'s "Answer fields:" line of each tool names exactly
 /// these.
-pub const FIELDS: [(&str, &[&str]); 5] = [
+pub const FIELDS: [(&str, &[&str]); 7] = [
     (
         "list_meetings",
         &[
@@ -78,7 +128,7 @@ pub const FIELDS: [(&str, &[&str]); 5] = [
     ),
     (
         "read_meeting",
-        &["meeting_id", "title", "date", "file", "from_line", "to_line", "total_lines", "lines", "next_from_line"],
+        &["meeting_id", "title", "date", "file", "source", "from_line", "to_line", "total_lines", "lines", "next_from_line"],
     ),
     (
         "get_picture",
@@ -87,10 +137,18 @@ pub const FIELDS: [(&str, &[&str]); 5] = [
             "preview", "preview_bytes",
         ],
     ),
+    (
+        "get_running_meeting",
+        &[
+            "running", "meeting_id", "title", "started", "folder", "starting", "latest", "date", "ended", "index_updated",
+            "unreadable_meetings",
+        ],
+    ),
+    ("add_assistant_note", &["saved", "meeting_id", "title", "entry"]),
 ];
 
 /// The codes of the tool errors (`{"error": <code>, "message": <sentence>}` in an answer with `isError: true`).
-pub const ERROR_CODES: [&str; 9] = [
+pub const ERROR_CODES: [&str; 14] = [
     "no_index",
     "index_older",
     "index_newer",
@@ -100,6 +158,11 @@ pub const ERROR_CODES: [&str; 9] = [
     "not_found",
     "invalid_arguments",
     "picture_unreadable",
+    "too_long",
+    "no_running_meeting",
+    "meeting_starting",
+    "notes_full",
+    "not_saved",
 ];
 
 pub const NO_INDEX: &str = "Arvid has not built its meeting index on this computer, or this Arvid keeps it elsewhere. Open Arvid once, or use the line in Arvid's Settings.";

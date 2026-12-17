@@ -44,6 +44,15 @@ describe("live text: how it reads", () => {
     expect(words("March is fine.").className).not.toContain("text-foreground/55");
   });
 
+  it("keeps a single unfilled speaker label in the margin for each turn", () => {
+    const lines = [said("One", 1, "you"), said("Two", 2, "you"), said("Three", 3, "them"), said("Four", 4, "you")];
+    const { container } = renderInShell(<CaptionsSection captions={captions(lines)} isLive />);
+    const marks = [...container.querySelectorAll("[data-slot=speaker-mark]")];
+    expect(marks.map((mark) => mark.textContent)).toEqual(["You", "Them", "You"]);
+    for (const mark of marks) expect(mark.className).not.toMatch(/(^|\s)bg-/);
+    expect(marks[0].nextElementSibling?.textContent).toBe("OneTwo");
+  });
+
   it("who spoke is a mark with a word, You or Them", () => {
     const { container } = renderInShell(<CaptionsSection captions={captions([said("a", 1, "you"), said("b", 2, "them")])} isLive />);
     const marks = [...container.querySelectorAll("[data-slot=speaker-mark]")];
@@ -65,6 +74,14 @@ describe("live text: following the newest line", () => {
     rerender(<CaptionsSection captions={captions([said("a", 1), said("b", 2)])} isLive />);
     expect(list.scrollTop).toBe(1000);
     expect(screen.queryByText("↓ Latest")).toBeNull();
+  });
+
+  it("keeps following when a full history replaces the oldest line", () => {
+    const { container, rerender } = renderInShell(<CaptionsSection captions={captions([said("a", 1)])} isLive />);
+    const list = container.querySelector<HTMLElement>("[data-slot=captions-scroll]")!;
+    sized(list);
+    rerender(<CaptionsSection captions={captions([said("b", 2)])} isLive />);
+    expect(list.scrollTop).toBe(1000);
   });
 
   it("stays still when the person has scrolled up, and Latest brings them back", () => {

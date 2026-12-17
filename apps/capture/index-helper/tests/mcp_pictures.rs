@@ -662,3 +662,45 @@ fn the_door_only_reads() {
     }
     assert!(checked >= 5, "the door's source files: {checked}");
 }
+
+#[test]
+fn the_one_append_is_alone_in_note_file_rs() {
+    // The door's one write is `note_file::append`: one append-mode open and one `write` call, so an entry is never
+    // two appends another writer could come between. No other source file gains a writing call: the writers are the
+    // index's, its log's, `check`'s and `.thumbnails`', and this one. The tool call reaches it only through its
+    // context (`Ctx::new`), so a test can hand in a recording appender (`mcp_notes.rs`).
+    let src = concat!(env!("CARGO_MANIFEST_DIR"), "/src");
+    let writing = [
+        "OpenOptions", "File::create", "File::options", "fs::write", "create_dir", "rename(", "remove_file", "remove_dir",
+        "set_permissions", "set_len", "set_modified", "set_times",
+    ];
+    let mut writers = Vec::new();
+    let mut callers = Vec::new();
+    for e in fs::read_dir(src).unwrap() {
+        let p = e.unwrap().path();
+        let name = p.file_name().unwrap().to_string_lossy().into_owned();
+        if !name.ends_with(".rs") {
+            continue;
+        }
+        let text = fs::read_to_string(&p).unwrap();
+        if writing.iter().any(|w| text.contains(w)) {
+            writers.push(name.clone());
+        }
+        if name != "note_file.rs" && text.contains("note_file::") {
+            callers.push(name);
+        }
+    }
+    writers.sort();
+    assert_eq!(writers, ["check.rs", "index_log.rs", "note_file.rs", "previews.rs", "store.rs"], "the files that write");
+    assert_eq!(callers, ["mcp_tools.rs"], "only the tool call's context names the append (Ctx::new)");
+    let note = fs::read_to_string(format!("{src}/note_file.rs")).unwrap();
+    assert_eq!(note.matches("OpenOptions::new(").count(), 1, "one open");
+    assert!(note.contains(".append(true)"), "opened for appending");
+    assert_eq!(note.matches(".write(").count(), 1, "one write call");
+    for word in [
+        "write_all", "BufWriter", "write!", "writeln!", "File::create", "File::options", "fs::write", "create_dir", "rename(",
+        "remove_file", "remove_dir", "set_permissions", "set_len", "truncate", "set_modified", "set_times", ".lock(",
+    ] {
+        assert!(!note.contains(word), "note_file.rs holds {word:?}");
+    }
+}

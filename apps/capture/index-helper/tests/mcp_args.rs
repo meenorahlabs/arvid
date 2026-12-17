@@ -125,9 +125,19 @@ fn any_other_edition_value_stops_the_build() {
 #[test]
 fn the_door_s_app_id_comes_from_its_build_s_edition() {
     assert_eq!(arvid_index::mcp::APP_ID, arvid_index::mcp::app_id_for(option_env!("ARVID_EDITION")));
+    assert_eq!(arvid_index::mcp::EDITION, option_env!("ARVID_EDITION"));
     let src = fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/mcp.rs")).unwrap();
-    assert_eq!(src.matches("pub const APP_ID: &str = app_id_for(option_env!(\"ARVID_EDITION\"));").count(), 1, "APP_ID is not the edition's");
+    assert_eq!(src.matches("pub const EDITION: Option<&str> = option_env!(\"ARVID_EDITION\");").count(), 1, "the edition is read once");
+    assert_eq!(src.matches("pub const APP_ID: &str = app_id_for(EDITION);").count(), 1, "APP_ID is not the edition's");
+    assert_eq!(src.matches("pub const SETTINGS: &str = settings_for(EDITION);").count(), 1, "the settings are not the edition's");
     assert_eq!(src.matches("option_env!").count(), 1, "the door reads the edition in one place");
+    for e in fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/src")).unwrap() {
+        let p = e.unwrap().path();
+        let name = p.file_name().unwrap().to_string_lossy().into_owned();
+        if name.ends_with(".rs") && name != "mcp.rs" {
+            assert!(!fs::read_to_string(&p).unwrap().contains("option_env!"), "{name} reads the edition: mcp.rs is the one place");
+        }
+    }
 }
 
 fn lookup(pairs: &[(&str, &str)], key: &str) -> Option<OsString> {

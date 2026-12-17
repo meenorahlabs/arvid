@@ -65,7 +65,18 @@ describe("the meeting folder's format description", () => {
 
   it("gives the reader rule for schemaVersion and the files of a folder", () => {
     for (const phrase of ["A whole number above 2", "newer Arvid", "ignore every key they do not know"]) expect(DOC, phrase).toContain(phrase);
-    const files = ["meeting.json", "transcript.txt", "notes.txt", "visual.txt", "assist.txt", "arvid-account.json", "storage-sync.json", "audio_source.<ext>"];
+    const files = ["meeting.json", "transcript.txt", "notes.txt", "visual.txt", "assist.txt", "assistant-notes.txt", "arvid-account.json", "storage-sync.json", "audio_source.<ext>"];
     expect(files.filter((f) => !named(f))).toEqual([]);
+  });
+
+  it("names the assistant notes file in one line, which leaves schemaVersion at 2", () => {
+    const line = DOC.split("\n").filter((l) => l.startsWith("- `assistant-notes.txt`: "));
+    expect(line).toEqual([
+      "- `assistant-notes.txt`: short notes an AI assistant (such as Claude or Codex) saved at the person's request through Arvid's plugin. Each starts with a line `HH:MM · <assistant> · <heading>` (with the day first, `YYYY-MM-DD HH:MM`, when it was saved in a meeting that was not running, and without the assistant when its program gave no name); entries are apart by one blank line. Arvid itself never writes it, and it stays on this computer.",
+    ]);
+    const files = DOC.split("## meeting.json")[0];
+    expect(files.indexOf("- `assistant-notes.txt`")).toBeGreaterThan(files.indexOf("- `assist.txt`"));
+    expect(DOC).toContain("always written, and always `2` today");
+    expect(DOC).not.toContain("running-meeting.json");
   });
 });
