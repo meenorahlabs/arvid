@@ -40,29 +40,41 @@
 //! close while idle exits — explicitly, because the hidden panel keeps the
 //! window map non-empty and Tauri's "last window gone → exit" never fires.
 //!
-//! Geometry is `panel.rs`'s — same store file, key, clamp and pin math — with
-//! the width an argument, because Windows re-pins on `Resized` at the width
-//! the user just dragged to. It is a copy, not a shared module: sharing means
-//! `panel.rs` importing it, and `panel.rs` stays as it is. Extract it when a
-//! third platform needs it. Cosmetic: the frame has an invisible DWM resize
-//! border, so the visible edge can sit a few pixels short of the screen edge
-//! and the taskbar.
+//! Geometry is `panel_geometry.rs`'s, shared with `panel.rs`: both panels need
+//! the same rescue and button rules, and Windows CI only compiles, so one
+//! tested copy of the numbers and the rules serves both. The store file, key
+//! and clamp are `panel.rs`'s too, with the width an argument to the pin. The
+//! panel moves and resizes freely: its window events only push a wait, and
+//! the check after the last one (mouse button up) brings back a panel whose
+//! title bar can no longer be grabbed. Cosmetic: the frame has an invisible
+//! DWM resize border, so the visible edge can sit a few pixels short of the
+//! screen edge and the taskbar.
 //!
 //! Threading: every window call here runs on the main thread — `create` runs
 //! in setup, the window-event handler on the event loop, the keyboard handler
 //! hops there with `run_on_main_thread`, and the commands are deliberately NOT
 //! `async` (Tauri runs non-async commands on the main thread).
 
+use std::sync::{LazyLock, Mutex, MutexGuard};
+use std::time::Instant;
+
 use tauri::{
     AppHandle, Emitter, Listener, LogicalUnit, Manager, Monitor, PhysicalPosition, PhysicalSize,
-    PhysicalUnit, PixelUnit, WebviewUrl, WebviewWindow, WebviewWindowBuilder, Window, WindowEvent,
+    PixelUnit, WebviewUrl, WebviewWindow, WebviewWindowBuilder, Window, WindowEvent,
     WindowSizeConstraints,
 };
 use tauri_plugin_store::StoreExt;
 use windows_sys::Win32::Foundation::HWND;
-use windows_sys::Win32::UI::WindowsAndMessaging::{ShowWindow, SW_SHOWMINNOACTIVE, SW_SHOWNOACTIVATE};
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_RBUTTON};
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    GetSystemMetrics, ShowWindow, SM_SWAPBUTTON, SW_SHOWMINNOACTIVE, SW_SHOWNOACTIVATE,
+};
 
 use crate::identity;
+use crate::panel_geometry::{
+    at_scale, button_target, docked_frame, min_inner_height, reachable, Act, Area, Due, Placed, Rect,
+    Settle, Wanted, DEFAULT_WIDTH, GRIP, MAX_WIDTH, MIN_WIDTH,
+};
 use crate::shell::ShellState;
 
 /// The panel's window label — also the `windows` entry of `capabilities/panel.json`.
@@ -79,9 +91,6 @@ const PANEL_KEYBOARD_EVENT: &str = "panel:keyboard";
 /// so it survives a move between displays of different scale.
 const STORE_FILE: &str = "panel.json";
 const WIDTH_KEY: &str = "width";
-const DEFAULT_WIDTH: f64 = 320.0;
-const MIN_WIDTH: f64 = 240.0;
-const MAX_WIDTH: f64 = 640.0;
 
 /// Create the panel at setup, hidden. One window for the app's whole life —
 /// shown and hidden per meeting — so there is no label reuse across meetings
@@ -131,20 +140,13 @@ fn take_keyboard(app: &AppHandle) {
 pub fn panel_show(app: AppHandle) -> Result<(), String> {
     crate::screenshot::panel_by_hand(&app, false);
     let window = panel_window(&app)?;
-    // The cursor's display: that is where the call the user is looking at is.
-    let monitor = window
-        .cursor_position()
-        .ok()
-        .and_then(|p| window.monitor_from_point(p.x, p.y).ok().flatten())
-        .or_else(|| window.current_monitor().ok().flatten())
-        .or_else(|| window.primary_monitor().ok().flatten())
-        .ok_or_else(|| "no monitor".to_string())?;
+    let monitor = target_monitor(&window).ok_or_else(|| "no monitor".to_string())?;
     // Belt: guarantees the NOACTIVATE style at show time — so the first click
     // cannot steal the call's focus after a missed reset, and the window stays
     // off the taskbar (a WS_EX_NOACTIVATE window gets no button unless
     // WS_EX_APPWINDOW).
     let _ = window.set_focusable(false);
-    pin(&window, &monitor, stored_width(&window))?;
+    place_panel(&app, &window, &monitor, stored_width(&window))?;
     window.show().map_err(err)
 }
 
@@ -162,10 +164,12 @@ pub fn hide_for_screenshot(app: &AppHandle) {
     }
 }
 
-/// Puts the panel back after a screenshot where it was, non-activating (no re-pin).
+/// Puts the panel back after a screenshot where it was, non-activating. A panel whose title bar can
+/// no longer be reached is brought back to the screen edge first.
 pub fn show_after_screenshot(app: &AppHandle) {
     if let Ok(window) = panel_window(app) {
         let _ = window.set_focusable(false);
+        rescue_if_lost(app);
         let _ = window.show();
     }
 }
@@ -236,26 +240,15 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
         (PANEL_LABEL, WindowEvent::Focused(false)) => {
             let _ = window.set_focusable(false);
         }
-        // Unlike macOS, Windows lets the right edge be grabbed and sends
-        // move + size during a left-edge drag, so both re-pin at the width
-        // the window has NOW: a left-edge drag keeps its new width, a
-        // title-bar drag or a right-edge drag snaps back to the screen edge.
+        // The panel moves and resizes freely. A move, a size change or a
+        // scale change only pushes the settle wait; the check that follows
+        // the last one leaves the panel where it is, finishes a placement of
+        // our own that did not land, or brings back a panel whose title bar
+        // cannot be grabbed.
         (PANEL_LABEL, WindowEvent::Moved(_)) | (PANEL_LABEL, WindowEvent::Resized(_)) => {
-            if let Ok(w) = panel_window(app) {
-                if let Some(monitor) = w.current_monitor().ok().flatten() {
-                    let _ = pin(&w, &monitor, current_width(&w));
-                }
-            }
+            settle_after_move(app)
         }
-        // A new scale changes the physical width the current one maps to;
-        // the stored logical width is the DPI-independent truth.
-        (PANEL_LABEL, WindowEvent::ScaleFactorChanged { .. }) => {
-            if let Ok(w) = panel_window(app) {
-                if let Some(monitor) = w.current_monitor().ok().flatten() {
-                    let _ = pin(&w, &monitor, stored_width(&w));
-                }
-            }
-        }
+        (PANEL_LABEL, WindowEvent::ScaleFactorChanged { .. }) => settle_after_move(app),
         // Busy, or something not added yet: ASK — the same `menu:quit` the Quit item emits, so main's
         // webview shows its quit confirmation, ends whatever is busy and calls
         // `quit_app`. Not the Mac's hide: with no Dock and the panel off the
@@ -327,9 +320,9 @@ fn main_hwnd(app: &AppHandle) -> Option<HWND> {
     main.hwnd().ok().map(|hwnd| hwnd.0 as HWND)
 }
 
-/// S14: re-pin the panel to the NEXT display after the one it is on now
-/// (wrapping), keeping its width. Remembers nothing — the next meeting starts
-/// from the cursor's display again. A single display is a no-op.
+/// S14: the screen button. A panel off its edge goes back to the edge of its own
+/// display, a panel at the edge goes to the next display (wrapping), at the width
+/// it has now. The next meeting starts from the cursor's display again.
 pub fn move_to_next_display(app: &AppHandle) {
     let Ok(window) = panel_window(app) else {
         return;
@@ -337,22 +330,21 @@ pub fn move_to_next_display(app: &AppHandle) {
     let Ok(monitors) = window.available_monitors() else {
         return;
     };
-    if monitors.len() < 2 {
-        return;
-    }
     let current = window.current_monitor().ok().flatten();
     let idx = current
         .and_then(|c| monitors.iter().position(|m| m.position() == c.position()))
         .unwrap_or(0);
-    // The move's `set_position` raises WM_DPICHANGED after this handler, whose
-    // `ScaleFactorChanged` arm re-pins at the STORED width — so store the
-    // current one first, and both agree whatever the two displays' scales.
+    // The width is stored here as it always was. The pin moves before it
+    // sizes, so a scale change inside the move cannot rescale the size it
+    // sets, and a pin that still did not land is finished by the settled check.
     remember_width(&window);
-    let _ = pin(
-        &window,
-        &monitors[(idx + 1) % monitors.len()],
-        stored_width(&window),
-    );
+    let works: Vec<Area> = monitors.iter().map(area_of).collect();
+    let (Some(now), Some((chrome, frame_w))) = (placed_now(&window), frame_now(&window)) else {
+        return;
+    };
+    if let Some(i) = button_target(now, &works, idx, chrome, frame_w) {
+        let _ = place_panel(app, &window, &monitors[i], current_width(&window));
+    }
 }
 
 fn panel_window(app: &AppHandle) -> Result<WebviewWindow, String> {
@@ -360,52 +352,175 @@ fn panel_window(app: &AppHandle) -> Result<WebviewWindow, String> {
         .ok_or_else(|| "panel window missing".to_string())
 }
 
+/// The display a meeting starts on, and the one a lost panel goes back to: the
+/// cursor's, else the panel's own, else the primary.
+fn target_monitor(window: &WebviewWindow) -> Option<Monitor> {
+    window
+        .cursor_position()
+        .ok()
+        .and_then(|p| window.monitor_from_point(p.x, p.y).ok().flatten())
+        .or_else(|| window.current_monitor().ok().flatten())
+        .or_else(|| window.primary_monitor().ok().flatten())
+}
+
+/// A display's work area as the geometry's `Area` (physical pixels, y down).
+fn area_of(monitor: &Monitor) -> Area {
+    let wa = monitor.work_area();
+    Area { x: wa.position.x, y: wa.position.y, w: wa.size.width, h: wa.size.height }
+}
+
+/// Where the panel is now: its outer position and its inner size.
+fn placed_now(window: &WebviewWindow) -> Option<Placed> {
+    let p = window.outer_position().ok()?;
+    let s = window.inner_size().ok()?;
+    Some(Placed { x: p.x, y: p.y, inner_w: s.width, inner_h: s.height })
+}
+
+/// The frame now, in physical pixels: outer minus inner height (title bar and
+/// borders) and outer minus inner width (left and right borders).
+fn frame_now(window: &WebviewWindow) -> Option<(u32, u32)> {
+    let outer = window.outer_size().ok()?;
+    let inner = window.inner_size().ok()?;
+    Some((outer.height.saturating_sub(inner.height), outer.width.saturating_sub(inner.width)))
+}
+
 /// Pin the panel to the right edge of `monitor`'s work area at full height and
-/// `logical_width`. The height is locked by min == max on the INNER size, so a
-/// drag can only change width. Idempotent: returns without touching the
-/// window when it is already there, which is what bounds the `Moved` →
-/// `set_position` → `Moved` loop. Order matters: constraints first, because
-/// Windows clamps a programmatic resize to the old ones.
+/// `logical_width`. Only a smallest height is set (no largest), so the height
+/// can be dragged shorter. Idempotent: returns without touching the window when
+/// it is already there, which is what stops a move event from placing again.
+///
+/// The move comes before the size. The position is in the virtual screen's
+/// pixels, which tao never rescales; a move onto a display of another scale
+/// raises a scale change that rescales the size the window has at that moment,
+/// so a size set before the move would be scaled again. The size set after the
+/// move is the last word, and a physical size is right whether or not the scale
+/// event comes. A few pixels can stay off (the frame is not exactly
+/// proportional to the scale): the settled check's second pass finishes it.
+/// The limits go first, because Windows clamps a programmatic resize to the old
+/// ones; the smallest height is logical, so it stays right after a hand drag to
+/// a display of another scale.
 fn pin(window: &WebviewWindow, monitor: &Monitor, logical_width: f64) -> Result<(), String> {
     // A minimised window's rect is the icon's; pinning against it could never
-    // reach `at_target`.
+    // land.
     if window.is_minimized().map_err(err)? {
         return Ok(());
     }
-    let wa = *monitor.work_area();
-    let width_px =
-        (logical_width.clamp(MIN_WIDTH, MAX_WIDTH) * monitor.scale_factor()).round() as u32;
-    // Frame = outer minus inner, on both axes: title bar + borders vertically,
-    // left + right borders horizontally. `set_position` places the OUTER rect,
-    // and the FRAME must fit the work area on both axes, so the inner height
-    // is the work area minus the chrome and the outer rect ends at the work
-    // area's right edge. The visible edge then sits the invisible border's
-    // width short of the screen edge.
-    let outer = window.outer_size().map_err(err)?;
-    let inner = window.inner_size().map_err(err)?;
-    let chrome = outer.height.saturating_sub(inner.height);
-    let frame_w = outer.width.saturating_sub(inner.width);
-    let inner_h = wa.size.height.saturating_sub(chrome);
-    let size = PhysicalSize::new(width_px, inner_h);
-    let position = PhysicalPosition::new(
-        wa.position.x + wa.size.width as i32 - (width_px + frame_w) as i32,
-        wa.position.y,
-    );
-    let at_target = window.outer_position().map_err(err)? == position && inner == size;
-    if at_target {
+    let scale = monitor.scale_factor();
+    let now_scale = window.scale_factor().map_err(err)?;
+    // The frame is read where the panel is now and turned into the target's
+    // pixels.
+    let (chrome_now, frame_w_now) = frame_now(window).ok_or("no window size")?;
+    let chrome = at_scale(chrome_now, now_scale, scale);
+    let frame_w = at_scale(frame_w_now, now_scale, scale);
+    let target = docked_frame(area_of(monitor), scale, logical_width, chrome, frame_w);
+    if placed_now(window) == Some(target) {
         return Ok(());
     }
     window
         .set_size_constraints(WindowSizeConstraints {
             min_width: Some(PixelUnit::Logical(LogicalUnit::new(MIN_WIDTH))),
             max_width: Some(PixelUnit::Logical(LogicalUnit::new(MAX_WIDTH))),
-            min_height: Some(PixelUnit::Physical(PhysicalUnit::new(inner_h as i32))),
-            max_height: Some(PixelUnit::Physical(PhysicalUnit::new(inner_h as i32))),
+            min_height: Some(PixelUnit::Logical(LogicalUnit::new(min_inner_height(target.inner_h, scale)))),
+            max_height: None,
         })
         .map_err(err)?;
-    window.set_size(size).map_err(err)?;
-    window.set_position(position).map_err(err)?;
+    window.set_position(PhysicalPosition::new(target.x, target.y)).map_err(err)?;
+    window.set_size(PhysicalSize::new(target.inner_w, target.inner_h)).map_err(err)?;
     Ok(())
+}
+
+/// A placement our own code starts (meeting start, the screen button, the
+/// rescue): remembered, made, and followed by the wait, so the settled check can
+/// finish it if it did not land.
+fn place_panel(app: &AppHandle, window: &WebviewWindow, monitor: &Monitor, logical_width: f64) -> Result<(), String> {
+    settle().want(Wanted { work: area_of(monitor), logical_width });
+    let placed = pin(window, monitor, logical_width);
+    settle_after_move(app);
+    placed
+}
+
+/// The one settle state of the app's life.
+static SETTLE: LazyLock<Mutex<Settle>> = LazyLock::new(|| Mutex::new(Settle::default()));
+
+/// The lock, never held across an await and never while the check's arms run.
+fn settle() -> MutexGuard<'static, Settle> {
+    SETTLE.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// A move, a size change, a scale change or a placement of our own happened:
+/// push the wait. The first push of a burst starts the one task that waits for
+/// quiet and the mouse button up, then runs the check on the main thread.
+fn settle_after_move(app: &AppHandle) {
+    if !settle().event(Instant::now(), mouse_button_down()) {
+        return;
+    }
+    let h = app.clone();
+    tauri::async_runtime::spawn(async move {
+        loop {
+            let answer = settle().due(Instant::now(), mouse_button_down());
+            match answer {
+                Due::Wait(t) => tokio::time::sleep_until(tokio::time::Instant::from_std(t)).await,
+                Due::Check => {
+                    let inner = h.clone();
+                    let _ = h.run_on_main_thread(move || rescue_if_lost(&inner));
+                    break;
+                }
+                Due::Idle => break,
+            }
+        }
+    });
+}
+
+/// Whether the primary mouse button is down now: the left one, or the right one
+/// when the person has swapped the buttons.
+fn mouse_button_down() -> bool {
+    // SAFETY: two plain reads of system state (a metric and a key's state); no
+    // pointer is passed and nothing is written.
+    unsafe {
+        let key = if GetSystemMetrics(SM_SWAPBUTTON) != 0 { VK_RBUTTON } else { VK_LBUTTON };
+        GetAsyncKeyState(i32::from(key)) < 0
+    }
+}
+
+/// The settled check (main thread), also run before the panel is shown again:
+/// read the frames in physical pixels, ask the settle rule, and act on its answer.
+fn rescue_if_lost(app: &AppHandle) {
+    let Ok(window) = panel_window(app) else {
+        return;
+    };
+    let (Ok(position), Ok(outer), Ok(scale), Ok(monitors)) =
+        (window.outer_position(), window.outer_size(), window.scale_factor(), window.available_monitors())
+    else {
+        return;
+    };
+    let (Some(now), Some((chrome, frame_w))) = (placed_now(&window), frame_now(&window)) else {
+        return;
+    };
+    let frame = Rect { x: position.x as f64, y: position.y as f64, w: outer.width as f64, h: outer.height as f64 };
+    let usable: Vec<Rect> = monitors
+        .iter()
+        .map(|m| {
+            let wa = m.work_area();
+            Rect { x: wa.position.x as f64, y: wa.position.y as f64, w: wa.size.width as f64, h: wa.size.height as f64 }
+        })
+        .collect();
+    let reachable = reachable(frame, chrome as f64, &usable, GRIP * scale, false);
+    // The lock is taken and let go before the match: its arms take it again.
+    let answer = settle().act(reachable, now, chrome, frame_w);
+    match answer {
+        Act::Leave => {}
+        Act::Finish(w) => {
+            if let Some(m) = monitors.iter().find(|m| area_of(m) == w.work) {
+                let _ = pin(&window, m, w.logical_width);
+            }
+            settle_after_move(app);
+        }
+        Act::Rescue => {
+            if let Some(m) = target_monitor(&window) {
+                let _ = place_panel(app, &window, &m, current_width(&window));
+            }
+        }
+    }
 }
 
 /// The width the window has now, in logical px — what a drag just set.

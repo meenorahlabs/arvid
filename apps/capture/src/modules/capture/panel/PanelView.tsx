@@ -1,5 +1,6 @@
-// The floating meeting panel — a 320px full-height strip that sits beside the
-// Zoom/Teams window while the main Capture window is buried behind it.
+// The floating meeting panel — it opens as a full-height strip at the screen's
+// right edge, beside the Zoom/Teams window while the main Capture window is
+// buried behind it, and can be dragged by its title bar and made shorter.
 //
 // Props-driven on purpose: main owns the meeting, this is a VIEW of it. The
 // only state here is which tab is open, the note being typed, the Arvid Help
@@ -29,6 +30,8 @@ import {
   legDegraded,
 } from "@/components/blocks/leg-status-dot";
 import { ImageButtons } from "@/modules/capture/views/image-buttons";
+import { OpenInMenu } from "@/components/blocks/open-in-menu";
+import { chosenOf, readAssistants, type AssistantKey } from "@/lib/assistantLink";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { MessageKey, Translate } from "@/shell/services";
@@ -94,6 +97,8 @@ export function PanelView({
   onShowMain,
   onMoveDisplay,
   onKeyboard,
+  onOpenInAssistant,
+  onTeam,
 }: {
   snapshot: PanelSnapshot | null;
   stale: boolean;
@@ -124,6 +129,10 @@ export function PanelView({
   /** The panel's `takeKeyboard`: a press on a text field asks Rust for the
    *  keyboard (Windows; a no-op on macOS). */
   onKeyboard: () => void;
+  /** The panel's `sendOpenInAssistant`: asks MAIN to open the meeting in the picked assistant. */
+  onOpenInAssistant: (app: AssistantKey) => void;
+  /** The panel's `pickTeam`: asks MAIN to make the running meeting Team or Private; drawn only while the snapshot has a choice. */
+  onTeam?: (v: "team" | "private") => void;
 }) {
   const [tab, setTab] = useState<PanelTab>("samtale");
   // Held here rather than in the Notes body so a half-typed note survives a
@@ -165,6 +174,8 @@ export function PanelView({
   // main's own gate on the wire), so nothing invites a refusal the main strip
   // would not. The camera and the Images + share this exact gate.
   const imagesEnabled = !stale && snapshot.imagesOpen;
+  // What main offers, read strictly: no list, or no known key, shows no button.
+  const assistants = readAssistants(snapshot.assistants);
 
   return (
     <div className="flex h-screen flex-col bg-background text-foreground">
@@ -252,9 +263,25 @@ export function PanelView({
             {snapshot.hideKey ? t("capture.panel.hideKey", { key: snapshot.hideKey }) : t("capture.panel.hide")}
           </Button>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <ImageButtons panel t={t} disabled={!imagesEnabled} onCamera={onCamera} onScreenshot={onScreenshot} />
+        <div className="@container">
+          <div className="flex flex-wrap items-center gap-2">
+            <ImageButtons panel t={t} disabled={!imagesEnabled} onCamera={onCamera} onScreenshot={onScreenshot} />
+            {RECORDING_PHASES.has(snapshot.phase) && assistants.length > 0 && (
+              <OpenInMenu panel t={t} assistants={assistants} chosen={chosenOf(snapshot.assistantChosen, assistants)} disabled={stale}
+                closeOn={tab} onOpen={onOpenInAssistant} className="h-[34px] basis-full @min-[440px]:basis-auto" />
+            )}
+          </div>
         </div>
+        {snapshot.team != null && onTeam && (
+          <div role="group" aria-label={t("capture.team.whoSees")} className="flex items-center gap-1.5">
+            <span className="text-xs text-muted-foreground" aria-hidden="true">{t("capture.team.whoSees")}</span>
+            {(["team", "private"] as const).map((c) => (
+              <Button key={c} variant={snapshot.team === c ? "default" : "outline"} size="xs" aria-pressed={snapshot.team === c} disabled={stale} onClick={() => onTeam(c)}>
+                {t(c === "team" ? "capture.team.team" : "capture.team.private")}
+              </Button>
+            ))}
+          </div>
+        )}
         {phaseWord && (
           <p className="text-xs text-muted-foreground">
             {t(phaseWord)}
@@ -300,7 +327,7 @@ export function PanelView({
             screenshotsRead={snapshot.screenshotsRead}
           />
         ) : (
-          <PanelNotes notes={snapshot.notes} t={t} />
+          <PanelNotes notes={snapshot.notes} sheet={snapshot.sheet ?? null} meeting={snapshot.startedAt} t={t} />
         )}
       </div>
 

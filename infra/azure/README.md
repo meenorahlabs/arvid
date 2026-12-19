@@ -1,13 +1,15 @@
 # Set up Azure for Arvid
 
-This folder holds two Terraform parts and a runbook. Together they make the company's Azure ready for Arvid, for the people in one Microsoft Entra group: live transcription, summaries and image descriptions run on the company's own Azure AI in Sweden Central, all inside the EU, meetings are stored in the company's own Azure storage, and the person signs in with their Microsoft work account. Nothing passes through anyone else's servers.
+This folder holds two Terraform parts and a runbook. Together they make the company's Azure ready for Arvid, for the people in one Microsoft Entra group: live transcription, summaries and image descriptions run on the company's own Azure AI in Sweden Central, all inside the EU, team meetings are kept in the company's own Azure storage where the whole team can read them, and the person signs in with their Microsoft work account. Nothing passes through anyone else's servers.
+
+There are two kinds of company. A company with its own AI runs everything above (`ai = true`, the default). A company whose people use Arvid accounts keeps the AI with Arvid and sets up only the team storage: it sets `ai = false` in both parts, and the AI resource, its role, its permission and its logs are not made.
 
 There are two runs, usually by two different people, because they need different rights:
 
 - **`admin/`** is run once by the company's admin. It needs rights over the whole company: the Entra directory and the subscription. It makes the empty resource group, the Entra group and the sign-in app, and it switches on the Azure services.
-- **`resources/`** is run by whoever has Owner on that one resource group, for example a contractor who is a guest in the tenant. It makes the AI, the meeting storage, the usage log, the budget and the roles inside the resource group. It has no Entra provider, so it never reads the directory.
+- **`resources/`** is run by whoever has Owner on that one resource group, for example a contractor who is a guest in the tenant. It makes the meeting storage, the AI (only with `ai = true`, the default), the usage log, the budget and the roles inside the resource group. It has no Entra provider, so it never reads the directory.
 
-Example: the admin runs `admin/` and adds five people to the group `Arvid users`. Then a guest with Owner on the resource group `acme-arvid` runs `resources/`. Those five can use the AI and write their meetings to the storage; everyone else in the company cannot. Open Arvid signs the person in once the settings are in place (step 5).
+Example: the admin runs `admin/` and adds five people to the group `Arvid users`. Then a guest with Owner on the resource group `acme-arvid` runs `resources/`. Those five can use the AI and share meetings in the team storage, and read each other's; everyone else in the company cannot. Open Arvid signs the person in once the settings are in place (step 5).
 
 ## What the two parts do
 
@@ -15,22 +17,22 @@ Example: the admin runs `admin/` and adds five people to the group `Arvid users`
 
 - Registers the resource providers `Microsoft.CognitiveServices`, `Microsoft.OperationalInsights`, `Microsoft.Insights`, `Microsoft.Consumption` and `Microsoft.Storage` in the subscription. Registering a provider changes the subscription and never costs anything; the script never unregisters one. Even the first `terraform plan` of `admin/` switches them on. A resource-group Owner cannot do this, which is why it is here.
 - Creates a new, empty resource group, `<company>-arvid`, in Sweden Central.
-- Creates the Entra group `Arvid users`, and the app registration `Arvid`: one tenant, a public desktop client, no secret. It asks for Microsoft Cognitive Services `user_impersonation` (use the AI as the person), Azure Storage `user_impersonation` (write meetings to the storage as the person) and the Microsoft Graph sign-in permissions `openid`, `profile`, `email` and `offline_access` (who is signed in, and staying signed in). The script grants all of them for the whole tenant (admin consent), so nobody sees a consent page. A tenant that has no Azure Storage service principal yet gets one.
+- Creates the Entra group `Arvid users`, and the app registration `Arvid`: one tenant, a public desktop client, no secret. It asks for Microsoft Cognitive Services `user_impersonation` (use the AI as the person; only with `ai = true`, the default), Azure Storage `user_impersonation` (read and write team meetings in the storage as the person) and the Microsoft Graph sign-in permissions `openid`, `profile`, `email` and `offline_access` (who is signed in, and staying signed in). The script grants each one it asks for, for the whole tenant (admin consent), so nobody sees a consent page. A tenant that has no Azure Storage service principal yet gets one.
 - Optionally gives one person (`resource_group_owner_object_id`) Owner on the resource group only, so that person can run `resources/`. Left empty, nobody is added.
 - Optionally limits sign-in to the group (`enforce_app_assignment`).
 - Checks that `org_domain` belongs to the tenant you are logged in to, and that the subscription belongs to the same tenant.
 
 **`resources/`**
 
-- Creates the AI resource in the resource group (Azure AI Foundry, kind `AIServices`) at `https://<company>-arvid-ai.services.ai.azure.com`. Access keys are switched off: the only way in is a Microsoft Entra sign-in plus an Azure role. No key exists, so none can leak.
-- Deploys one chat model, named after itself, for summaries and image descriptions, as Data Zone Standard: `gpt-5.6-terra`, or `gpt-5.4-mini` with `chat_model` (see "Quota for the chat model"). Live transcription is Voice Live with the model `mai-transcribe-2` on the same resource: it needs no deployment and no quota. See "Voice Live" under "Give Arvid its settings" and "Data location".
-- Gives the group the role Cognitive Services User on the AI resource only (not on the resource group, not on the subscription). The role covers all data calls to this resource, not only calls from Arvid: someone in the group could also call the models with other tools. Azure has no role for "only from Arvid", so keep the group to the people you trust with that.
+- With `ai = true` (the default), creates the AI resource in the resource group (Azure AI Foundry, kind `AIServices`) at `https://<company>-arvid-ai.services.ai.azure.com`. Access keys are switched off: the only way in is a Microsoft Entra sign-in plus an Azure role. No key exists, so none can leak.
+- With `ai = true`, deploys one chat model, named after itself, for summaries and image descriptions, as Data Zone Standard: `gpt-5.6-terra`, or `gpt-5.4-mini` with `chat_model` (see "Quota for the chat model"). Live transcription is Voice Live with the model `mai-transcribe-2` on the same resource: it needs no deployment and no quota. See "Voice Live" under "Give Arvid its settings" and "Data location".
+- With `ai = true`, gives the group the role Cognitive Services User on the AI resource only (not on the resource group, not on the subscription). The role covers all data calls to this resource, not only calls from Arvid: someone in the group could also call the models with other tools. Azure has no role for "only from Arvid", so keep the group to the people you trust with that.
 - Creates the meeting storage: one StorageV2 account in Sweden Central and one private container, `meetings`. Shared keys are off and Entra is the default sign-in, so the only way in is a signed-in person with a role. Blobs are not public, traffic is HTTPS only, TLS 1.2. Deleted and overwritten blobs, and deleted containers, are kept for 30 days (soft delete).
-- Creates a custom role, `Arvid meetings writer (<company>)`, and gives it to the group on the `meetings` container only. It allows exactly two data actions, writing a blob and adding to one. It does not allow reading, listing or deleting, so a person can create and replace meeting files but cannot read other people's files back. The role is scoped to the resource group.
-- Creates a Log Analytics workspace. The AI resource's audit and request logs go there (default 90 days), and so do the storage's read, write and delete logs (`StorageRead`, `StorageWrite`, `StorageDelete`). See "Usage and cost".
+- Creates a custom role, `Arvid team member (<company>)`, and gives it to the group on the `meetings` container only. It allows exactly four data actions: reading, writing, adding to and deleting a blob. It allows nothing on the storage account itself, so a member cannot create or change containers. The role is scoped to the resource group.
+- Creates a Log Analytics workspace. With `ai = true` the AI resource's audit and request logs go there (default 90 days), and always the storage's read, write and delete logs (`StorageRead`, `StorageWrite`, `StorageDelete`). See "Usage and cost".
 - Sets a monthly budget with email alerts. The budget is required: `budget_amount` and `budget_emails` have no default.
 - Puts a `CanNotDelete` lock on the resource group (`lock_resource_group`, default true).
-- Prints the `ai.json` content that Arvid needs, including where meetings are stored.
+- Prints `team_json`, the content of the team file `team.json`: where the team's meetings are kept and which sign-in app reaches them. With `ai = true` it also prints `ai_json`, the content of `ai.json`, which says where the AI is and that team meetings are on.
 
 ## Before you start
 
@@ -62,7 +64,7 @@ The admin run creates the group `Arvid users`, with the person running it as its
 
 ## 2. Run the two parts
 
-The order is: the admin part, then the quota (the form step above), then the resource-group part. Run each part from its own folder, with its own state file and settings file kept **outside the repository**, in a private place: the tfvars files hold your tenant and subscription, and the state holds ids. `terraform init -backend-config="path=…"` tells Terraform where the state file goes.
+The order is: the admin part, then the quota (the form step above, only for `ai = true`), then the resource-group part. With `ai = false` there is no quota step. Run each part from its own folder, with its own state file and settings file kept **outside the repository**, in a private place: the tfvars files hold your tenant and subscription, and the state holds ids. `terraform init -backend-config="path=…"` tells Terraform where the state file goes.
 
 ### The admin part
 
@@ -94,7 +96,10 @@ Optional lines:
 group_display_name             = "Arvid users"   # the Entra group
 app_display_name               = "Arvid"         # what people see on the sign-in page
 resource_group_owner_object_id = "00000000-0000-0000-0000-000000000000"   # Owner on the resource group only, for whoever runs the resource-group part
+ai                             = true            # false: the app asks for no AI permission
 ```
+
+With `ai = false` the admin part asks only for Azure Storage and the Microsoft Graph sign-in, and makes no AI consent. It still registers `Microsoft.CognitiveServices`, which costs nothing and a later `ai = true` needs.
 
 Then run:
 
@@ -104,7 +109,7 @@ terraform plan -var-file="<private folder>/admin.tfvars"
 terraform apply -var-file="<private folder>/admin.tfvars"
 ```
 
-Read the plan before you apply. Type `yes` to apply. The apply adopts the Azure Storage service principal that your tenant most likely already has (it may reset its `tags` and `alternativeNames`); look at it in Enterprise applications before and after if you want to be sure. At the end Terraform prints `oauth_clients_json`, `group_id`, `resource_group_name`, `tenant_id` and `next_steps`.
+Read the plan before you apply. Type `yes` to apply. The apply adopts the Azure Storage service principal that your tenant most likely already has (it may reset its `tags` and `alternativeNames`); look at it in Enterprise applications before and after if you want to be sure. At the end Terraform prints `oauth_clients_json`, `app_client_id`, `group_id`, `resource_group_name`, `tenant_id` and `next_steps`.
 
 ### What to hand over
 
@@ -113,12 +118,13 @@ The admin sends the person who runs the resource-group part these values, printe
 - `resource_group_name`
 - `group_id`, which the resource-group part takes as `group_object_id`
 - `tenant_id`
+- `app_client_id`, which the resource-group part takes as `app_client_id`
 
 If one person runs both parts, these are the same values.
 
 ### The guest path
 
-The resource-group part is built so that a person with Owner on the resource group only, and no Entra role, can run it. That is why `resources/` has no `azuread` provider: a guest in a tenant often may not read the directory, and the part would fail. The group comes in as an object id instead. For the same reason the provider registers no resource providers (the admin part did that) and does not read the storage account through the data plane (`data_plane_available = false`), and the container is made through Azure Resource Manager, so the person running it needs no data role on the storage.
+The resource-group part is built so that a person with Owner on the resource group only, and no Entra role, can run it. That is why `resources/` has no `azuread` provider: a guest in a tenant often may not read the directory, and the part would fail. The group comes in as an object id instead. For the same reason the provider registers no resource providers (the admin part did that) and does not read the storage account through the data plane (`data_plane_available = false`), and the container is made through Azure Resource Manager, so the person running it needs no access to the files in the storage.
 
 The guest signs in to the company's tenant, not their own:
 
@@ -139,7 +145,7 @@ You give no names. The parts build them from `company`:
 | AI resource and web address | `<company>-arvid-ai` | `acme-arvid-ai.services.ai.azure.com` |
 | Storage account | `<company without hyphens>arvidmeetings` | `acmearvidmeetings` |
 | Usage log | `<resource group>-logs` | `acme-arvid-logs` |
-| Meetings role | `Arvid meetings writer (<company>)` | `Arvid meetings writer (acme)` |
+| Meetings role | `Arvid team member (<company>)` | `Arvid team member (acme)` |
 | Group | Arvid users | |
 | App registration | Arvid | |
 
@@ -160,18 +166,23 @@ cp terraform.tfvars.example <private folder>/resources.tfvars
 subscription_id     = "00000000-0000-0000-0000-000000000000"
 resource_group_name = "acme-arvid"                               # from the admin part
 group_object_id     = "00000000-0000-0000-0000-000000000000"     # the admin part's group_id
+app_client_id       = "00000000-0000-0000-0000-000000000000"     # the admin part's app_client_id
 company             = "acme"
 org_domain          = "example.com"
 budget_amount       = 200                                        # monthly, in whole units of your billing currency
 budget_emails       = ["it@example.com"]
 ```
 
-Two optional lines:
+Four optional lines:
 
 ```
 phrase_list       = ["Acme", "Arvid"]   # names and terms the transcription should get right
 deploy_chat_model = false               # until the subscription has quota
+ai                = true                # false: no AI, no chat model, no usage log of the AI, no ai.json; the storage is made
+new_meetings      = "team"              # or "private": what a new meeting is until its owner chooses; "private" keeps new meetings off the team storage
 ```
+
+Set `ai` to the same value in both parts.
 
 Then run:
 
@@ -185,21 +196,21 @@ Do not change `company`, `resource_group_name`, `ai_account_name` or `storage_ac
 
 Read the plan before you apply. Type `yes` to apply.
 
-The lock also blocks changes that delete something: turning the chat model off again, changing `ai_user_role`, removing an id from `log_reader_object_ids`, or a change to a model that replaces its deployment. For these, set `lock_resource_group = false`, apply, make the change, then set it back to `true` and apply.
+The lock also blocks changes that delete something: setting `ai = false` after a first apply (it deletes the AI resource), turning the chat model off again, changing `ai_user_role`, removing an id from `log_reader_object_ids`, or a change to a model that replaces its deployment. For these, set `lock_resource_group = false`, apply, make the change, then set it back to `true` and apply. Going from `ai = false` to `ai = true` needs the admin part with `ai = true` first, for the AI permission and its consent, and then the resource-group part.
 
 Keep the state files: `destroy` needs them. The admin state holds your tenant id, object ids and resource ids. The resource-group state holds ids and the usage log's shared keys; with local authentication switched off on the workspace, those keys cannot be used. There is no key for the AI resource. The storage account does have keys, and they are in the resource-group state file, but they cannot be used while shared-key access is off. That is one more reason the state stays outside the repository. Still keep them in a private place, for example an Azure storage account with restricted access.
 
-At the end Terraform prints `ai_json`, `usage_query` and `next_steps`. For step 5, write them to files with `terraform output -raw`; the text printed by apply is escaped.
+At the end Terraform prints `team_json`, `ai_json`, `usage_query` and `next_steps`. For step 5, write them to files with `terraform output -raw`; the text printed by apply is escaped.
 
 ## 3. Steps that are clicks
 
 None. The Entra app, its permissions and the tenant-wide consent are all made by the admin part.
 
-One check is worth doing once: in the Entra admin center open Enterprise applications, then Arvid, then Permissions. "Microsoft Cognitive Services" (`user_impersonation`), "Azure Storage" (`user_impersonation`) and "Microsoft Graph" (`openid`, `profile`, `email`, `offline_access`) should be listed with admin consent granted.
+One check is worth doing once: in the Entra admin center open Enterprise applications, then Arvid, then Permissions. "Microsoft Cognitive Services" (`user_impersonation`), "Azure Storage" (`user_impersonation`) and "Microsoft Graph" (`openid`, `profile`, `email`, `offline_access`) should be listed with admin consent granted. With `ai = false` the list has no "Microsoft Cognitive Services".
 
 ## 4. Who may sign in
 
-By default (`enforce_app_assignment = false`) every account in your tenant can sign in to the Arvid app, but only members of `Arvid users` can use the AI and write to the meeting storage: the others get `403` from Azure. This needs no extra licence.
+By default (`enforce_app_assignment = false`) every account in your tenant can sign in to the Arvid app, but only members of `Arvid users` can use the AI and read and write the team storage: the others get `403` from Azure. This needs no extra licence.
 
 With `enforce_app_assignment = true` only members of the group can sign in at all. This needs Microsoft Entra ID P1 or P2. Assignment does not reach people in groups nested inside `Arvid users`: add people to the group itself.
 
@@ -208,16 +219,18 @@ Conditional Access (for example "only from managed devices", or how often people
 
 ## 5. Give Arvid its settings
 
-Two files go to the people who use Arvid: `oauth-clients.json` from the admin part, and `ai.json` from the resource-group part. Write each from the part's own folder:
+Three files can go to the people who use Arvid: `team.json` (the team storage, see "The team file"), `oauth-clients.json` from the admin part, and `ai.json` from the resource-group part. With `ai = false` only `team.json` is handed out: people on Arvid accounts keep their account setup. Write each from the part's own folder:
 
 ```
 terraform -chdir=infra/azure/admin output -raw oauth_clients_json > oauth-clients.json
 terraform -chdir=infra/azure/resources output -raw ai_json > ai.json
 ```
 
+These two commands and the AI settings below apply with `ai = true`.
+
 Keep `-raw`: without it Terraform prints the JSON as a quoted, escaped string, and Arvid cannot read it.
 
-Each person opens Arvid, then Settings, then Account, and clicks **Import setup files…**. They pick both files in one go. Arvid shows where meetings will be processed and where they will be stored, and asks before saving. They click **Continue** and then **Sign in with Microsoft**. Settings, Account always shows where meetings go.
+Each person opens Arvid, then Settings, then Account, and clicks **Import setup files…**. They pick both files in one go. Arvid shows where meetings will be processed, and asks before saving. They click **Continue** and then **Sign in with Microsoft**. Settings, Account always shows where meetings go.
 
 Manual fallback: put the two files, named `ai.json` and `oauth-clients.json`, in Arvid's app-data folder. On a Mac that is `~/Library/Application Support/com.meenorah.arvid.open/`, and on Windows `%APPDATA%\com.meenorah.arvid.open\`. Example `oauth-clients.json`:
 
@@ -243,12 +256,7 @@ There is no secret: the app is a public client and signs in with PKCE. Example `
     }
   },
   "signIn": { "provider": "microsoft", "domain": "example.com" },
-  "meetingStorage": {
-    "vendor": "azure",
-    "account": "acmearvidmeetings",
-    "container": "meetings",
-    "audio": false
-  }
+  "teamMeetings": true
 }
 ```
 
@@ -256,7 +264,7 @@ There is no secret: the app is a public client and signs in with PKCE. Example `
 - `signIn` says how people sign in. `domain` is `org_domain`; Arvid shows it on the confirm screen.
 - `deployments.chat` is the chat model's deployment, named after `chat_model`. It is left out when `deploy_chat_model` is false.
 - `voiceLive` is live transcription. `endpoint` is the host the app opens a WebSocket to. `phraseList` comes from `phrase_list`: names and terms the transcription should get right. The language is not in the file: it comes from the meeting.
-- `meetingStorage` is the storage account and container that receive each finished meeting, at `https://<account>.blob.core.windows.net/<container>/`. `audio: false` is what the setup writes.
+- `teamMeetings` switches the team meetings on: Arvid then shows the Team meetings part in Settings, where the person connects the team storage with `team.json`. The setup writes `true`. A company on its own cloud that does not want team meetings sets it to `false` in the file it sends; printing the file again writes `true`, so change it again before you send it. A `meetingStorage` block in an `ai.json` still loads and has no effect.
 
 **Voice Live: what the app sets.** These values live in the app, not in `ai.json`:
 
@@ -270,11 +278,54 @@ Voice Live is built for voice assistants, so every session must name a model: th
 
 After a manual change, restart Arvid. You can print both files again at any time with the two `terraform output -raw` commands above, without the `> …` part.
 
-**Cloud-synced folders.** Arvid keeps each meeting in a folder on the person's computer, audio included. On a managed Windows PC the Documents folder is often moved into OneDrive, and on a Mac the iCloud "Desktop & Documents" setting does the same. The meetings folder, audio included, then also syncs to the company's OneDrive or to the person's iCloud, in addition to the storage account. Tell the people who install Arvid.
+**Cloud-synced folders.** Arvid keeps each meeting in a folder on the person's computer. On a managed Windows PC the Documents folder is often moved into OneDrive, and on a Mac the iCloud "Desktop & Documents" setting does the same. The meetings folder then also syncs to the company's OneDrive or to the person's iCloud, in addition to the team storage. Tell the people who install Arvid.
+
+### The team file
+
+`team.json` tells Arvid where the team's meetings are kept and which sign-in app reaches them. It holds no secret. It comes from the resource-group part and needs `app_client_id` (the admin part's `oauth_clients_json` shows it as the Microsoft `clientId`) and, if you want, `new_meetings`. In `infra/azure/resources`:
+
+```
+terraform output -raw team_json > team.json
+```
+
+Keep `-raw`, as above. `team.json` is in `.gitignore`. Send it to every person who uses Arvid. Each person opens Arvid, then Settings, then Team meetings, and clicks **Connect team storage…**. They pick `team.json`. Arvid shows the storage name, the directory the person signs in through and how new meetings will start, and asks before saving; they click **Continue** and then **Sign in to team storage**. Example `team.json` for the example values (`acme`, one app registration, one directory):
+
+```
+{
+  "team": {
+    "account": "acmearvidmeetings",
+    "clientId": "00000000-0000-0000-0000-000000000000",
+    "container": "meetings",
+    "newMeetings": "team",
+    "tenantId": "00000000-0000-0000-0000-000000000000",
+    "vendor": "azure"
+  }
+}
+```
+
+Terraform prints the same keys on one line.
+
+- `account` and `container` are the storage account and container that hold the team's meetings. Arvid builds `https://<account>.blob.core.windows.net/<container>/` itself.
+- `clientId` is the sign-in app of the admin part, and `tenantId` is your Entra directory. The person signs in with their work account of that directory.
+- `newMeetings` is `team` or `private` (`new_meetings`): what a new meeting is until its owner chooses. With `team`, a meeting started from the recording screen or the meeting-detected card goes to the team storage when it ends; with `private` it stays on the computer until the person shares it. A person can change it for one meeting at any time.
+
+With `ai = false` this is the only file you hand out. Arvid then shows team meetings when the person uses an Arvid account, or when the `ai.json` of their own AI setup says `"teamMeetings": true`.
+
+### The team link
+
+The same six values as `team.json` also come as one line, a link that a person pastes into Arvid or clicks. It holds no secret. In `infra/azure/resources`:
+
+```
+terraform output -raw team_link
+```
+
+The line starts `arvid://connect-team?vendor=azure&` and goes on with `account`, `container`, `tenantId`, `clientId` and `newMeetings`, the same values as in `team.json`. Every part is needed, so send the line whole, on one line, and do not change it.
+
+A person opens Arvid, then Settings, then Team meetings, pastes the line into **Paste link** and clicks **Use link**. Where a mail or a web page shows the line as a link, a click does the same. A Teams chat shows it as text: paste it. Arvid shows the same confirm screen as for `team.json` and saves nothing before **Continue**. A person who is already connected can send the link on to a colleague with **Copy link for a colleague**.
 
 ## 6. Test it
 
-Check the setup without the app. Sign in as someone in the group, then ask the chat model for one short answer (replace `acme-arvid-ai` with your AI resource name, and `gpt-5.6-terra` with your `chat_model`). The token is used inline and never saved:
+The chat-model check below is for `ai = true`. With `ai = false`, start at "Test the team storage". Check the setup without the app. Sign in as someone in the group, then ask the chat model for one short answer (replace `acme-arvid-ai` with your AI resource name, and `gpt-5.6-terra` with your `chat_model`). The token is used inline and never saved:
 
 ```
 az login --allow-no-subscriptions
@@ -285,7 +336,7 @@ curl -s -X POST \
   -d '{"model":"gpt-5.6-terra","messages":[{"role":"user","content":"Say OK."}]}'
 ```
 
-You should get a JSON answer that contains "OK". An answer with `401` and a token message means the sign-in is not for this tenant. `403` and "PermissionDenied" means the person is not in the group yet (a new member can take a few minutes, and a new role assignment up to five minutes). `404` and "DeploymentNotFound" means the deployment is not ready or is named differently: check the name in `ai_json`.
+You should get a JSON answer that contains "OK". An answer with `401` and a token message means the sign-in is not for this tenant. `403` and "PermissionDenied" means the person is not in the group yet (a role or group change can take up to about an hour and a half). `404` and "DeploymentNotFound" means the deployment is not ready or is named differently: check the name in `ai_json`.
 
 Test with a plain member of the group, not an administrator: an administrator can sign in even where a member would be stopped (for example "Need admin approval"). Keys are off, so a call with an old key must fail with `401`. Azure says switching keys off can take minutes, up to several hours, to reach every gateway.
 
@@ -315,19 +366,24 @@ You should see `Session ready, transcription model: mai-transcribe-2`, then `Tra
 
 Then test the app: import the setup files and sign in under Account in Settings. Start meeting is on once the settings name a Voice Live endpoint. Start a short meeting and talk: lines appear about half a second after each pause, as finished lines only (Azure sends no grey interim text). A setup without `deployments.chat` gives live text but no summary and no photo descriptions until the deployment is added.
 
-### Test the meeting storage
+### Test the team storage
 
-Check the storage without the app, with two made-up people: one in the group and one not. Sign in as the person in the group and upload a small file (replace `acmearvidmeetings` with your account name):
+Check the storage without the app, with two made-up people: one in the group and one not. Sign in as the person in the group (replace `acmearvidmeetings` with your account name), write a small file under that person's own sign-in name, list the container, read a file another member wrote (if there is one) and delete the test file:
 
 ```
 az login --allow-no-subscriptions --tenant <tenant id>
 echo "test" > test.txt
-az storage blob upload --auth-mode login --account-name acmearvidmeetings --container-name meetings --name test/test.txt --file test.txt
+az storage blob upload --auth-mode login --account-name acmearvidmeetings --container-name meetings --name <your sign-in name>/test.txt --file test.txt
+az storage blob list --auth-mode login --account-name acmearvidmeetings --container-name meetings --output table
+az storage blob download --auth-mode login --account-name acmearvidmeetings --container-name meetings --name <a colleague's file> --file read-back.txt
+az storage blob delete --auth-mode login --account-name acmearvidmeetings --container-name meetings --name <your sign-in name>/test.txt
 ```
 
-You should get a result with an `etag`. The same upload as a person who is not in the group must fail with `403`. An upload with `--auth-mode key` must fail too, because shared keys are off. The group's role does not allow reading, so a download as that person fails with `403`: that is intended. Uploading to the same name a second time (add `--overwrite`) keeps the first version for 30 days: in the portal open the container, show deleted blobs, and restore. Nobody holds a data role by default (keys are off, and Owner has no data actions), so to restore first give yourself "Storage Blob Data Contributor" on the storage account, and remove it afterwards. The uploads show in the workspace as `StorageWrite` rows (see "Usage and cost").
+The upload returns an `etag`; the list, the read of another member's file (if the container holds one) and the delete all work: that is what the team role allows. The same calls as a person who is not in the group must fail with `403`, and any call with `--auth-mode key` must fail too, because shared keys are off. The calls show in the workspace as `StorageRead`, `StorageWrite` and `StorageDelete` rows (see "Usage and cost").
 
-Then check it from Arvid. As the person in the group, with the settings imported and signed in, record a short meeting and stop it. Its folder goes up as `<the person's email>/<meeting folder>/`: `meeting.json`, the transcript, the notes, the summaries, the photo descriptions (`visual.txt`) and the photos, the audio only when `meetingStorage.audio` is true, and last a small marker file, `storage-sync.json`, that records what went up. The person cannot read the storage, so look in the workspace: `StorageBlobLogs | where OperationName == "PutBlob" | project TimeGenerated, RequesterUpn, Uri, StatusCode` lists each upload and who made it (rows can take up to two hours). To see the files themselves, give yourself "Storage Blob Data Reader" on the storage account, open the container in the portal (a new role can take a few minutes to work), and remove the role afterwards.
+Then check it from Arvid. As the person in the group, with `team.json` imported and signed in to the team storage, record a short meeting that starts as Team and stop it. Its folder goes up as `<sign-in name>/<meeting folder>/`: `meeting.json`, the transcript, the notes, the summaries, the photo descriptions (`visual.txt`) and the photos, and last a small marker file, `storage-sync.json`, that records what went up. No sound file goes up. Look in the container, in the portal or with `az storage blob list`, as a member of the group (see below). Then open the meeting's page and click **Make private**: Arvid deletes the folder from the storage, the marker first, and the storage log shows the deletes: `StorageBlobLogs | where OperationName == "DeleteBlob" | project TimeGenerated, RequesterUpn, Uri, StatusCode` (rows can take up to two hours).
+
+To look at the files, in the portal or with the CLI, add yourself to the group, and take yourself out of it afterwards. It can take up to about an hour and a half before it works. Only members of the group can open the files: keys are off, and Owner cannot open them.
 
 ## Adding and removing people
 
@@ -338,7 +394,36 @@ az ad group member add --group "Arvid users" --member-id <the person's object id
 az ad group member remove --group "Arvid users" --member-id <the person's object id>
 ```
 
-No script run is needed. The person's object id is in the Entra admin center under Users. A removal reaches Azure within minutes; a token the person already holds works until it expires (about an hour).
+No script run is needed. The person's object id is in the Entra admin center under Users.
+
+**Joining.** A new member reads the whole history of the team's meetings once Arvid has fetched it. Access can take up to about an hour and a half to reach a new member. Until then Arvid shows that the person is not let in yet and tries again.
+
+**Leaving.** The person keeps access until their sign-in is renewed, up to about an hour and a half. The person's computer removes its copy of the team's meetings at a later fetch, once it sees the refusal again an hour or more after the first. A computer that never opens Arvid again keeps its copy, as with mail. The person's own meetings stay in the storage until you remove them (see "Remove a person's meetings").
+
+## The team storage
+
+### What a member can do
+
+Every member of the group can, with Arvid, share a meeting, read the team's meetings and take back their own. With other tools than Arvid (the Azure CLI, a storage explorer, a script) any member can also:
+
+- copy everything in the container, history included;
+- overwrite or delete a colleague's files;
+- write files under a colleague's name;
+- list deleted names and dates for 30 days.
+
+The storage keeps overwritten and deleted content for 30 days (soft delete), and versioning is off, so a deleted meeting is gone after that time. The storage log shows who did what.
+
+"Recorded by" in Arvid is where a meeting was found in the storage. It is a label, not a proof: someone with other tools can write a folder under another name.
+
+When a person takes a meeting back with **Make private**, Arvid deletes it from the team storage, and colleagues' Arvid drops it at its next fetch.
+
+### Delete a meeting for good
+
+For a request from the person, or under the law. Add yourself to the group (it can take up to about an hour and a half before it works), delete the folder `<sign-in name>/<meeting folder>/` in the container (the marker file `storage-sync.json` first), and take yourself out of the group. The meeting is gone from the storage after 30 days and from every computer at its next fetch. The recorder's own copy on their computer is theirs to delete.
+
+### Remove a person's meetings
+
+A person who left, or who disconnected, keeps their meetings in the storage. To remove them, delete their folder under their sign-in name, with the same steps as for one meeting: add yourself to the group (it can take up to about an hour and a half before it works), delete `<sign-in name>/` (each meeting's marker first), and take yourself out of the group.
 
 ## Usage and cost
 
@@ -413,7 +498,7 @@ Azure's own metrics (Monitor, then Metrics, on the AI resource) show chat tokens
 
 **A storage account name error.** Storage account names are unique across all of Azure and are 3 to 24 lowercase letters and digits. Set `storage_account_name`.
 
-**A person gets `403` from the AI or the storage.** They are not in the group, or the role has not reached them yet. Wait five minutes.
+**A person gets `403` from the AI or the storage.** They are not in the group, or the change has not reached them yet. A role or group change can take up to about an hour and a half.
 
 ## Switching off
 
@@ -425,7 +510,7 @@ terraform -chdir=infra/azure/admin state rm azuread_service_principal.storage
 terraform -chdir=infra/azure/admin destroy -var-file="<private folder>/admin.tfvars"
 ```
 
-- The resource-group destroy removes the resource group's lock first, then the AI resource and its deployments, the storage account and the meetings in it, the usage log, the budget and the roles. Copy the meetings out of the storage first if you want to keep them. Nobody holds a data role by default (keys are off, and Owner has no data actions), so first give yourself "Storage Blob Data Reader" on the storage account, and remove it afterwards. The AI resource is purged on destroy, so its name is free again at once. The usage log workspace stays soft-deleted for 14 days: applying again with the same name brings it back with its old data. To remove it for good: set `lock_resource_group = false` and apply, run `az monitor log-analytics workspace delete --force true --yes --resource-group <company>-arvid --workspace-name <company>-arvid-logs`, then destroy.
+- The resource-group destroy removes the resource group's lock first, then the AI resource and its deployments, the storage account and the meetings in it, the usage log, the budget and the roles. Copy the meetings out of the storage first if you want to keep them. Only members of the group can open the files (keys are off, and Owner cannot open them), so first add yourself to the group (it can take up to about an hour and a half before it works), and take yourself out of it afterwards. The AI resource is purged on destroy, so its name is free again at once. The usage log workspace stays soft-deleted for 14 days: applying again with the same name brings it back with its old data. To remove it for good: set `lock_resource_group = false` and apply, run `az monitor log-analytics workspace delete --force true --yes --resource-group <company>-arvid --workspace-name <company>-arvid-logs`, then destroy.
 - The admin destroy removes the resource group (it must be empty by then), the group, the app registration and the tenant-wide consent. Resource providers stay registered.
 - To keep the AI but remove the lock, set `lock_resource_group = false` in the resource-group part and apply, or delete the lock in the portal (resource group, Locks).
 - The `state rm` line keeps the Azure Storage service principal out of the destroy: it is Microsoft's, shared by the whole tenant, and destroying it would remove every app's consent to Azure Storage.

@@ -3,6 +3,9 @@ import type { MessageKey, Translate } from "@/shell/services";
 import { kindKey } from "../lib/format";
 import type { Kind } from "../lib/types";
 import type { FilterState, ListSort, Order, SearchSort } from "../lib/params";
+import { WHOSE, type Whose } from "../lib/whose";
+
+const WHOSE_WORDS: Record<Whose, MessageKey> = { mine: "meetings.whose.mine", team: "meetings.whose.team", all: "meetings.whose.all" };
 
 const LABEL = " text-xs font-medium text-muted-foreground";
 const CONTROL =
@@ -47,8 +50,11 @@ function Box({ label, checked, onChange }: { label: string; checked: boolean; on
 }
 
 export function Filters({
-  sounds = false, t, filters, onFilters, sort, order, onSort, onOrder, searching, searchSort, onSearchSort,
+  sounds = false, t, filters, onFilters, sort, order, onSort, onOrder, searching, searchSort, onSearchSort, whose, onWhose,
 }: {
+  /** Whose meetings show; the select is drawn only when both are given (the team's meetings show). */
+  whose?: Whose;
+  onWhose?: (w: Whose) => void;
   /** Recordings can be added here, so an uploaded one has its own name. */
   sounds?: boolean;
   t: Translate;
@@ -66,6 +72,13 @@ export function Filters({
   return (
     <div role="group" aria-label={t("meetings.filters.label")} className="flex flex-col gap-2 border-b border-border/70 pb-4">
       <div className="flex flex-wrap items-end gap-3">
+        {whose !== undefined && onWhose !== undefined && (
+          <Field label={t("meetings.whose.label")} width="w-[132px]">
+            <select className={CONTROL} value={whose} onChange={(e) => onWhose(e.target.value as Whose)}>
+              {WHOSE.map((w) => <option key={w} value={w}>{t(WHOSE_WORDS[w])}</option>)}
+            </select>
+          </Field>
+        )}
         <Field label={t("meetings.filters.from")} width="w-[132px]">
           <input type="date" className={CONTROL} value={filters.from} onChange={(e) => set({ from: e.target.value })} />
         </Field>

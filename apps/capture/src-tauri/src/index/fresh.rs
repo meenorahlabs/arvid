@@ -13,12 +13,13 @@ use super::commands::SCAN_WAIT;
 use super::supervisor::{lock, Supervisor};
 use super::{IndexError, IndexState, SupState, INTERNAL, RESTARTING};
 
-/// Why a fresh scan was asked; its log word is `launch`, `meeting_end` or `assistant_notes`.
+/// Why a fresh scan was asked; its log word is `launch`, `meeting_end`, `assistant_notes` or `team`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Why {
     Launch,
     MeetingEnd,
     AssistantNotes,
+    Team,
 }
 
 impl Why {
@@ -27,6 +28,7 @@ impl Why {
             Why::Launch => "launch",
             Why::MeetingEnd => "meeting_end",
             Why::AssistantNotes => "assistant_notes",
+            Why::Team => "team",
         }
     }
 }
@@ -110,6 +112,12 @@ pub(crate) fn fresh_scan_call(sup: Option<&Arc<Supervisor>>, label: &str) -> Res
     }
     let Some(sup) = sup else { return Err(IndexError::new(RESTARTING, "restarting")) };
     Ok(sup.fresh_scan(Why::MeetingEnd))
+}
+
+/// The team area's ask, after a fetch changed it; `None` before setup.
+pub(crate) fn team_scan(app: &AppHandle) -> Option<Fresh> {
+    let sup = app.try_state::<IndexState>().and_then(|s| s.get().cloned())?;
+    Some(sup.team_changed())
 }
 
 #[tauri::command]

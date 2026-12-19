@@ -6,6 +6,8 @@ import { formatDate, formatLength, hitLabel, shownName } from "../lib/format";
 import { splitMarks } from "../lib/snippet";
 import type { Hit, SearchResult } from "../lib/types";
 import type { PageTarget } from "./MeetingPage";
+import { markOf } from "./MeetingList";
+import { TeamMark } from "./TeamMark";
 
 export const HITS_SHOWN = 3;
 
@@ -32,7 +34,11 @@ function Passage({ hit, t, locale }: { hit: Hit; t: Translate; locale: Locale })
   );
 }
 
-export function Hits({ result, t, locale, onOpen }: { result: SearchResult; t: Translate; locale: Locale; onOpen: (id: string, target: PageTarget | null) => void }) {
+export function Hits({ result, t, locale, onOpen, shared }: {
+  result: SearchResult; t: Translate; locale: Locale; onOpen: (id: string, target: PageTarget | null) => void;
+  /** The person's own meetings Rust names as shared with the team. */
+  shared?: ReadonlySet<string>;
+}) {
   const { hits, near } = result;
   if (hits.length === 0 && near.length === 0) return <p className="px-1 text-sm text-muted-foreground">{t("meetings.hits.none")}</p>;
   return (
@@ -41,11 +47,12 @@ export function Hits({ result, t, locale, onOpen }: { result: SearchResult; t: T
         <ul aria-label={t("meetings.hits.label")} className="flex flex-col gap-3.5">
           {hits.map((g) => {
             const more = g.more + Math.max(0, g.passages.length - HITS_SHOWN);
+            const who = markOf(g.meeting, shared);
             return (
               <li key={g.meeting.id} className="rounded-[10px] border border-border/70 bg-card p-1.5">
                 <button type="button" onClick={() => onOpen(g.meeting.id, null)} className={`${BUTTON} flex flex-col gap-0.5`}>
                   <span className="line-clamp-3 text-sm font-medium text-foreground [overflow-wrap:anywhere]">{shownName(g.meeting)}</span>
-                  <span className="text-xs text-muted-foreground">{formatDate(g.meeting.date, locale)} · {formatLength(g.meeting.length_s, t)}</span>
+                  <span className="text-xs text-muted-foreground">{who && <TeamMark who={who} t={t} />}{formatDate(g.meeting.date, locale)} · {formatLength(g.meeting.length_s, t)}</span>
                 </button>
                 <ul className="mt-0.5 flex flex-col">
                   {g.passages.slice(0, HITS_SHOWN).map((p) => (

@@ -249,7 +249,7 @@ pub(crate) fn admitted<'a, T>(
 }
 
 /// One file: a temporary file in the same folder (mode 0600), then a rename over the target.
-fn write_one(dir: &Path, name: &str, text: &str) -> std::io::Result<()> {
+pub(crate) fn write_one(dir: &Path, name: &str, text: &str) -> std::io::Result<()> {
     use std::io::Write;
     let tmp = dir.join(format!(".{name}.tmp"));
     let _ = std::fs::remove_file(&tmp);   // a leftover keeps its old mode if reused: start from a new file

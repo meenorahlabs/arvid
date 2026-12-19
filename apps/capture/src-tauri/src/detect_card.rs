@@ -27,9 +27,9 @@ use crate::identity;
 /// and the `label` in `src/shell/windows.ts`.
 pub const CARD_LABEL: &str = "detect";
 
-/// Logical points. The webview lays itself out to this box (detect-card CSS).
+/// Logical points. The webview lays itself out to this box (detect-card CSS): the card's three lines of words and its row of buttons.
 const WIDTH: f64 = 360.0;
-const HEIGHT: f64 = 116.0;
+const HEIGHT: f64 = 132.0;
 /// From the work area's top and right edges — under the menu bar, where a banner sits.
 const MARGIN: f64 = 12.0;
 

@@ -333,4 +333,20 @@ describe("shell/module import boundary", () => {
       expect(callsUseShell(source), JSON.stringify(source)).toBe(calls);
     }
   });
+
+  // The code the modules share (src/lib, src/components) imports no module: Meetings reaches "Open in…" through them,
+  // so a shared file that imported Capture would carry Capture into Meetings around rule 2.
+  it("the code the modules share, under src/lib and src/components, imports nothing from a module", () => {
+    const shared = [...collectSources(path.join(SRC, "lib")), ...collectSources(path.join(SRC, "components"))];
+    expect(shared.length).toBeGreaterThanOrEqual(1);
+    const found: string[] = [];
+    for (const file of shared) {
+      const rel = srcRelative(file);
+      for (const spec of importSpecifiers(fs.readFileSync(file, "utf8"))) {
+        const target = resolveLocal(rel, spec);
+        if (target !== null && MODULE_RE.test(target)) found.push(`src/${rel} imports "${spec}"`);
+      }
+    }
+    expect(found).toEqual([]);
+  });
 });

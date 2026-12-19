@@ -23,6 +23,7 @@ variables {
   company             = "acme"
   budget_amount       = 200
   budget_emails       = ["it@example.com"]
+  app_client_id       = "33333333-3333-3333-3333-333333333333"
 }
 
 run "plans_with_the_required_inputs" {
@@ -65,6 +66,10 @@ run "storage_account_has_keys_off_and_is_private" {
     condition     = azurerm_storage_account.meetings.blob_properties[0].delete_retention_policy[0].days == 30 && azurerm_storage_account.meetings.blob_properties[0].container_delete_retention_policy[0].days == 30
     error_message = "Blob and container soft delete are 30 days."
   }
+  assert {
+    condition     = azurerm_storage_account.meetings.blob_properties[0].versioning_enabled != true
+    error_message = "Versioning stays off: with it on, any member could bring back a deleted file by copying an old version."
+  }
 }
 
 run "container_is_private" {
@@ -76,42 +81,11 @@ run "container_is_private" {
   }
 }
 
-run "custom_role_has_exactly_the_two_write_data_actions" {
-  command = plan
-
-  assert {
-    condition     = azurerm_role_definition.meetings_writer.name == "Arvid meetings writer (acme)"
-    error_message = "The role name carries the company."
-  }
-  assert {
-    condition = (
-      length(azurerm_role_definition.meetings_writer.permissions) == 1 &&
-      toset(azurerm_role_definition.meetings_writer.permissions[0].data_actions) == toset([
-        "Microsoft.Storage/storageAccounts/blobServices/containers/blobs/write",
-        "Microsoft.Storage/storageAccounts/blobServices/containers/blobs/add/action",
-      ])
-    )
-    error_message = "Exactly write and add: no read, list or delete."
-  }
-  assert {
-    condition     = length(azurerm_role_definition.meetings_writer.permissions[0].actions) == 0
-    error_message = "No control-plane actions."
-  }
-  assert {
-    condition     = azurerm_role_definition.meetings_writer.scope == data.azurerm_resource_group.arvid.id && azurerm_role_definition.meetings_writer.assignable_scopes[0] == data.azurerm_resource_group.arvid.id
-    error_message = "Scope and assignable scope are the resource group."
-  }
-  assert {
-    condition     = azurerm_role_assignment.meetings_writer.principal_id == "11111111-1111-1111-1111-111111111111" && azurerm_role_assignment.meetings_writer.principal_type == "Group"
-    error_message = "The group gets the role as a Group."
-  }
-}
-
 run "ai_role_keeps_principal_type_group" {
   command = plan
 
   assert {
-    condition     = azurerm_role_assignment.group_ai_user.principal_type == "Group"
+    condition     = one(azurerm_role_assignment.group_ai_user[*]).principal_type == "Group"
     error_message = "The AI role is for a Group."
   }
 }
@@ -224,15 +198,53 @@ run "no_budget_emails_is_refused" {
   expect_failures = [var.budget_emails]
 }
 
-run "ai_json_carries_the_meeting_storage_block" {
+run "ai_json_has_team_meetings_and_no_meeting_storage" {
   command = plan
 
   assert {
-    condition     = jsondecode(output.ai_json).meetingStorage == { vendor = "azure", account = "acmearvidmeetings", container = "meetings", audio = false }
-    error_message = "meetingStorage is part of ai_json."
+    condition = output.ai_json == jsonencode({
+      vendor = "azure"
+      azure = {
+        endpoint    = "https://acme-arvid-ai.services.ai.azure.com"
+        region      = "swedencentral"
+        scope       = "https://cognitiveservices.azure.com/.default"
+        deployments = { chat = "gpt-5.6-terra" }
+        voiceLive = {
+          endpoint   = "wss://acme-arvid-ai.services.ai.azure.com/voice-live/realtime"
+          phraseList = []
+        }
+      }
+      signIn       = { provider = "microsoft", domain = "example.com" }
+      teamMeetings = true
+    })
+    error_message = "ai_json keeps its shape, prints no meetingStorage, and carries \"teamMeetings\": true as a JSON boolean."
   }
+}
+
+run "ai_json_without_a_chat_model_and_with_a_phrase_list" {
+  command = plan
+
+  variables {
+    deploy_chat_model = false
+    phrase_list       = ["Acme", "Arvid"]
+  }
+
   assert {
-    condition     = jsondecode(output.ai_json).vendor == "azure" && jsondecode(output.ai_json).signIn.domain == "example.com"
-    error_message = "Today's shape stays."
+    condition = output.ai_json == jsonencode({
+      vendor = "azure"
+      azure = {
+        endpoint    = "https://acme-arvid-ai.services.ai.azure.com"
+        region      = "swedencentral"
+        scope       = "https://cognitiveservices.azure.com/.default"
+        deployments = {}
+        voiceLive = {
+          endpoint   = "wss://acme-arvid-ai.services.ai.azure.com/voice-live/realtime"
+          phraseList = ["Acme", "Arvid"]
+        }
+      }
+      signIn       = { provider = "microsoft", domain = "example.com" }
+      teamMeetings = true
+    })
+    error_message = "Without the chat model deployments is empty; the phrase list is printed; teamMeetings is true."
   }
 }

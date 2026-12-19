@@ -103,7 +103,13 @@ pub async fn index_settings_get(app: AppHandle, window: tauri::Window) -> Result
 #[tauri::command]
 pub async fn index_settings_set(app: AppHandle, window: tauri::Window, enabled: bool) -> Result<IndexSettings, IndexError> {
     let (sup, label) = (current(&app), window.label().to_string());
-    blocking(move || settings_set(sup.as_ref(), &label, enabled, |on| save_enabled(&app, on))).await
+    let held = app.clone();
+    let answer = blocking(move || settings_set(sup.as_ref(), &label, enabled, |on| save_enabled(&app, on))).await;
+    if answer.is_ok() {
+        // Spawned, so Settings never waits on a running pass.
+        tauri::async_runtime::spawn(async move { crate::team_area::run::index_switched(&held, enabled).await });
+    }
+    answer
 }
 
 #[tauri::command]

@@ -235,7 +235,7 @@ describe("PanelView", () => {
     expect(onShowMain).toHaveBeenCalledTimes(1);
     expect(onMoveDisplay).not.toHaveBeenCalled();
 
-    fireEvent.click(screen.getByRole("button", { name: /move to other display/i }));
+    fireEvent.click(screen.getByRole("button", { name: /back to the screen edge/i }));
     expect(onMoveDisplay).toHaveBeenCalledTimes(1);
     expect(onShowMain).toHaveBeenCalledTimes(1);
   });
@@ -247,7 +247,7 @@ describe("PanelView", () => {
     // and "Show Arvid" is the recovery the operator reaches for.
     const show = screen.getByRole("button", { name: /show arvid/i }) as HTMLButtonElement;
     const move = screen.getByRole("button", {
-      name: /move to other display/i,
+      name: /back to the screen edge/i,
     }) as HTMLButtonElement;
     expect(show.disabled).toBe(false);
     expect(move.disabled).toBe(false);
@@ -267,7 +267,7 @@ describe("PanelView", () => {
     setup({ snapshot: null });
     expect(screen.queryByRole("button", { name: /show arvid/i })).toBeNull();
     expect(
-      screen.queryByRole("button", { name: /move to other display/i }),
+      screen.queryByRole("button", { name: /back to the screen edge/i }),
     ).toBeNull();
     expect(screen.queryAllByRole("tab").length).toBe(0);
   });
@@ -691,5 +691,24 @@ describe("PanelView — recording notice", () => {
   it("lets the recording notice wrap instead of cutting it", () => {
     setup({ snapshot: snap({ phase: "live" }) });
     expect(screen.getByText(NOTICE).className).not.toMatch(/truncate/);
+  });
+});
+
+describe("PanelView — who sees the meeting", () => {
+  it("shows Team and Private only while main sends the running meeting's choice; a press asks main, and both are dead while stale", () => {
+    const onTeam = vi.fn();
+    setup({ onTeam });
+    expect(screen.queryByRole("group", { name: "Who sees this meeting" })).toBeNull();
+    cleanup();
+    setup({ snapshot: snap({ team: "team" }), onTeam });
+    expect(screen.getByRole("group", { name: "Who sees this meeting" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Team" }).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByRole("button", { name: "Private" }).getAttribute("aria-pressed")).toBe("false");
+    fireEvent.click(screen.getByRole("button", { name: "Private" }));
+    expect(onTeam).toHaveBeenCalledWith("private");
+    cleanup();
+    setup({ snapshot: snap({ team: "team" }), onTeam, stale: true });
+    expect((screen.getByRole("button", { name: "Private" }) as HTMLButtonElement).disabled, "main is out of reach").toBe(true);
+    expect(onTeam).toHaveBeenCalledTimes(1);
   });
 });

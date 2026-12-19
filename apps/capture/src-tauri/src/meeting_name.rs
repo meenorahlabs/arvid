@@ -25,7 +25,7 @@ const FILE: &str = "meeting.json";
 const TEMP: &str = "meeting.json.tmp";
 const RENAME_TRIES: usize = 5;
 const RENAME_WAIT: Duration = Duration::from_millis(100);
-static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+pub(crate) static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Refused {
@@ -34,6 +34,8 @@ pub(crate) enum Refused {
     Damaged,
     Newer,
     BadName,
+    BadVisibility,
+    NoTeam,
     Failed,
 }
 
@@ -46,6 +48,8 @@ impl Refused {
             Refused::Damaged => "damaged",
             Refused::Newer => "newer",
             Refused::BadName => "bad_name",
+            Refused::BadVisibility => "bad_visibility",
+            Refused::NoTeam => "no_team",
             Refused::Failed => "failed",
         }
     }
@@ -58,7 +62,7 @@ pub(crate) struct Steps<'a> {
 }
 
 /// meeting.json of a meeting: its folder is one plain name directly in `events`, the file a regular file (never a link).
-fn read_details(events: &Path, id: &str) -> Result<(PathBuf, PathBuf, Vec<u8>, fs::Permissions), Refused> {
+pub(crate) fn read_details(events: &Path, id: &str) -> Result<(PathBuf, PathBuf, Vec<u8>, fs::Permissions), Refused> {
     let folder = resolve_folder(events, id).map_err(|_| Refused::NoDetails)?;
     let path = folder.join(FILE);
     let meta = fs::symlink_metadata(&path).map_err(|_| Refused::NoDetails)?;
@@ -97,7 +101,7 @@ pub(crate) fn set_name_with(events: &Path, id: &str, name: &str, steps: &Steps) 
     done
 }
 
-fn write_over(temp: &Path, path: &Path, old: &[u8], new: &[u8], perms: &fs::Permissions, steps: &Steps) -> Result<(), Refused> {
+pub(crate) fn write_over(temp: &Path, path: &Path, old: &[u8], new: &[u8], perms: &fs::Permissions, steps: &Steps) -> Result<(), Refused> {
     let failed = |_: io::Error| Refused::Failed;
     if fs::symlink_metadata(temp).is_ok() {
         fs::remove_file(temp).map_err(failed)?;
@@ -130,7 +134,7 @@ fn write_over(temp: &Path, path: &Path, old: &[u8], new: &[u8], perms: &fs::Perm
     Err(Refused::Failed)
 }
 
-fn main_window_only(label: &str) -> Result<(), Refused> {
+pub(crate) fn main_window_only(label: &str) -> Result<(), Refused> {
     if label == MAIN_LABEL { Ok(()) } else { Err(Refused::WrongWindow) }
 }
 
@@ -144,7 +148,7 @@ pub(crate) fn set_for(label: &str, events: &Path, id: &str, name: &str) -> Resul
     set_name(events, id, name)
 }
 
-fn events_of(window: &Window) -> Result<PathBuf, Refused> {
+pub(crate) fn events_of(window: &Window) -> Result<PathBuf, Refused> {
     let docs = window.app_handle().path().document_dir().map_err(|_| Refused::Failed)?;
     Ok(events_dir(&docs, identity::BUILD))
 }

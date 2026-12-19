@@ -36,7 +36,11 @@ pub const CAPABILITIES_KEY: &str = "io.modelcontextprotocol/clientCapabilities";
 pub const SERVER_KEY: &str = "io.modelcontextprotocol/serverInfo";
 /// How long a modern `server/discover` and `tools/list` answer may be kept (one hour), and by whom.
 pub const TTL_MS: u64 = 3_600_000;
-pub const CACHE_SCOPE: &str = "public";
+/// `private` where the build's team line is on, since the list and the instructions then follow this computer's index;
+/// `public` where it is off, since they are then the same for every person with this build.
+pub fn cache_scope() -> &'static str {
+    if team_on() { "private" } else { "public" }
+}
 /// The most bytes the text of one tool answer has (a picture's image block is not counted).
 pub const MAX_TEXT_BYTES: usize = 20_000;
 /// The largest picture `get_picture` sends as an image: the door's own constant, written here again on purpose.
@@ -77,12 +81,36 @@ pub fn listed_tools() -> Vec<&'static str> {
     TOOLS.iter().copied().filter(|t| notes_on() || !NOTE_TOOLS.contains(t)).collect()
 }
 
-/// The golden list as this build answers `tools/list`.
-pub fn listed() -> Value {
+/// Whether this build has team meetings: the line `TEAM_MEETINGS=on` in its edition's settings file, read here apart
+/// from the helper's own reader.
+pub fn team_on() -> bool {
+    let name = if option_env!("ARVID_EDITION") == Some("staging") { "staging" } else { "production" };
+    let path = format!("{}/../settings/{name}.settings", env!("CARGO_MANIFEST_DIR"));
+    let text = fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path}: {e}"));
+    text.lines().any(|l| l.trim_end_matches('\r') == "TEAM_MEETINGS=on")
+}
+
+/// The golden list as this build's door answers `tools/list` in team mode (`team` true: the line on and the index's
+/// team folder there) or outside it: without the note tools when `notes_on` is false, and without the `whose` input
+/// outside team mode.
+pub fn listed_for(team: bool) -> Value {
     let mut g: Value = serde_json::from_str(include_str!("../golden/tools_list.json")).unwrap();
     let on = notes_on();
     g["tools"].as_array_mut().unwrap().retain(|t| on || !NOTE_TOOLS.iter().any(|n| t["name"] == *n));
+    if !team {
+        for t in g["tools"].as_array_mut().unwrap() {
+            if let Some(p) = t["inputSchema"]["properties"].as_object_mut() {
+                p.remove("whose");
+            }
+        }
+    }
     g
+}
+
+/// The golden list as this build's door answers `tools/list` over an index with no team folder, as every fixture but
+/// the team ones is.
+pub fn listed() -> Value {
+    listed_for(false)
 }
 
 /// Now, in ms since 1970.
@@ -105,7 +133,7 @@ pub const FIELDS: [(&str, &[&str]); 7] = [
         &[
             "index_updated", "events_folder", "unreadable_meetings", "total", "meetings", "next_cursor", "cut", "meeting_id",
             "title", "topic", "date",
-            "length_min", "kind", "people", "photos", "screenshots",
+            "length_min", "kind", "people", "photos", "screenshots", "recorded_by", "team_fetched_at",
         ],
     ),
     (
@@ -114,7 +142,7 @@ pub const FIELDS: [(&str, &[&str]); 7] = [
             "index_updated", "events_folder", "unreadable_meetings", "meetings", "meeting_id", "title", "topic", "date", "length_min",
             "people", "hits",
             "source", "file", "lines", "at", "speaker", "text", "more_hits", "close_spellings", "hit",
-            "meetings_with_hits", "dropped_words", "cut",
+            "meetings_with_hits", "dropped_words", "cut", "recorded_by", "team_fetched_at",
         ],
     ),
     (
@@ -123,25 +151,28 @@ pub const FIELDS: [(&str, &[&str]); 7] = [
             "index_updated", "unreadable_meetings", "meeting_id", "title", "date", "length_min", "ended", "kind", "topic",
             "references",
             "people", "name", "role", "folder", "files", "source", "lang", "pictures", "file", "description", "bytes",
-            "photos", "screenshots", "summaries", "text", "summaries_cut", "cut",
+            "photos", "screenshots", "summaries", "text", "summaries_cut", "cut", "recorded_by", "team_fetched_at",
         ],
     ),
     (
         "read_meeting",
-        &["meeting_id", "title", "date", "file", "source", "from_line", "to_line", "total_lines", "lines", "next_from_line"],
+        &[
+            "meeting_id", "title", "date", "file", "source", "from_line", "to_line", "total_lines", "lines", "next_from_line",
+            "recorded_by", "team_fetched_at",
+        ],
     ),
     (
         "get_picture",
         &[
             "meeting_id", "title", "date", "file", "kind", "description", "bytes", "mime_type", "path", "reason", "message",
-            "preview", "preview_bytes",
+            "preview", "preview_bytes", "recorded_by", "team_fetched_at",
         ],
     ),
     (
         "get_running_meeting",
         &[
-            "running", "meeting_id", "title", "started", "folder", "starting", "latest", "date", "ended", "index_updated",
-            "unreadable_meetings",
+            "running", "meeting_id", "title", "started", "folder", "starting", "notes", "notes_cut", "latest", "date", "ended",
+            "index_updated", "unreadable_meetings",
         ],
     ),
     ("add_assistant_note", &["saved", "meeting_id", "title", "entry"]),
@@ -167,7 +198,7 @@ pub const ERROR_CODES: [&str; 14] = [
 
 pub const NO_INDEX: &str = "Arvid has not built its meeting index on this computer, or this Arvid keeps it elsewhere. Open Arvid once, or use the line in Arvid's Settings.";
 pub const INDEX_OLDER: &str = "Arvid's index is from an older Arvid. Open Arvid once so it updates the index.";
-pub const INDEX_NEWER: &str = "Arvid was updated after this session started. Start a new session.";
+pub const INDEX_NEWER: &str = "Arvid was updated after this app started Arvid's tools. Quit the app completely (not just this chat) and open it again.";
 pub const NOT_ARVID_INDEX: &str = "This file is not Arvid's meeting index. Open Arvid once, or use the line in Arvid's Settings.";
 pub const INDEX_BUSY: &str = "Arvid is updating its index. Ask again in a moment.";
 pub const INDEX_DAMAGED: &str = "Arvid's index could not be read. Open Arvid; it repairs the index by itself.";

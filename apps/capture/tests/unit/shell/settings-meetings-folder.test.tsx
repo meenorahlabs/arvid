@@ -28,7 +28,7 @@ const modalProps = () => ({
 describe("Settings: where the meetings are", () => {
   it("shows 'Meetings are saved in: <path>' and Open folder, which opens once", () => {
     const open = vi.fn();
-    render(<SettingsModal {...modalProps()} meetingsFolder={{ text: "~/Documents/Arvid", open }} />);
+    render(<SettingsModal {...modalProps()} section="meetings" meetingsFolder={{ text: "~/Documents/Arvid", open }} />);
     expect(screen.getByText("Meetings are saved in: ~/Documents/Arvid")).not.toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Open folder" }));
     expect(open).toHaveBeenCalledTimes(1);

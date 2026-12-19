@@ -52,14 +52,21 @@ import { useCamera } from "@/modules/capture/hooks/useCamera";
 import { useScreenshot } from "@/modules/capture/hooks/useScreenshot";
 import { useScreenshotShortcut } from "@/modules/capture/hooks/useScreenshotShortcut";
 import { usePanelHide } from "@/modules/capture/hooks/usePanelHide";
+import { useOpenInLinks } from "@/modules/capture/hooks/useOpenInLinks";
+import { useLiveNotes } from "@/modules/capture/hooks/useLiveNotes";
+import { derivePhase } from "@/modules/capture/lib/panelBridge";
+import { assistantEntries } from "@/modules/capture/lib/noteSheet";
 import { visualsProvenance } from "@/modules/capture/lib/visualContext";
 import { stopAtLimit } from "@/modules/capture/lib/credits";
 import { useCalendarLink } from "@/modules/capture/hooks/useCalendarLink";
 import {
-  SCREENSHOTS_READ, makeDescribeImage, armOwnCredits, noCreditsToStart, notConnectedToStart, openAccountBilling, payerRefusedStart, resetVisionLatch, useAccountBalance, useAccountFolder, useEventStream, useOwnCreditsHeld, usePipelineReady, useRelayConnection, visionDisabled, useAccountStart, useAddedFiles,
+  SCREENSHOTS_READ, SETTINGS_SECTION, makeDescribeImage, armOwnCredits, noCreditsToStart, notConnectedToStart, openAccountBilling, payerRefusedStart, resetVisionLatch, useAccountBalance, useAccountFolder, useEventStream, useOwnCreditsHeld, usePipelineReady, useRelayConnection, visionDisabled, useAccountStart, useAddedFiles,
 } from "./pipelineSeam";
 import { useMeetingStamp } from "@/modules/capture/hooks/useMeetingStamp";
 import { stampOf } from "@/lib/meetingStamp";
+import { useTeamChoice } from "@/modules/capture/hooks/useTeamChoice";
+import { useSheetState } from "@/modules/capture/hooks/useSheetState";
+import { useTeamView } from "@/lib/teamView";
 import { useNotesSave, type NoteEntry } from "@arvid/core/hooks/useNotesSave";
 import { type MeetingDetailsValue } from "@/modules/capture/views/notes";
 import { useMeetingMetadataSave } from "../hooks/useMeetingMetadataSave";
@@ -131,7 +138,8 @@ export function CaptureSession({ children }: { children: ReactNode }) {
   // `onDiagnostic` and `t` come the same way. `meeting` is the bus the assist
   // module listens on (MEE-236) and `navigate` is how the recap and the panel
   // send the user there.
-  const { settings, appVersion, openSettings, reportStatus, onDiagnostic, t, meeting, navigate } = useShell();
+  const { settings, appVersion, openSettings, reportStatus, onDiagnostic, t, locale, meeting, navigate } = useShell();
+  const openSetupSettings = useCallback(() => openSettings(SETTINGS_SECTION), [openSettings]);
   const { serverUrl, token } = settings;
   const { ready, known: readyKnown, notReadyHintKey, account, languages } = usePipelineReady(settings);
   const accountBalance = useAccountBalance();
@@ -291,8 +299,6 @@ export function CaptureSession({ children }: { children: ReactNode }) {
       setDeviceId((cur) => cur || list[0]?.deviceId || "");
     })();
   }, []);
-  // The meeting-detected card asks what its "Start recording" would record.
-  useCardLine({ ready, yourLang, theirLang, offered: myLanguages.offered, devices, deviceId });
 
   // Rehydrate pre-Start notes left on disk from a previous app session (the
   // holding file — e.g. an agenda written the day before). Mount-once and
@@ -373,7 +379,14 @@ export function CaptureSession({ children }: { children: ReactNode }) {
   const [liveEventId, setLiveEventId] = useState<string | null>(null);
   // Whose meeting this is, read once at Start and kept to the last write; an account meeting adds its Start answer.
   const stampSource = useMeetingStamp(startedAt);
+  // Team or Private: the pick before Start, latched at Start, then the running meeting's own choice.
+  const team = useTeamChoice(useTeamView(), state !== "disconnected" && sawLive);
   const accountStart = useAccountStart(liveEventId);
+  // The meeting-detected card asks what its "Start recording" would record; its Team / Private pair is the box's.
+  useCardLine({
+    ready, yourLang, theirLang, offered: myLanguages.offered, devices, deviceId,
+    team: state === "disconnected" ? team.shown : null, onTeam: team.pick,
+  });
   // The SSE must STOP once the event is over. event_end is terminal (the server
   // guarantees no further frames), but useCaptions deliberately does not close
   // the stream — that is the owner's job, and this is the owner. Left open, the
@@ -440,6 +453,7 @@ export function CaptureSession({ children }: { children: ReactNode }) {
   // Bumped by the manual "Clear" button to wipe the captions panel back to a
   // clean slate (the metadata fields reset alongside it — see onClearAll).
   const [clearNonce, setClearNonce] = useState(0);
+  const sheetState = useSheetState(sawLive || state === "live", clearNonce);
   // The 5th arg is the DISPLAY gate: `translated` frames are still counted in
   // `translationFrames` when it is false (the one number that separates "no
   // frames came" from "frames came and we dropped them" — MEE-137), but nothing
@@ -555,7 +569,7 @@ export function CaptureSession({ children }: { children: ReactNode }) {
     // Capture-side records: `source` may be `screen` and `kind` may be set; core's writer passes them through unchanged.
     visuals: visualsProvenance(visual.entries) as MeetingVisual[],
     calendarEvent: calendar.calendarEvent ?? undefined,
-    ...stampOf(stampSource, appVersion, { start: accountStart, made: true }),
+    ...stampOf(stampSource, appVersion, { start: accountStart, made: true, visibility: team.meeting }),
   };
   const metadataHeader = metadataToHeader(meta);
 
@@ -1220,14 +1234,25 @@ export function CaptureSession({ children }: { children: ReactNode }) {
   // one — Clear or a new Start — must not resurrect a pseudo-frame for it.
   const liveEventIdRef = useRef(liveEventId);
   liveEventIdRef.current = liveEventId;
+  const assistantLinks = useOpenInLinks({
+    phase: derivePhase({ state, sawLive, captionsPhase: captions.phase }),
+    startedAt, title: details.name, t, locale,
+  });
+  const liveNotes = useLiveNotes({
+    phase: derivePhase({ state, sawLive, captionsPhase: captions.phase }),
+    meetingId: wentLive && folderName ? folderName : null,
+  });
+  // Built once per read, so a keystroke in a line hands the sheet's boxes the same entries again.
+  const sheet = useMemo(() => (liveNotes.notes ? assistantEntries(liveNotes.notes, startedAt) : null), [liveNotes.notes, startedAt]);
   usePanelBridge(
     { state, sawLive, captionsPhase: captions.phase, legStatus, degradedLegs: captions.sttDegradedLegs,
       micMuted: micMute.muted,
       dual, startedAt, name: details.name, folderSeed, eventId: liveEventId,
       source: captions.source, history: captions.history, notes, visuals: visual.entries,
       assistEnabled: assistEnabledLatched, assists: allAssists, screenshotsRead: SCREENSHOTS_READ,
-      panelHideKey: panelHide.key },
-    { onStop: stop,
+      panelHideKey: panelHide.key, assistants: assistantLinks.assistants,
+      assistantChosen: assistantLinks.chosen, sheet, team: team.during },
+    { onStop: stop, onTeam: team.change,
       onNote: (text) => setNotes((prev) => [...prev, { id: crypto.randomUUID(), at: new Date(), text }]),
       onCamera: camera.open,
       onScreenshot: () => { void screenshot.take("panel"); },
@@ -1264,6 +1289,7 @@ export function CaptureSession({ children }: { children: ReactNode }) {
       },
       onOpenAssist: () => navigate({ module: "assist" }),
       onHide: panelHide.hide,
+      onOpenInAssistant: assistantLinks.open,
       onTrace: (type, data) => { void lifecycleLog(type, data); } },
   );
 
@@ -1285,6 +1311,7 @@ export function CaptureSession({ children }: { children: ReactNode }) {
     setLocalAssists([]);            // the server's frames reset with liveEventId; these have no id to key on
     const at = new Date();
     setStartedAt(at);
+    team.latch();
     setEndedAt(null);
     setRecapDismissed(false);
     setEndedName("");
@@ -1449,11 +1476,12 @@ export function CaptureSession({ children }: { children: ReactNode }) {
   // Not memoised: one component, one render is what App did too (§3.2).
   const value: CaptureContextValue = {
     // header (the tabs) and the Hjem current-meeting card
-    isLiveOrFinalizing, starting, view, setView, stop, captions, state, stopLabel,
+    isLiveOrFinalizing, starting, view, setView,
+    sheet: sheetState.sheet, setSheetOpen: sheetState.setSheetOpen, setSheetWidth: sheetState.setSheetWidth, stop, captions, state, stopLabel,
     // setup summary + box
     inSession, dualMode, setDualMode, yourLang, theirLang, myLanguages,
     translateTo, setTranslateTo, devices, deviceId, setDeviceId,
-    serverUrl, token, ready, readyKnown, notReadyHintKey, arvidAccount: account, openSettings, meetingOver, onClearAll, onStart,
+    serverUrl, token, ready, readyKnown, notReadyHintKey, arvidAccount: account, openSettings: openSetupSettings, meetingOver, onClearAll, onStart,
     // the live bar
     error, warning,
     accountBalance, buyPhotos: () => { void openAccountBilling(); }, noCreditsToStart: noCreditsToStart(error), notConnectedToStart: notConnectedToStart(error),
@@ -1465,6 +1493,9 @@ export function CaptureSession({ children }: { children: ReactNode }) {
     screenshotNotice: screenshot.notice, openScreenSettings: screenshot.openSettings,
     shortcutRefusedKey: shortcut.refusedKey, shortcutKey: shortcut.registeredKey,
     panelHidden: panelHide.hidden, showPanel: panelHide.show, panelKey: panelHide.key, panelKeyRefused: panelHide.refusedKey,
+    assistants: assistantLinks.assistants, assistantChosen: assistantLinks.chosen, openInAssistant: assistantLinks.open, openPluginPage: assistantLinks.openHelp,
+    noteSheet: sheet,
+    team,
     screenshotsRead: SCREENSHOTS_READ, openImages: () => { if (visual.entries.length > 0) setImagesViewOpen(true); },
     assists: allAssists, assistEnabled: assistEnabledLatched,
     // upload / from-a-link tabs

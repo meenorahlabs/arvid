@@ -139,6 +139,13 @@
       ]
     }
   },
+  "plugins": {
+    "deep-link": {
+      "desktop": {
+        "schemes": ["arvid-staging"]
+      }
+    }
+  },
   "bundle": {
     "icon": [
       "icons-staging/32x32.png",

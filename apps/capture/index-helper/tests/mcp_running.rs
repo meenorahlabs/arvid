@@ -75,7 +75,7 @@ fn a_fresh_file_answers_the_running_meeting_with_its_title_start_and_folder() {
     assert_eq!((word, items), ("ok", 1));
     assert_eq!(
         key_set(b),
-        ["running", "meeting_id", "title", "started", "folder", "index_updated", "unreadable_meetings"].into_iter().collect()
+        ["running", "meeting_id", "title", "started", "folder", "notes", "index_updated", "unreadable_meetings"].into_iter().collect()
     );
     assert_eq!(b["running"], true);
     assert_eq!(b["meeting_id"], NORWEGIAN);

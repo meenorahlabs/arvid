@@ -83,10 +83,11 @@ pub(crate) fn apply_sign_in(i: &mut LoginInner, outcome: Result<Signed, String>)
 }
 
 #[cfg(any(target_os = "macos", target_os = "windows"))]
-pub(crate) fn spawn_sign_in(app: AppHandle, setup: LoginSetup) {
+pub(crate) fn spawn_sign_in(app: AppHandle, setup: LoginSetup, turn: super::browser::BrowserTurn) {
     std::thread::Builder::new()
         .name("login-signin".into())
         .spawn(move || {
+            let _turn = turn;   // the browser is this sign-in's until the thread ends
             let outcome = run_sign_in(&app, &setup);
             finish_sign_in(&app, setup.provider, outcome);
         })

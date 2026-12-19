@@ -95,11 +95,14 @@ describe("the stamp keys in meeting.json", () => {
     }
   });
 
-  it("writes visibility only as private, and deviceId only as text", () => {
+  it("writes visibility only as team or private, and deviceId only as text", () => {
     expect(read({ visibility: "private" }).visibility).toBe("private");
-    for (const visibility of ["public", "Private", "", true, null]) {
+    expect(read({ visibility: "team" }).visibility).toBe("team");
+    for (const visibility of ["public", "Private", "Team", " team", "team ", "", true, null, 1]) {
       expect("visibility" in read({ name: "x", visibility }), String(visibility)).toBe(false);
     }
+    expect(Object.keys(read({ recordedBy: "arvid-open", deviceId: DEVICE, visibility: "team", madeWith: { transcript: { service: "arvid-platform" } } })))
+      .toEqual(["schemaVersion", "recordedBy", "deviceId", "visibility", "madeWith"]);
     expect(read({ deviceId: DEVICE }).deviceId).toBe(DEVICE);
     for (const deviceId of ["", 7, null]) expect("deviceId" in read({ name: "x", deviceId }), String(deviceId)).toBe(false);
   });

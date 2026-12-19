@@ -3,7 +3,7 @@
 // wanted one waiting for it, and the answer of an older one dropped. The screen also scans the index (hooks/useIndexScans),
 // reads its status and progress, and says what state it is in: building, empty, refused or unavailable. While the
 // index is switched off it shows only that, asks nothing, and goes on again when the switch is turned on.
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Button } from "@/components/ui/button";
 import { PluginHint } from "@/components/blocks/plugin-hint";
 import { useShell } from "@/shell/services";
@@ -18,18 +18,36 @@ import { Filters } from "./Filters";
 import { IndexLine } from "./IndexLine";
 import { Hits } from "./Hits";
 import { MeetingList } from "./MeetingList";
+import type { OpenInCommands } from "@/lib/openInCommands";
 import type { PictureDeps } from "./ImageBlocks";
 import type { Renamer } from "../lib/rename";
+import { fromColleague, type Whose } from "../lib/whose";
+import type { Sharing } from "../lib/sharing";
 import { MeetingPage, type PageTarget } from "./MeetingPage";
 import { PageScroll } from "./PageScroll";
 import { useAddedRows, useAddedService } from "../hooks/useAdded";
+import { ownIdsOf, useSharedIds, type AskShared } from "../hooks/useSharedIds";
 
 type Request = { kind: "list"; params: ListParams } | { kind: "search"; params: SearchParams };
 
 const wordOf = (e: unknown): unknown => (typeof e === "object" && e !== null ? (e as { message?: unknown }).message : undefined);
 
-export function MeetingsScreen({ client, openFolder, openMeetingsFolder, openPluginPage, pictures, rename, request, search }: {
+export function MeetingsScreen({ client, openFolder, openMeetingsFolder, openPluginPage, pictures, teamPictures, rename, team, request, search, openIn, teamRows = false, fetchTeam, show, askShared }: {
+  /** Rust's answer to which of the person's own shown meetings are shared with the team; asked per answer, at each pass end and when a page closes. */
+  askShared?: AskShared;
+  /** The reader of a colleague's photos, handed to a colleague's page only. */
+  teamPictures?: PictureDeps;
+  /** The window shows the team's meetings: lists and searches ask for `whose`, the filter and the team mark show. */
+  teamRows?: boolean;
+  /** Asked once per mounted screen, on the first render where `teamRows` is true. */
+  fetchTeam?: () => void;
+  /** The choice of the filter to open on. A new object is a new ask: the page closes and the filter takes it. */
+  show?: { whose: Whose } | null;
+  /** The "Open in…" commands, handed to a meeting's page; without them the page offers nothing. */
+  openIn?: OpenInCommands;
   client: IndexClient; openFolder: (id: string) => void; openMeetingsFolder?: () => void; openPluginPage: () => void; pictures?: PictureDeps; rename?: Renamer;
+  /** Who sees a meeting is shown on its page when given. */
+  team?: Sharing;
   /** Words to search for, put in the box as if typed. A new object is a new ask. */
   search?: { q: string } | null;
   /** A meeting to open: the index is scanned first, since it learns of a new meeting there. A new object is a new request. */
@@ -46,20 +64,33 @@ export function MeetingsScreen({ client, openFolder, openMeetingsFolder, openPlu
   const [sort, setSort] = useState<ListSort>("date");
   const [order, setOrder] = useState<Order>("desc");
   const [searchSort, setSearchSort] = useState<SearchSort>("relevance");
+  // Kept when `teamRows` goes false and true again.
+  const [whose, setWhose] = useState<Whose>(show?.whose ?? "all");
   const [text, setText] = useState("");
   const [query, setQuery] = useState("");
   const [result, setResult] = useState<ListResult | null>(null);
   const [found, setFound] = useState<SearchResult | null>(null);
   const [open, setOpen] = useState<{ id: string; target: PageTarget | null } | null>(null);
-  // The page has its own scroll part, so the window is short while it is open: the list's place is kept here for Back.
+  // The list scrolls in a part of its own and the page in another, so the list's scroll position is kept here for Back.
+  // The part takes the focus when it appears (first, and again on Back), without a ring, so the arrow keys, Page Down and
+  // Space scroll the list; it leaves the focus alone in an open dialog or a field being typed in.
+  const listPart = useRef<HTMLDivElement | null>(null);
+  const takeListPart = useCallback((el: HTMLDivElement | null) => {
+    listPart.current = el;
+    if (!el) return;
+    const now = document.activeElement;
+    const typing = now instanceof HTMLElement && (now.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(now.tagName));
+    if (typing || document.querySelector('[aria-modal="true"]')) return;
+    el.focus({ preventScroll: true });
+  }, []);
   const place = useRef<number | null>(null);
   const openPage = (next: { id: string; target: PageTarget | null }) => {
-    if (open === null) place.current = window.scrollY;
+    if (open === null) place.current = listPart.current?.scrollTop ?? null;
     setOpen(next);
   };
   useLayoutEffect(() => {
     if (open !== null || place.current === null) return;
-    window.scrollTo(0, place.current);
+    if (listPart.current) listPart.current.scrollTop = place.current;
     place.current = null;
   }, [open]);
   const [failure, setFailure] = useState<"unavailable" | "failed" | null>(null);
@@ -86,18 +117,50 @@ export function MeetingsScreen({ client, openFolder, openMeetingsFolder, openPlu
     setText(search.q);
   }, [search]);
 
+  useEffect(() => {
+    if (!show) return;
+    moved.current += 1;
+    setOpen(null);
+    setWhose(show.whose);
+  }, [show]);
+
+  const fetched = useRef(false);
+  useEffect(() => {
+    if (!teamRows || fetched.current) return;
+    fetched.current = true;
+    fetchTeam?.();
+  }, [teamRows, fetchTeam]);
+
+  // Without the team's meetings the old answers go (they may hold a colleague's row), and a colleague's open page closes.
+  useEffect(() => {
+    if (teamRows) return;
+    setResult(null);
+    setFound(null);
+  }, [teamRows]);
+  const teamShown = useRef(false);
+  useEffect(() => {
+    if (teamRows) teamShown.current = true;
+    else if (teamShown.current) setOpen((o) => (o !== null && fromColleague({ id: o.id }) ? null : o));
+  }, [teamRows, open?.id]);
+
   const searching = text.trim() !== "";
   const onFilters = (next: FilterState) => {
     moved.current += 1;
     setQuery(text.trim());
     setFilters(next);
   };
+  const onWhose = (w: Whose) => {
+    moved.current += 1;
+    setQuery(text.trim());
+    setWhose(w);
+  };
   const onSearchSort = (s: SearchSort) => { setQuery(text.trim()); setSearchSort(s); };
 
   const wanted = useMemo(() => {
-    const r: Request = query === "" ? { kind: "list", params: listParams(sort, order, filters) } : { kind: "search", params: searchParams(query, searchSort, filters) };
+    const w = teamRows ? whose : undefined;
+    const r: Request = query === "" ? { kind: "list", params: listParams(sort, order, filters, w) } : { kind: "search", params: searchParams(query, searchSort, filters, w) };
     return JSON.stringify(r);
-  }, [filters, sort, order, searchSort, query]);
+  }, [filters, sort, order, searchSort, query, teamRows, whose]);
 
   const alive = useRef(true);
   const inFlight = useRef(false);
@@ -226,6 +289,15 @@ export function MeetingsScreen({ client, openFolder, openMeetingsFolder, openPlu
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [request, indexOn]);
   const rowState = useAddedRows(added, result?.meetings.filter((m) => m.kind === "upload").map((m) => m.id) ?? []);
+  const ownShown = useMemo(() => ownIdsOf(searching ? found : result), [searching, found, result]);
+  // Raised each time the open page closes, whichever way: "Make private" on the page sends no pass, so closing is the ask.
+  const [closed, setClosed] = useState(0);
+  const wasOpen = useRef(false);
+  useEffect(() => {
+    if (open === null && wasOpen.current) setClosed((n) => n + 1);
+    wasOpen.current = open !== null;
+  }, [open]);
+  const shared = useSharedIds(askShared, ownShown, meeting.subscribePassEnded, closed);
 
   useEffect(() => {
     let unlisten: (() => void) | null = null;
@@ -274,11 +346,11 @@ export function MeetingsScreen({ client, openFolder, openMeetingsFolder, openPlu
     let rows = null;
     if (!showRows) rows = null;
     else if (failure) rows = <p className="px-1 text-sm text-muted-foreground">{t("meetings.state.failed")}</p>;
-    else if (searching && found) rows = <Hits result={found} t={t} locale={locale} onOpen={(id, target) => { moved.current += 1; openPage({ id, target }); }} />;
+    else if (searching && found) rows = <Hits result={found} t={t} locale={locale} shared={shared} onOpen={(id, target) => { moved.current += 1; openPage({ id, target }); }} />;
     else if (result && !searching && result.total === 0 && !scanning && !progress && !refused) {
       rows = <p className="px-1 text-sm text-muted-foreground">{t("meetings.state.empty")}</p>;
     } else if (result && !(result.total === 0 && !searching)) {
-      rows = <MeetingList meetings={result.meetings} total={result.total} t={t} locale={locale} onOpen={(id) => { moved.current += 1; openPage({ id, target: null }); }} liveId={liveId} sounds={added !== null} stateOf={rowState} />;
+      rows = <MeetingList meetings={result.meetings} total={result.total} t={t} locale={locale} onOpen={(id) => { moved.current += 1; openPage({ id, target: null }); }} liveId={liveId} sounds={added !== null} stateOf={rowState} shared={shared} />;
     }
     content = (
       <>
@@ -297,14 +369,16 @@ export function MeetingsScreen({ client, openFolder, openMeetingsFolder, openPlu
 
   if (indexOn === false) {
     return (
+      <div ref={takeListPart} tabIndex={-1} data-testid="list-scroll" className="h-full min-h-0 overflow-y-auto overscroll-contain outline-none">
       <div className="flex min-h-full flex-col gap-4 p-6">
         <h1 className="font-display text-2xl font-medium tracking-tight">{t("meetings.title")}</h1>
         <div className="flex flex-col items-start gap-1.5">
           <p className="text-sm font-medium text-foreground">{t("meetings.off.title")}</p>
           <p className="text-sm text-muted-foreground">{t("meetings.off.text")}</p>
-          <Button variant="outline" size="sm" className="mt-2" onClick={openSettings}>{t("meetings.off.open")}</Button>
+          <Button variant="outline" size="sm" className="mt-2" onClick={() => openSettings("meetings")}>{t("meetings.off.open")}</Button>
         </div>
         <PluginHint link={t("meetings.pluginHint")} onOpen={openPluginPage} />
+      </div>
       </div>
     );
   }
@@ -313,12 +387,13 @@ export function MeetingsScreen({ client, openFolder, openMeetingsFolder, openPlu
   if (open) {
     return (
       <PageScroll key={open.id}>
-        <MeetingPage client={pageClient} id={open.id} target={open.target} onBack={() => { moved.current += 1; setOpen(null); }} openFolder={openFolder} pictures={pictures} rename={rename} onRenamed={renamed} />
+        <MeetingPage client={pageClient} id={open.id} target={open.target} onBack={() => { moved.current += 1; setOpen(null); }} openFolder={openFolder} pictures={pictures} teamPictures={teamPictures} rename={rename} onRenamed={renamed} team={team} openIn={openIn} liveId={liveId} onHowTo={openPluginPage} />
       </PageScroll>
     );
   }
 
   return (
+    <div ref={takeListPart} tabIndex={-1} data-testid="list-scroll" className="h-full min-h-0 overflow-y-auto overscroll-contain outline-none">
     <div className="flex min-h-full flex-col">
       <div className="flex flex-1 flex-col gap-4 p-6">
         <div className="flex items-center justify-between gap-3">
@@ -339,10 +414,12 @@ export function MeetingsScreen({ client, openFolder, openMeetingsFolder, openPlu
         <Filters
           sounds={added !== null} t={t} filters={filters} onFilters={onFilters} sort={sort} order={order} onSort={setSort} onOrder={setOrder}
           searching={searching} searchSort={searchSort} onSearchSort={onSearchSort}
+          whose={teamRows ? whose : undefined} onWhose={teamRows ? onWhose : undefined}
         />
         {content}
       </div>
-      {!down && <IndexLine t={t} status={status} progress={progress} disabled={scanning || paused || progress !== null} onRebuild={rebuild} onOpenFolder={openFolder} />}
+      {!down && <IndexLine mine={teamRows} t={t} status={status} progress={progress} disabled={scanning || paused || progress !== null} onRebuild={rebuild} onOpenFolder={openFolder} />}
+    </div>
     </div>
   );
 }

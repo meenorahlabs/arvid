@@ -17,7 +17,7 @@ use crate::index_log::IndexLog;
 use crate::list::{self, ListQuery, ParamError, ReadError};
 use crate::search::{self, SearchQuery};
 use crate::state::{log, opened_word, Phase, Shared};
-use crate::store::{self, Opened, Reader, Recovery, Store};
+use crate::store::{self, Opened, Reader, Recovery};
 use crate::writer;
 
 /// A request line's bytes without its `\n`.
@@ -182,7 +182,7 @@ pub(crate) enum Query {
 }
 
 pub fn run(args: Args) -> i32 {
-    let opened = Store::open(&args.index);
+    let opened = crate::team_root::open_index(&args.index, args.team.as_deref());
     let shared = Arc::new(Shared::new(&args.index, opened.as_ref().ok().map(|(_, o)| *o)));
     let (jobs, jobs_rx) = channel::<Job>();
     let (queries, queries_rx) = channel::<Query>();
@@ -202,8 +202,8 @@ pub fn run(args: Args) -> i32 {
                     l.write("index_remade", json!({ "reason": opened_word(o) }));
                 }
             }
-            let (s, q, events, k) = (shared.clone(), queries.clone(), args.events.clone(), kept.clone());
-            thread::spawn(move || writer::run(store, events, &s, jobs_rx, &q, k.as_deref()));
+            let (s, q, events, team, k) = (shared.clone(), queries.clone(), args.events.clone(), args.team.clone(), kept.clone());
+            thread::spawn(move || writer::run(store, events, team, &s, jobs_rx, &q, k.as_deref()));
         }
         Err(_) => log("index unavailable"),
     }

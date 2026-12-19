@@ -1,5 +1,5 @@
 // Settings' half of meeting detection (MEE-276): read the view from Rust
-// when the modal opens; write the two switches back on each change, and
+// when the modal opens; write the switch and the choice back on each change, and
 // `detect_unmute` for the list — never the whole object (the card owns mutes).
 // Rust holds the truth (the poller reads it live); this is a mirror that
 // re-reads on every open, so a "Don't ask for Zoom" chosen on the card shows
@@ -33,7 +33,8 @@ export function useDetectSettings(open: boolean, onError: (command: string, erro
       .then((v) => {
         if (disposed) return;
         // Anything but an object is "no view" (a bridge that answers nothing).
-        const next = v !== null && typeof v === "object" ? v : null;
+        // A missing or non-boolean `askOtherApps` is Every app.
+        const next = v !== null && typeof v === "object" ? { ...v, askOtherApps: v.askOtherApps !== false } : null;
         viewRef.current = next;
         setView(next);
       })
@@ -41,7 +42,7 @@ export function useDetectSettings(open: boolean, onError: (command: string, erro
     return () => { disposed = true; };
   }, [open]);
 
-  /** The two switches. The muted list is the card's to add to and
+  /** The switch and the choice (Every app or Only calls), sent together. The muted list is the card's to add to and
    *  `detect_unmute`'s to remove from — never written back whole, so a mute
    *  chosen on the card while Settings is open is not undone by Settings. */
   const update = useCallback((patch: Partial<DetectSwitches>) => {

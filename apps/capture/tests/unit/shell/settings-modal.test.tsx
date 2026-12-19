@@ -1,36 +1,17 @@
 // @vitest-environment jsdom
 import { Fragment, StrictMode } from "react";
 import { describe, it, expect, vi } from "vitest";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { render, screen, fireEvent, within } from "@testing-library/react";
+import { makeT } from "@/shell/i18n";
 import { QuitModal } from "@/shell/quit/QuitModal";
 import { SettingsModal } from "@/shell/settings/SettingsModal";
-import { makeT } from "@/shell/i18n";
-import type { DetectSettingsView } from "@/shell/settings/useDetectSettings";
-import type { CalendarView } from "@/shell/calendar/useCalendar";
 import type { LoginView, SetupDestination } from "@/shell/login/useLogin";
 import type { ArvidConnect } from "@/shell/login/useArvidConnect";
+import { ARVID_ACCOUNT, SERVER_LOGIN, everyPart, panelOf, settingsProps, shownPanel, tab } from "../../helpers/renderSettings";
 
-const props = () => ({
-  serverUrl: "https://gw.example",
-  token: "tok-abc",
-  gatewayLocked: false,
-  t: makeT("en"),
-  onServerUrl: vi.fn(),
-  onToken: vi.fn(),
-  onClose: vi.fn(),
-  detect: null as DetectSettingsView | null,
-  onDetect: vi.fn(),
-  onUnmute: vi.fn(),
-  calendar: null as CalendarView | null,
-  onCalendarConnect: vi.fn(),
-  onCalendarCancel: vi.fn(),
-  onCalendarDisconnect: vi.fn(),
-  onCalendar: vi.fn(),
-  login: null as LoginView | null,
-  onLoginSignIn: vi.fn(),
-  onLoginCancel: vi.fn(),
-  onLoginSignOut: vi.fn(),
-});
+// Gateway and Token are in Advanced, which is listed once the sign-in is read and is not an Arvid account; the team
+// build's sign-in is the plain case.
+const props = () => settingsProps({ section: "advanced", login: SERVER_LOGIN });
 
 // This suite has NO jest-dom setup — `@testing-library/jest-dom` is a
 // dependency but nothing registers it (vitest.config.ts declares no
@@ -101,75 +82,150 @@ describe("SettingsModal", () => {
     expect(p.onToken).toHaveBeenCalledWith("tok-still-editable");
   });
 
-  it("closes on Escape and on a backdrop click, but not on a click inside the dialog", () => {
+  it("closes on Escape, on Done and on a backdrop click, but not on a click inside the dialog or on an entry of its list", () => {
     const p = props();
     render(<SettingsModal {...p} />);
     fireEvent.keyDown(window, { key: "Escape" });
     expect(p.onClose).toHaveBeenCalledTimes(1);
 
     fireEvent.click(screen.getByRole("dialog"));
-    expect(p.onClose).toHaveBeenCalledTimes(1);   // still 1 — the click stopped inside
+    fireEvent.click(tab("Account"));
+    expect(p.onClose).toHaveBeenCalledTimes(1);   // still 1 — the clicks stopped inside
 
     fireEvent.click(screen.getByTestId("settings-backdrop"));
     expect(p.onClose).toHaveBeenCalledTimes(2);
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    expect(p.onClose).toHaveBeenCalledTimes(3);
   });
 
-  it("shows the Meeting detection section with its two switches and the muted list, and reports edits upward", () => {
-    const p = { ...props(), detect: { supported: true, enabled: true, askOtherApps: false, muted: [{ key: "com.google.Chrome", name: "Chrome" }] } };
+  it("shows the detection switch in Meetings with its words, one switch and no title, the muted list under it, and reports edits upward", () => {
+    const p = settingsProps({ section: "meetings", detect: { supported: true, enabled: true, askOtherApps: true, muted: [{ key: "com.google.Chrome", name: "Chrome" }] } });
     render(<SettingsModal {...p} />);
-    const enabled = screen.getByRole("switch", { name: /offer to start arvid/i });
+    const meetings = shownPanel();
+    expect(meetings).toBe(panelOf("meetings"));
+    const enabled = within(meetings).getByRole("switch", { name: "Ask to start a meeting in Arvid when an app turns on the microphone" });
+    expect(within(meetings).getAllByRole("switch")).toEqual([enabled]);
     expect(enabled.getAttribute("aria-checked")).toBe("true");
     fireEvent.click(enabled);
+    expect(p.onDetect).toHaveBeenCalledTimes(1);
     expect(p.onDetect).toHaveBeenCalledWith({ enabled: false });
-    fireEvent.click(screen.getByRole("switch", { name: /apps that are not meeting apps/i }));
-    expect(p.onDetect).toHaveBeenCalledWith({ askOtherApps: true });
-    expect(screen.getByText("Chrome")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: /ask again/i }));
+    expect(within(meetings).queryByText(/meeting detection/i)).toBeNull();
+    expect(within(meetings).getByText("Arvid does not ask for:")).toBeTruthy();
+    expect(within(meetings).getByText("Chrome")).toBeTruthy();
+    fireEvent.click(within(meetings).getByRole("button", { name: /ask again/i }));
     expect(p.onUnmute).toHaveBeenCalledWith("com.google.Chrome");
   });
 
-  it("says why when detection is unsupported, and hides the controls", () => {
-    render(<SettingsModal {...props()} detect={{ supported: false, enabled: false, askOtherApps: false, muted: [] }} />);
-    expect(screen.getByText(/not available on this computer/i)).toBeTruthy();
-    expect(screen.queryByRole("switch")).toBeNull();
+  it("under the switch, Ask for: Every app or Only calls, with Every app chosen by default, between the switch and the muted list", () => {
+    const p = settingsProps({ section: "meetings", detect: { supported: true, enabled: true, askOtherApps: true, muted: [{ key: "com.google.Chrome", name: "Chrome" }] } });
+    render(<SettingsModal {...p} />);
+    const meetings = shownPanel();
+    const group = within(meetings).getByRole("radiogroup", { name: "Ask for:" });
+    expect(within(meetings).getAllByRole("radiogroup")).toEqual([group]);
+    const every = within(group).getByRole("radio", { name: "Every app" }) as HTMLInputElement;
+    const calls = within(group).getByRole("radio", { name: "Only calls: Teams, Zoom, browsers and Claude" }) as HTMLInputElement;
+    expect(within(group).getAllByRole("radio")).toEqual([every, calls]);
+    expect([every.checked, calls.checked]).toEqual([true, false]);
+    const sw = within(meetings).getByRole("switch", { name: "Ask to start a meeting in Arvid when an app turns on the microphone" });
+    const mutedLine = within(meetings).getByText("Arvid does not ask for:");
+    expect(sw.compareDocumentPosition(group) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(group.compareDocumentPosition(mutedLine) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    fireEvent.click(calls);
+    expect(p.onDetect).toHaveBeenCalledTimes(1);
+    expect(p.onDetect).toHaveBeenCalledWith({ askOtherApps: false });
   });
 
-  it("renders no detection section at all while the view is still loading (null)", () => {
-    render(<SettingsModal {...props()} detect={null} />);
+  it("a stored Only calls shows Only calls chosen, and choosing Every app sends it alone", () => {
+    const p = settingsProps({ section: "meetings", detect: { supported: true, enabled: true, askOtherApps: false, muted: [] } });
+    render(<SettingsModal {...p} />);
+    const group = within(shownPanel()).getByRole("radiogroup", { name: "Ask for:" });
+    const every = within(group).getByRole("radio", { name: "Every app" }) as HTMLInputElement;
+    const calls = within(group).getByRole("radio", { name: "Only calls: Teams, Zoom, browsers and Claude" }) as HTMLInputElement;
+    expect([every.checked, calls.checked]).toEqual([false, true]);
+    fireEvent.click(every);
+    expect(p.onDetect).toHaveBeenCalledTimes(1);
+    expect(p.onDetect).toHaveBeenCalledWith({ askOtherApps: true });
+  });
+
+  it("while the switch is off the choice is hidden and the muted list stays", () => {
+    render(<SettingsModal {...settingsProps({ section: "meetings", detect: { supported: true, enabled: false, askOtherApps: false, muted: [{ key: "com.hnc.Discord", name: "Discord" }] } })} />);
+    const meetings = shownPanel();
+    expect(within(meetings).getByRole("switch").getAttribute("aria-checked")).toBe("false");
+    expect(within(meetings).queryByRole("radiogroup")).toBeNull();
+    expect(within(meetings).queryByRole("radio")).toBeNull();
+    expect(within(meetings).queryByText("Ask for:")).toBeNull();
+    expect(within(meetings).getByText("Arvid does not ask for:")).toBeTruthy();
+    expect(within(meetings).getByText("Discord")).toBeTruthy();
+  });
+
+  it("in Norwegian the switch and the muted list's line say it in plain words", () => {
+    render(<SettingsModal {...settingsProps({ section: "meetings", t: makeT("nb"), detect: { supported: true, enabled: false, askOtherApps: true, muted: [{ key: "com.hnc.Discord", name: "Discord" }] } })} />);
+    const meetings = shownPanel();
+    const sw = within(meetings).getByRole("switch", { name: "Spør om å starte et møte i Arvid når en app slår på mikrofonen" });
+    expect(sw.getAttribute("aria-checked")).toBe("false");
+    expect(within(meetings).getAllByRole("switch")).toEqual([sw]);
+    expect(within(meetings).getByText("Arvid spør ikke for:")).toBeTruthy();
+    expect(within(meetings).getByRole("button", { name: "Spør igjen" })).toBeTruthy();
+    expect(within(meetings).queryByText(/oppdage møter/i)).toBeNull();
+  });
+
+  it("in Norwegian the choice says Spør for: Alle apper or Bare samtaler", () => {
+    render(<SettingsModal {...settingsProps({ section: "meetings", t: makeT("nb"), detect: { supported: true, enabled: true, askOtherApps: true, muted: [] } })} />);
+    const group = within(shownPanel()).getByRole("radiogroup", { name: "Spør for:" });
+    expect(within(group).getAllByRole("radio")).toEqual([
+      within(group).getByRole("radio", { name: "Alle apper" }),
+      within(group).getByRole("radio", { name: "Bare samtaler: Teams, Zoom, nettlesere og Claude" }),
+    ]);
+    expect((within(group).getByRole("radio", { name: "Alle apper" }) as HTMLInputElement).checked).toBe(true);
+  });
+
+  it("on a computer without detection, Meetings has no detection row at all and says nothing about it", () => {
+    render(<SettingsModal {...settingsProps({ section: "meetings", detect: { supported: false, enabled: false, askOtherApps: false, muted: [] } })} />);
+    expect(shownPanel()).toBe(panelOf("meetings"));
+    expect(within(shownPanel()).queryByRole("switch")).toBeNull();
+    expect(within(shownPanel()).queryByRole("radio")).toBeNull();
     expect(screen.queryByText(/meeting detection/i)).toBeNull();
+    expect(screen.queryByText(/not available on this computer/i)).toBeNull();
+  });
+
+  it("renders no detection part at all while the view is still loading (null)", () => {
+    render(<SettingsModal {...settingsProps({ section: "meetings", detect: null })} />);
+    expect(screen.queryByText(/meeting detection/i)).toBeNull();
+    expect(screen.queryByRole("switch", { name: /microphone/i })).toBeNull();
+    expect(screen.queryByText("Arvid does not ask for:")).toBeNull();
   });
 });
 
-const arvidDest: SetupDestination = { vendor: "arvid", host: "gw.example.test", region: null, project: null, provider: "none", domain: null, tenantId: null };
-const arvidAccount: LoginView = { supported: true, configured: false, status: "unavailable", name: null, email: null, reason: null, lastError: null, direct: true, provider: null, setup: { state: "account", reason: null, destination: arvidDest } };
 const googleDest: SetupDestination = { vendor: "google", host: null, region: "europe-north1", project: "acme-ai", provider: "google", domain: "acme.com", tenantId: null };
 const connectRow = (): ArvidConnect => ({ view: { site: "account.example.test", connected: false, connecting: false }, connecting: false, pending: false, error: null, connect: vi.fn(), cancel: vi.fn(), disconnect: vi.fn() });
 const INTRO = /where meetings are transcribed and synced/i;
 
 describe("SettingsModal with an Arvid account", () => {
-  it("hides the gateway, the token and the sentence about them, and shows the Connect row", () => {
-    render(<SettingsModal {...props()} login={arvidAccount} arvidConnect={connectRow()} />);
+  it("lists no Advanced, so no gateway, token or the sentence about them, and Account shows the Connect row", () => {
+    render(<SettingsModal {...settingsProps({ login: ARVID_ACCOUNT, arvidConnect: connectRow() })} />);
+    expect(screen.queryByRole("tab", { name: "Advanced" })).toBeNull();
     expect(screen.queryByLabelText(/gateway/i)).toBeNull();
     expect(screen.queryByLabelText(/token/i)).toBeNull();
     expect(screen.queryByText(INTRO)).toBeNull();
-    expect(screen.getByText("Arvid account at example.test")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Connect to Arvid account" })).toBeTruthy();
+    expect(within(shownPanel()).getByText("Arvid account at example.test")).toBeTruthy();
+    expect(within(shownPanel()).getByRole("button", { name: "Connect to Arvid account" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Done" })).toBeTruthy();
   });
 
   it("shows no gateway lock line while a meeting runs on the account", () => {
-    render(<SettingsModal {...props()} login={arvidAccount} arvidConnect={connectRow()} gatewayLocked />);
+    render(<SettingsModal {...settingsProps({ login: ARVID_ACCOUNT, arvidConnect: connectRow(), gatewayLocked: true })} />);
     expect(screen.queryByText(/locked while a meeting is running/i)).toBeNull();
   });
 
-  it("keeps the fields as they are for open Arvid without an account (no setup, a broken one, its own cloud)", () => {
+  it("keeps the fields as they are for open Arvid without an account (no setup, a broken one, its own cloud), in Advanced", () => {
     const setups: LoginView["setup"][] = [
       { state: "none", reason: null, destination: null },
       { state: "invalid", reason: "ai.json: bad", destination: null },
       { state: "ready", reason: null, destination: googleDest },
     ];
     for (const setup of setups) {
-      const { unmount } = render(<SettingsModal {...props()} login={{ ...arvidAccount, configured: true, status: "signedOut", setup }} arvidConnect={connectRow()} />);
+      const { unmount } = render(<SettingsModal {...settingsProps({ section: "advanced", login: { ...ARVID_ACCOUNT, configured: true, status: "signedOut", setup }, arvidConnect: connectRow() })} />);
+      expect(shownPanel()).toBe(panelOf("advanced"));
       expect(field(/gateway/i).value).toBe("https://gw.example");
       expect(field(/token/i).value).toBe("tok-abc");
       expect(screen.queryByText(INTRO)).not.toBeNull();
@@ -177,107 +233,100 @@ describe("SettingsModal with an Arvid account", () => {
     }
   });
 
-  it("keeps the fields as they are in the team build, whatever a view that is not Direct says", () => {
-    const views: (LoginView | null)[] = [null, { ...arvidAccount, direct: undefined, setup: null }, { ...arvidAccount, direct: false }];
+  it("keeps the fields in the team build, whatever a view that is not Direct says; while the sign-in is not read yet, Advanced is not listed", () => {
+    const views: LoginView[] = [{ ...ARVID_ACCOUNT, direct: undefined, setup: null }, { ...ARVID_ACCOUNT, direct: false }];
     for (const login of views) {
-      const { unmount } = render(<SettingsModal {...props()} login={login} />);
+      const { unmount } = render(<SettingsModal {...settingsProps({ section: "advanced", login })} />);
+      expect(shownPanel()).toBe(panelOf("advanced"));
       expect(field(/gateway/i).value).toBe("https://gw.example");
       expect(field(/token/i).value).toBe("tok-abc");
       expect(screen.queryByText(INTRO)).not.toBeNull();
       unmount();
     }
+    render(<SettingsModal {...settingsProps({ section: "advanced", login: null })} />);
+    expect(screen.queryByRole("tab", { name: "Advanced" })).toBeNull();
+    expect(screen.queryByLabelText(/gateway/i)).toBeNull();
   });
 });
 
 describe("SettingsModal outside Direct mode", () => {
   it("keeps the fields when a view without Direct still carries an account setup", () => {
-    render(<SettingsModal {...props()} login={{ ...arvidAccount, direct: undefined }} />);
+    render(<SettingsModal {...settingsProps({ section: "advanced", login: { ...ARVID_ACCOUNT, direct: undefined } })} />);
     expect(field(/gateway/i).value).toBe("https://gw.example");
     expect(field(/token/i).value).toBe("tok-abc");
     expect(screen.queryByText(INTRO)).not.toBeNull();
   });
 });
 
-// The frame: the dialog is never taller than the window; the title and Done stay outside ONE scroll area that holds
-// every part. jsdom does no layout, so these hold the classes that make the frame; the look is checked in the app.
-const full = () => ({
-  ...props(),
-  detect: { supported: true, enabled: true, askOtherApps: false, muted: [] },
-  calendar: { supported: false, promptEnabled: false, attachAttendees: false, providers: [] } as CalendarView,
-  meetingsFolder: { text: "~/Documents/Arvid", open: vi.fn() },
-  assistants: { view: { claude: "x", codex: "y", copy_needed: false }, copy: vi.fn(async () => true), openHelp: vi.fn() },
-  sections: <p>A module's section</p>,
-  arvidConnect: connectRow(),
-});
-const scroll = () => screen.getByTestId("settings-scroll");
+// The frame: one window over Arvid, never larger than 980 × 660 nor than the window less the backdrop's 16 px gap; the
+// header (Settings, Done) above the list and the panels; the list and each panel scroll on their own. jsdom does no
+// layout, so these hold the classes that make the frame; the pixel check measures the real window.
+const full = () => settingsProps(everyPart({ arvidConnect: connectRow() }));
+const dialog = () => screen.getByRole("dialog", { name: "Settings" });
 const classes = (el: Element) => (el.getAttribute("class") ?? "").split(/\s+/);
 const follows = (a: Node, b: Node) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+const panels = () => Array.from(dialog().querySelectorAll<HTMLElement>('[role="tabpanel"]'));
 
 describe("SettingsModal frame", () => {
-  it("the dialog has a height limit and is a column; the backdrop keeps a gap round it", () => {
+  it("the dialog is a column at most 980 by 660 px that fills the window less the backdrop's 16 px gap", () => {
     render(<SettingsModal {...full()} />);
-    const dialog = screen.getByRole("dialog");
-    for (const c of ["flex", "flex-col", "max-h-full", "w-full", "max-w-md"]) expect(classes(dialog), c).toContain(c);
-    expect(classes(dialog)).not.toContain("space-y-5");
-    expect(classes(screen.getByTestId("settings-backdrop"))).toContain("p-4");
+    for (const c of ["flex", "flex-col", "h-full", "max-h-[660px]", "w-full", "max-w-[980px]"]) expect(classes(dialog()), c).toContain(c);
+    expect(classes(dialog())).not.toContain("max-w-md");
+    expect(classes(screen.getByTestId("settings-backdrop"))).toEqual(expect.arrayContaining(["fixed", "inset-0", "p-4", "flex", "items-center", "justify-center"]));
   });
 
-  it("the backdrop covers the window, and exactly one element in the dialog scrolls", () => {
-    render(<SettingsModal {...full()} login={arvidAccount} />);
-    expect(classes(screen.getByTestId("settings-backdrop"))).toEqual(expect.arrayContaining(["fixed", "inset-0"]));
-    const dialog = screen.getByRole("dialog");
-    const scrolling = [dialog, ...Array.from(dialog.querySelectorAll<HTMLElement>("*"))].filter((el) =>
+  it("the backdrop covers the window; in the dialog only the list and the panels scroll, and one panel is shown", () => {
+    render(<SettingsModal {...full()} />);
+    const scrolling = [dialog(), ...Array.from(dialog().querySelectorAll<HTMLElement>("*"))].filter((el) =>
       classes(el).some((c) => c === "overflow-y-auto" || c === "overflow-auto" || c === "overflow-y-scroll"),
     );
-    expect(scrolling).toEqual([scroll()]);
+    const want = [screen.getByRole("tablist"), ...panels()];
+    expect(panels()).toHaveLength(7);
+    expect(scrolling).toHaveLength(want.length);
+    scrolling.forEach((el, i) => expect(el, `scroll area ${i}`).toBe(want[i]));
+    expect(panels().filter((p) => !p.hidden)).toHaveLength(1);
+    expect(panels().filter((p) => !p.hidden)[0]).toBe(panelOf("account"));
+    for (const p of panels()) for (const c of ["min-h-0", "flex-1", "overflow-y-auto", "overscroll-contain"]) expect(classes(p), `${p.id} ${c}`).toContain(c);
   });
 
-  it("has ONE scroll area; every part is inside it, the title and Done are outside it", () => {
-    render(<SettingsModal {...full()} login={arvidAccount} />);
-    expect(screen.getAllByTestId("settings-scroll")).toHaveLength(1);
-    for (const c of ["min-h-0", "flex-1", "overflow-y-auto", "overscroll-contain"]) expect(classes(scroll()), c).toContain(c);
-    const inside = [
-      screen.getByText("Account"),
-      screen.getByText("Meeting detection"),
-      screen.getByText("Meetings are saved in: ~/Documents/Arvid"),
-      screen.getByText("Use your meetings in Claude and Codex"),
-      screen.getByText("A module's section"),
-      screen.getByText("Not available on this computer."),
-    ];
-    for (const el of inside) expect(scroll().contains(el), el.textContent ?? "").toBe(true);
-    expect(scroll().contains(screen.getByRole("heading", { name: "Settings" }))).toBe(false);
+  it("the header holds Settings on the left and Done on the right; the list and the panels are below it, outside it", () => {
+    render(<SettingsModal {...full()} />);
+    const title = screen.getByRole("heading", { name: "Settings" });
+    const header = title.parentElement as HTMLElement;
     const done = screen.getByRole("button", { name: "Done" });
-    expect(scroll().contains(done)).toBe(false);
-    expect(follows(scroll(), done)).toBe(true);
+    expect(header.contains(done)).toBe(true);
+    expect(follows(title, done)).toBe(true);
+    expect(header.contains(screen.getByRole("tablist"))).toBe(false);
+    expect(follows(header, screen.getByRole("tablist"))).toBe(true);
+    expect(follows(screen.getByRole("tablist"), panelOf("account"))).toBe(true);
+    for (const p of panels()) expect(p.contains(done), p.id).toBe(false);
     expect(done.tabIndex).not.toBe(-1);
   });
 
-  it("the title row and the Done row keep their height while the area between them shrinks", () => {
+  it("the header keeps its height while the row below it, with the list and the panels, shrinks", () => {
     render(<SettingsModal {...full()} />);
-    const title = screen.getByRole("heading", { name: "Settings" }).parentElement as HTMLElement;
-    const doneRow = screen.getByRole("button", { name: "Done" }).parentElement as HTMLElement;
-    expect(classes(title)).toContain("shrink-0");
-    expect(classes(doneRow)).toContain("shrink-0");
-    expect(classes(doneRow)).toContain("border-t");
-    expect(classes(title)).toContain("border-b");
-    expect(classes(scroll())).toContain("py-4");
+    const header = screen.getByRole("heading", { name: "Settings" }).parentElement as HTMLElement;
+    expect(classes(header)).toEqual(expect.arrayContaining(["shrink-0", "border-b"]));
+    const row = screen.getByRole("tablist").parentElement as HTMLElement;
+    for (const p of panels()) expect(row.contains(p), p.id).toBe(true);
+    expect(classes(row)).toEqual(expect.arrayContaining(["flex", "min-h-0", "flex-1"]));
+    expect(classes(screen.getByRole("tablist"))).toEqual(expect.arrayContaining(["shrink-0", "overflow-y-auto"]));
   });
 
-  it("an own cloud's gateway and token are inside the scroll area too", () => {
+  it("an own cloud's gateway and token are inside the Advanced panel", () => {
     render(<SettingsModal {...full()} />);
-    expect(scroll().contains(field(/gateway/i))).toBe(true);
-    expect(scroll().contains(field(/token/i))).toBe(true);
+    expect(panelOf("advanced").contains(field(/gateway/i))).toBe(true);
+    expect(panelOf("advanced").contains(field(/token/i))).toBe(true);
   });
 
-  it("focus goes to the scroll area when Settings opens, which Tab leaves for the first control", () => {
-    render(<SettingsModal {...full()} />);
-    expect(document.activeElement).toBe(scroll());
-    expect(scroll().getAttribute("tabindex")).toBe("-1");
-    expect(classes(scroll())).toContain("outline-none");
+  it("focus goes to the shown entry of the list when Settings opens; the panel is reachable by Tab", () => {
+    render(<SettingsModal {...full()} section="meetings" />);
+    expect(document.activeElement).toBe(tab("Meetings"));
+    expect(panelOf("meetings").getAttribute("tabindex")).toBe("0");
   });
 
   it("focus moves only once: a re-render does not take it back from a field", () => {
-    const p = full();
+    const p = { ...full(), section: "advanced" as const };
     const { rerender } = render(<SettingsModal {...p} />);
     field(/token/i).focus();
     rerender(<SettingsModal {...p} onClose={vi.fn()} />);
@@ -289,7 +338,7 @@ describe("SettingsModal frame", () => {
     document.body.appendChild(outside);
     outside.focus();
     const first = render(<StrictMode><SettingsModal {...full()} /></StrictMode>);
-    expect(document.activeElement).toBe(scroll());
+    expect(document.activeElement).toBe(tab("Account"));
     first.unmount();
     expect(document.activeElement).toBe(outside);
     outside.focus();
@@ -326,10 +375,15 @@ describe("SettingsModal frame", () => {
     expect(document.activeElement).toBe(document.body);
   });
 
-  it("the first part has no line and no top padding above it", () => {
+  it("the first part of every section has no line and no top padding above it; the section's heading comes first", () => {
     render(<SettingsModal {...full()} />);
-    expect(classes(scroll())).toContain("[&>*:first-child]:border-t-0");
-    expect(classes(scroll())).toContain("[&>*:first-child]:pt-0");
+    expect(panels()).toHaveLength(7);
+    for (const p of panels()) {
+      expect(p.children, p.id).toHaveLength(2);
+      const [heading, parts] = Array.from(p.children);
+      expect(heading.tagName, p.id).toMatch(/^H[1-6]$/);
+      expect(classes(parts), p.id).toEqual(expect.arrayContaining(["[&>*:first-child]:border-t-0", "[&>*:first-child]:pt-0"]));
+    }
   });
 });
 
@@ -337,36 +391,34 @@ describe("SettingsModal order", () => {
   const order = (nodes: Node[]) => {
     for (let i = 1; i < nodes.length; i += 1) expect(follows(nodes[i - 1], nodes[i]), `part ${i}`).toBe(true);
   };
-  const rest = () => [
-    screen.getByText("Meeting detection"),
-    screen.getByText("Meetings are saved in: ~/Documents/Arvid"),
-    screen.getByText("Use your meetings in Claude and Codex"),
-    screen.getByText("A module's section"),
-    screen.getByText("Not available on this computer."),
-  ];
 
-  it("an Arvid account: Account first, then the rest", () => {
-    render(<SettingsModal {...full()} login={arvidAccount} />);
-    order([screen.getByText("Account"), ...rest()]);
+  it("the list runs Account, Team, Meetings, Calendar, Assistants, Language, Advanced, and each panel is headed by its entry's word", () => {
+    render(<SettingsModal {...full()} />);
+    expect(screen.getAllByRole("tab").map((el) => el.textContent)).toEqual(["Account", "Team", "Meetings", "Calendar", "Assistants", "Language", "Advanced"]);
+    for (const entry of screen.getAllByRole("tab")) {
+      const panel = document.getElementById(entry.getAttribute("aria-controls") ?? "");
+      expect(panel?.firstElementChild?.textContent, entry.textContent ?? "").toBe(entry.textContent);
+    }
   });
 
-  it("an own cloud: Account, then the sentence with Gateway and Token, then the rest", () => {
-    render(<SettingsModal {...full()} login={{ ...arvidAccount, direct: false }} />);
+  it("Meetings runs detection, then the modules' parts in their order, then the meetings folder", () => {
+    render(<SettingsModal {...full()} section="meetings" sections={{ meetings: [<p key="a">Capture's part</p>, <p key="b">Meetings' part</p>] }} />);
+    const m = shownPanel();
     order([
-      screen.getByText("Account"),
-      screen.getByText(INTRO),
-      field(/gateway/i),
-      field(/token/i),
-      ...rest(),
+      within(m).getByRole("switch", { name: "Ask to start a meeting in Arvid when an app turns on the microphone" }),
+      within(m).getByText("Capture's part"),
+      within(m).getByText("Meetings' part"),
+      within(m).getByText("Meetings are saved in: ~/Documents/Arvid"),
     ]);
   });
 
-  it("the sentence and its fields are one part with a line above it, after Account", () => {
-    render(<SettingsModal {...full()} login={{ ...arvidAccount, direct: false }} />);
+  it("Advanced: the sentence and its fields are one part, the first of its panel", () => {
+    render(<SettingsModal {...full()} section="advanced" />);
     const part = screen.getByText(INTRO).parentElement as HTMLElement;
     expect(part.contains(field(/gateway/i))).toBe(true);
     expect(part.contains(field(/token/i))).toBe(true);
     expect(classes(part)).toContain("border-t");
-    expect(part.parentElement).toBe(scroll());
+    expect(part.parentElement?.firstElementChild).toBe(part);
+    expect(panelOf("advanced").contains(part)).toBe(true);
   });
 });

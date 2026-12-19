@@ -7,6 +7,7 @@ use std::sync::atomic::Ordering;
 
 use tauri::{AppHandle, Manager};
 
+use super::browser::{BrowserTurn, BUSY};
 use super::platform;
 use super::status::{emit_status, view_of, LoginView, Status};
 use super::setup::LoginSetup;
@@ -22,8 +23,9 @@ pub fn login_status_get(state: tauri::State<'_, LoginState>) -> LoginView {
 
 /// The pure half of `login_sign_in`: may a sign-in start now, and with which setup? Refused while one is
 /// running, while the launch-time load is in flight, and while signed in (the row offers Sign out then; a second
-/// grant on top of a live one would leave the item and the status disagreeing).
-pub(crate) fn begin_sign_in(state: &LoginState, direct: bool) -> Result<LoginSetup, String> {
+/// grant on top of a live one would leave the item and the status disagreeing), and while the team sign-in holds the
+/// browser. The turn at the browser comes with the setup and is held until the sign-in thread ends.
+pub(crate) fn begin_sign_in(state: &LoginState, direct: bool) -> Result<(LoginSetup, BrowserTurn), String> {
     let mut i = lock(&state.inner);
     let setup = i.setup.clone().ok_or_else(|| if direct { NO_SETUP } else { "no OAuth client in this build" }.to_string())?;
     match i.status {
@@ -33,11 +35,12 @@ pub(crate) fn begin_sign_in(state: &LoginState, direct: bool) -> Result<LoginSet
         Status::SignedIn { .. } => return Err("already signed in".into()),
         Status::SignedOut | Status::NeedsSignIn { .. } => {}
     }
+    let turn = state.browser.take().ok_or_else(|| BUSY.to_string())?;
     i.status = Status::SigningIn;
     i.last_error = None;
     // A Cancel left over from an earlier attempt must not end this one.
     state.cancel.store(false, Ordering::Relaxed);
-    Ok(setup)
+    Ok((setup, turn))
 }
 
 /// Starts the sign-in and returns at once.
@@ -48,9 +51,9 @@ pub fn login_sign_in(app: AppHandle, state: tauri::State<'_, LoginState>) -> Res
     }
     #[cfg(any(target_os = "macos", target_os = "windows"))]
     {
-        let setup = begin_sign_in(&state, direct_mode::on())?;
+        let (setup, turn) = begin_sign_in(&state, direct_mode::on())?;
         emit_status(&app);
-        sign_in::spawn_sign_in(app, setup);
+        sign_in::spawn_sign_in(app, setup, turn);
         Ok(())
     }
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
@@ -160,6 +163,21 @@ mod tests {
         let none = || state_with(LoginInner { setup: None, status: Status::Unavailable, ..LoginInner::default() }, false);
         assert_eq!(begin_sign_in(&none(), true).unwrap_err(), "Import the setup files first");
         assert_eq!(begin_sign_in(&none(), false).unwrap_err(), "no OAuth client in this build");
+    }
+
+    /// The AI sign-in and the team sign-in each open the browser; only one may wait there at a time. The team's turn
+    /// refuses the AI start without touching the row, and the AI sign-in holds the turn until its thread ends.
+    #[test]
+    fn a_sign_in_waits_for_the_other_browser_sign_in() {
+        let st = state_with(with(Status::SignedOut), false);
+        let team = st.browser.take().expect("the slot is free");
+        assert_eq!(begin_sign_in(&st, true).unwrap_err(), "Finish the other sign-in in your browser first");
+        assert_eq!(lock(&st.inner).status, Status::SignedOut, "a refused start changes nothing");
+        drop(team);
+        let (_, turn) = begin_sign_in(&st, true).unwrap();
+        assert!(st.browser.take().is_none(), "the AI sign-in holds the slot while it runs");
+        drop(turn);
+        assert!(st.browser.take().is_some(), "and gives it back");
     }
 
     /// A Cancel clicked after the code arrived leaves the flag set; the next sign-in must start clean, and a refused start must not touch it.

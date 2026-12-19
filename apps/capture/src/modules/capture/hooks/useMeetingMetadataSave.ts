@@ -10,7 +10,7 @@ import { useEffect, useRef } from "react";
 import { BaseDirectory, mkdir, writeTextFile } from "@tauri-apps/plugin-fs";
 import { eventFolderName } from "@arvid/core/lib/transcript";
 import { metadataToJson, type MeetingMetadata } from "@/lib/meeting-metadata";
-import { hold, inTurn, release, renamedTo } from "@/lib/meetingFile";
+import { hold, inTurn, release, renamedTo, visibilityTo } from "@/lib/meetingFile";
 
 const DEBOUNCE_MS = 500;
 const idOfFolder = (folder: string) => folder.slice(folder.lastIndexOf("/") + 1);
@@ -19,6 +19,12 @@ const withRenamed = (id: string, meta: MeetingMetadata): MeetingMetadata => {
   const name = renamedTo(id);
   return name === undefined ? meta : { ...meta, name: name === "" ? undefined : name };
 };
+/** The meta with a visibility set since applied. */
+const withVisibility = (id: string, meta: MeetingMetadata): MeetingMetadata => {
+  const visibility = visibilityTo(id);
+  return visibility === undefined ? meta : { ...meta, visibility };
+};
+const asFile = (id: string, meta: MeetingMetadata): MeetingMetadata => withVisibility(id, withRenamed(id, meta));
 
 export interface MeetingMetadataSave {
   /** Rewrite the LAST WRITTEN meeting.json with `patch` merged in. Exists for
@@ -140,8 +146,8 @@ export function useMeetingMetadataSave(
     const id = idOfFolder(last.folder);
     last.chain = last.chain.then(() => inTurn(id, async () => {
       const meta = { ...last.meta, ...patch };
-      const body = metadataToJson(withRenamed(id, meta));
-      if (body === metadataToJson(withRenamed(id, last.meta))) return;
+      const body = metadataToJson(asFile(id, meta));
+      if (body === metadataToJson(asFile(id, last.meta))) return;
       trace("save", { what: "meeting_json", at: "amend" });
       last.meta = meta;
       await write(last.folder, last.path, body)();

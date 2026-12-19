@@ -2,10 +2,11 @@
 # Run: terraform init -backend-config="path=<private folder>/resources.tfstate"
 #      terraform apply -var-file="<private folder>/resources.tfvars"
 
-# From the admin part's outputs (resource_group_name, group_id).
+# From the admin part's outputs (resource_group_name, group_id, app_client_id).
 subscription_id     = "00000000-0000-0000-0000-000000000000"
 resource_group_name = "acme-arvid"
 group_object_id     = "00000000-0000-0000-0000-000000000000"
+app_client_id       = "00000000-0000-0000-0000-000000000000"
 
 company    = "acme"
 org_domain = "example.com"
@@ -19,6 +20,7 @@ budget_emails = ["it@example.com"]
 # location              = "swedencentral"
 # ai_account_name       = "acme-arvid-ai"          # if that name is taken
 # storage_account_name  = "acmearvidmeetings"      # 3-24 lowercase letters and digits; set it when company makes the derived name too long
+# ai                    = true                     # false: no AI is made, for a company whose people use Arvid accounts
 # ai_user_role          = "Cognitive Services User"
 
 # The chat model. Capacity is in units of 1,000 tokens per minute.
@@ -32,5 +34,7 @@ budget_emails = ["it@example.com"]
 # Usage and cost.
 # log_retention_days    = 90
 # log_reader_object_ids = ["00000000-0000-0000-0000-000000000000"]
+
+# new_meetings          = "team"                   # or "private": what a new meeting is until its owner chooses
 
 # lock_resource_group   = true                     # false: no delete lock

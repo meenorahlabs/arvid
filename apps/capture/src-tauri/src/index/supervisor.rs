@@ -16,6 +16,7 @@ use serde_json::{json, Value};
 use super::child::{Child, Clock, Spawner};
 use super::fresh::Why;
 use super::reader;
+use super::team_root::{LeaveOut, TeamRoot};
 use super::types::{
     IndexError, Launch, Log, OnNotice, SupState, GONE_WAIT, INTERNAL, MAX_ANSWER_LINE, MAX_REQUEST_BYTES, OFF, POLL,
     REQUEST_TOO_LARGE, RESTARTING, RESTART_DELAYS, RESTART_LIMIT, RESTART_WINDOW, TIMEOUT, UNAVAILABLE,
@@ -42,6 +43,8 @@ pub(super) struct Inner {
     pub(super) running_last: Option<String>,
     /// The last look at a running meeting's notes file: the meeting and the file's size and time, none when absent.
     pub(super) notes_look: Option<(String, Option<(u64, std::time::SystemTime)>)>,
+    /// The team folder the running helper was started with.
+    pub(super) team_now: Option<PathBuf>,
 }
 
 impl Inner {
@@ -67,11 +70,13 @@ pub(crate) struct Supervisor {
     pub(super) running_file: Mutex<bool>,
     pub(super) stdin: Mutex<Option<Box<dyn std::io::Write + Send>>>,
     pub(super) child: Mutex<Option<Box<dyn Child>>>,
+    pub(super) team_root: Mutex<Option<TeamRoot>>,
+    pub(super) leave_out: Mutex<Option<LeaveOut>>,
 }
 
 impl Supervisor {
     pub(crate) fn new(launch: Launch, spawner: Arc<dyn Spawner>, clock: Arc<dyn Clock>, log: Log, on_notice: OnNotice) -> Arc<Supervisor> {
-        let inner = Inner { state: SupState::NotStarted, generation: 0, next_id: 1, restarts: Vec::new(), pending: HashMap::new(), scans_waiting: 0, follow_up: None, running_last: None, notes_look: None };
+        let inner = Inner { state: SupState::NotStarted, generation: 0, next_id: 1, restarts: Vec::new(), pending: HashMap::new(), scans_waiting: 0, follow_up: None, running_last: None, notes_look: None, team_now: None };
         Arc::new(Supervisor {
             launch,
             spawner,
@@ -83,6 +88,8 @@ impl Supervisor {
             running_file: Mutex::new(false),
             stdin: Mutex::new(None),
             child: Mutex::new(None),
+            team_root: Mutex::new(None),
+            leave_out: Mutex::new(None),
         })
     }
 
@@ -171,7 +178,8 @@ impl Supervisor {
     }
 
     fn spawn_locked(self: &Arc<Self>, inner: &mut Inner) -> std::io::Result<()> {
-        let args: Vec<OsString> = vec![
+        let team = self.team_answer();
+        let mut args: Vec<OsString> = vec![
             "--events".into(),
             self.launch.events.clone().into_os_string(),
             "--index".into(),
@@ -181,7 +189,11 @@ impl Supervisor {
             "--arvid-version".into(),
             self.launch.version.clone().into(),
         ];
+        if let Some(folder) = &team {
+            args.extend(["--team".into(), folder.clone().into_os_string()]);
+        }
         let mut child = self.spawner.spawn(&self.launch.program, &args)?;
+        inner.team_now = team.clone();
         inner.generation += 1;
         let generation = inner.generation;
         *lock(&self.stdin) = child.take_stdin();
@@ -189,6 +201,9 @@ impl Supervisor {
         *lock(&self.child) = Some(child);
         inner.state = SupState::Running;
         self.say("started");
+        if team.is_some() {
+            self.leave_out_index();
+        }
         if let Some(out) = out {
             let me = self.clone();
             let _ = std::thread::Builder::new().name("arvid-index-out".into()).spawn(move || me.read_stdout(generation, out));
@@ -286,8 +301,16 @@ impl Supervisor {
                 return;
             }
             self.say(&format!("restart n={}", n + 1));
+            let before = inner.team_now.clone();
             match self.spawn_locked(&mut inner) {
-                Ok(()) => return,
+                Ok(()) => {
+                    let changed = inner.team_now != before;
+                    drop(inner);
+                    if changed {
+                        self.fresh_scan(Why::Team);
+                    }
+                    return;
+                }
                 Err(e) => self.say(&format!("spawn_failed kind={:?}", e.kind())),
             }
         }

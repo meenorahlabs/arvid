@@ -10,10 +10,11 @@ const BUTTON = "underline underline-offset-2 hover:text-foreground disabled:no-u
 const sentenceKey = (code: string) =>
   code === "denied" ? "meetings.unreadable.denied" : code === "missing" ? "meetings.unreadable.missing" : code === "newer_format" ? "meetings.unreadable.newerFormat" : "meetings.unreadable.readError";
 
-export function IndexLine({ t, status, progress, disabled, onRebuild, onOpenFolder }: { t: Translate; status: IndexStatus | null; progress: Progress | null; disabled: boolean; onRebuild: () => void; onOpenFolder: (id: string) => void }) {
+export function IndexLine({ t, status, progress, disabled, onRebuild, onOpenFolder, mine = false }: { /** The list holds colleagues' meetings too: the count says it is the person's own. */ mine?: boolean; t: Translate; status: IndexStatus | null; progress: Progress | null; disabled: boolean; onRebuild: () => void; onOpenFolder: (id: string) => void }) {
   const [open, setOpen] = useState(false);
   let count: string | null = null;
   if (progress) count = t("meetings.index.indexing", { done: progress.done, total: progress.total });
+  else if (status && mine) count = status.meetings === 1 ? t("meetings.whose.countMineOne") : t("meetings.whose.countMine", { n: status.meetings });
   else if (status) count = status.meetings === 1 ? t("meetings.index.countOne") : t("meetings.index.count", { n: status.meetings });
   const bad = status !== null && status.unreadable_meetings > 0 ? status : null;
   if (!bad && open) setOpen(false);

@@ -86,10 +86,10 @@ interface Props {
 const makeHandlers = () => ({
   onStop: vi.fn(), onNote: vi.fn(), onCamera: vi.fn(), onScreenshot: vi.fn(), onOpenImages: vi.fn(),
   onVisual: vi.fn((_b: Uint8Array, _m: string, _s: VisualSource) => true),
-  onAsk: vi.fn(), onOpenAssist: vi.fn(), onHide: vi.fn(),
+  onAsk: vi.fn(), onOpenAssist: vi.fn(), onHide: vi.fn(), onOpenInAssistant: vi.fn(),
   onTrace: vi.fn(),
 });
-const LISTENERS = ["panel:ask", "panel:camera", "panel:hide", "panel:note", "panel:open-assist", "panel:open-images", "panel:ready", "panel:screenshot", "panel:stop", "panel:visual", "panel:visual-report"];
+const LISTENERS = ["panel:ask", "panel:camera", "panel:hide", "panel:note", "panel:open-assist", "panel:open-images", "panel:open-in-assistant", "panel:ready", "panel:screenshot", "panel:stop", "panel:visibility", "panel:visual", "panel:visual-report"];
 
 function mount(props: Partial<Props> = {}, opts: { wrapper?: React.ComponentType<{ children: React.ReactNode }> } = {}) {
   const initialProps: Props = { inputs: baseInputs(), handlers: makeHandlers(), ...props };
@@ -293,6 +293,28 @@ describe("usePanelBridge", () => {
     expect(handlers.onHide).toHaveBeenCalledTimes(1);
   });
 
+  // "Open in…": the panel names a key and nothing else; main reads it strictly (assistantLink.decodeOpenInAssistant)
+  // and builds the message itself, so a text riding on the event never reaches the handler. The bridge's trace sink
+  // (`onTrace`, which carries panel_visual lines) gets nothing for it: Rust's own lines are the record.
+  it("4e. forwards panel:open-in-assistant as one known key, drops a malformed one, and writes no trace line", async () => {
+    const handlers = makeHandlers();
+    mount({ handlers });
+    await settle();
+    await act(async () => {
+      bridge.handlers["panel:open-in-assistant"]({ payload: { app: "cowork" } });
+      bridge.handlers["panel:open-in-assistant"]({ payload: { app: "codex", text: "zqxmerke" } });
+    });
+    expect(handlers.onOpenInAssistant.mock.calls).toEqual([["cowork"], ["codex"]]);
+    handlers.onOpenInAssistant.mockClear();
+    await act(async () => {
+      for (const payload of [null, "cowork", { app: "Cowork" }, { app: "chatgpt" }, { app: 1 }, {}])
+        bridge.handlers["panel:open-in-assistant"]({ payload });
+    });
+    expect(handlers.onOpenInAssistant).not.toHaveBeenCalled();
+    expect(handlers.onOpenAssist).not.toHaveBeenCalled();
+    expect(handlers.onTrace).not.toHaveBeenCalled();
+  });
+
   it("5. shows/hides the panel on visibility TRANSITIONS only", async () => {
     const a = mount({ inputs: baseInputs({ state: "disconnected" }) });
     await settle();
@@ -476,6 +498,42 @@ describe("usePanelBridge", () => {
     await advance(250);
     expect(snapCalls()).toHaveLength(3);
     expect(lastSnap().assistEnabled).toBe(true);
+  });
+
+  it("12c. a change to the offered assistants ALONE pushes a fresh snapshot carrying them", async () => {
+    const stable = baseInputs({ state: "live", sawLive: true });
+    const handlers = makeHandlers();
+    const { rerender } = mount({ inputs: stable, handlers });
+    await settle();
+    expect(snapCalls()).toHaveLength(1);
+    expect(lastSnap().assistants).toEqual([]);
+    await act(async () => { rerender({ inputs: { ...stable, assistants: ["claude", "cowork"] }, handlers }); });
+    await advance(250);
+    expect(snapCalls()).toHaveLength(2);
+    expect(lastSnap().assistants).toEqual(["claude", "cowork"]);
+  });
+
+  it("12d. a change to main's chosen assistant or to the sheet's entries ALONE pushes a fresh snapshot carrying them", async () => {
+    const stable = baseInputs({ state: "live", sawLive: true });
+    const handlers = makeHandlers();
+    const { rerender } = mount({ inputs: stable, handlers });
+    await settle();
+    expect(snapCalls()).toHaveLength(1);
+    expect(lastSnap().assistantChosen).toBeNull();
+    expect(lastSnap().sheet).toBeNull();
+    await act(async () => { rerender({ inputs: { ...stable, assistantChosen: "cowork" }, handlers }); });
+    await advance(250);
+    expect(snapCalls()).toHaveLength(2);
+    expect(lastSnap().assistantChosen).toBe("cowork");
+    const sheet = [{
+      source: "assistant" as const, key: "assistant:0", at: new Date(2026, 11, 17, 10, 14).getTime(), precision: "minute" as const,
+      name: "Claude", heading: "Price agreed", text: "Fjordlys pays.", refs: null,
+    }];
+    await act(async () => { rerender({ inputs: { ...stable, assistantChosen: "cowork", sheet }, handlers }); });
+    await advance(250);
+    expect(snapCalls()).toHaveLength(3);
+    expect(lastSnap().sheet).toEqual(sheet);
+    expect(lastSnap()).not.toHaveProperty("assistantNotes");
   });
 
   it("11. panel:visual — the ORIGINAL bytes reach onVisual, the panel gets an ack with the verdict, and the trace names the size", async () => {

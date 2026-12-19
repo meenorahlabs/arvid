@@ -8,12 +8,15 @@
 
 use std::path::Path;
 
-use crate::edition_settings::{assistant_notes, settings_for, switch, ASSISTANT_NOTES, PRODUCTION, STAGING};
+use crate::edition_settings::{
+    assistant_notes, open_in_assistant, settings_for, switch, team_meetings, ASSISTANT_NOTES, OPEN_IN_ASSISTANT,
+    PRODUCTION, STAGING, TEAM_MEETINGS,
+};
 use crate::identity::Build;
 
 const FOLDER: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../settings");
 /// Every key the settings files may hold.
-const KNOWN: [&str; 1] = ["ASSISTANT_NOTES"];
+const KNOWN: [&str; 3] = ["ASSISTANT_NOTES", "OPEN_IN_ASSISTANT", "TEAM_MEETINGS"];
 /// Lines that must be an error, never a silent on or off: the helper's own list.
 const BAD: [&str; 15] = [
     "ASSISTANT_NOTES=On\n",
@@ -31,6 +34,24 @@ const BAD: [&str; 15] = [
     "ASSISTANT_NOTES=on\nASSISTANT_NOTES=off\n",
     "ASSISTANT_NOTES=on\nASSISTANT_NOTES=on\n",
     "ASSISTANT_NOTES=on\nnot a setting\n",
+];
+/// The same wrong forms for `OPEN_IN_ASSISTANT`: the helper's list holds them too.
+const BAD_OPEN: [&str; 15] = [
+    "OPEN_IN_ASSISTANT=On\n",
+    "OPEN_IN_ASSISTANT=ON\n",
+    "OPEN_IN_ASSISTANT=yes\n",
+    "OPEN_IN_ASSISTANT=true\n",
+    "OPEN_IN_ASSISTANT=1\n",
+    "OPEN_IN_ASSISTANT=\n",
+    "OPEN_IN_ASSISTANT= on\n",
+    "OPEN_IN_ASSISTANT=on \n",
+    "OPEN_IN_ASSISTANT =on\n",
+    " OPEN_IN_ASSISTANT=on\n",
+    "OPEN_IN_ASSISTANT\n",
+    "open_in_assistant=on\n",
+    "OPEN_IN_ASSISTANT=on\nOPEN_IN_ASSISTANT=off\n",
+    "OPEN_IN_ASSISTANT=on\nOPEN_IN_ASSISTANT=on\n",
+    "OPEN_IN_ASSISTANT=on\nnot a setting\n",
 ];
 
 fn file(name: &str) -> String {
@@ -104,7 +125,9 @@ fn exactly_on_is_on_a_missing_line_is_off_and_any_other_value_is_an_error() {
 #[test]
 fn both_files_read_without_error_and_hold_only_known_keys() {
     for (name, text) in [("staging.settings", STAGING), ("production.settings", PRODUCTION)] {
-        assert!(switch(text, ASSISTANT_NOTES).is_ok(), "{name}: {:?}", switch(text, ASSISTANT_NOTES));
+        for key in KNOWN {
+            assert!(switch(text, key).is_ok(), "{name} {key}: {:?}", switch(text, key));
+        }
         for line in text.lines().filter(|l| !l.trim().is_empty() && !l.starts_with('#')) {
             let key = line.split('=').next().unwrap();
             assert!(KNOWN.contains(&key), "{name} holds the key {key:?}, which no reader knows");
@@ -119,19 +142,92 @@ fn both_files_read_without_error_and_hold_only_known_keys() {
 #[test]
 fn the_helper_and_arvid_read_the_same_line_per_edition() {
     assert!(assistant_notes(Build::Staging), "Arvid Staging has assistant notes");
-    assert!(!assistant_notes(Build::Open), "production Arvid has them off until the owner's own go");
-    assert!(!assistant_notes(Build::Closed), "the team build reads production's file");
+    assert!(assistant_notes(Build::Open), "production Arvid has assistant notes");
+    assert!(assistant_notes(Build::Closed), "the team build reads production's file");
+    assert!(open_in_assistant(Build::Staging), "Arvid Staging has Open in…");
+    assert!(open_in_assistant(Build::Open), "production Arvid has Open in…");
+    assert!(open_in_assistant(Build::Closed), "the team build reads production's file");
     let helper = include_str!("../../index-helper/tests/settings.rs");
     for pick in [
         "assert_eq!(settings_for(None), PRODUCTION, \"unset is production\");",
         "assert_eq!(settings_for(Some(\"\")), PRODUCTION, \"empty is production\");",
         "assert_eq!(settings_for(Some(\"staging\")), STAGING);",
-        "assert_eq!(file(\"staging.settings\"), \"ASSISTANT_NOTES=on\\n\"",
-        "assert_eq!(file(\"production.settings\"), \"ASSISTANT_NOTES=off\\n\"",
+        "assert_eq!(file(\"staging.settings\"), \"ASSISTANT_NOTES=on\\nOPEN_IN_ASSISTANT=on\\nTEAM_MEETINGS=on\\n\"",
+        "assert_eq!(file(\"production.settings\"), \"ASSISTANT_NOTES=on\\nOPEN_IN_ASSISTANT=on\\nTEAM_MEETINGS=on\\n\"",
+        "const KNOWN: [&str; 3] = [\"ASSISTANT_NOTES\", \"OPEN_IN_ASSISTANT\", \"TEAM_MEETINGS\"];",
     ] {
         assert!(helper.contains(pick), "the helper's settings test no longer holds: {pick}");
     }
-    for bad in BAD {
+    for bad in BAD.iter().chain(BAD_OPEN.iter()) {
         assert!(helper.contains(&format!("{bad:?},")), "the helper's list of errors lacks {bad:?}");
     }
+    assert_eq!(team_meetings(Build::Staging), switch(STAGING, TEAM_MEETINGS) == Ok(true), "Arvid reads the line the helper pins");
+}
+
+/// Team meetings: on in Arvid Staging and in production Arvid, and so in the team build (which reads production's
+/// file). The rule is the same as for every line: exactly `on` is on, a missing line is off, any other value is an
+/// error, and at run time an error reads as off.
+#[test]
+fn the_team_line_is_on_in_both_files_and_an_error_reads_as_off() {
+    assert_eq!(TEAM_MEETINGS, "TEAM_MEETINGS");
+    assert!(team_meetings(Build::Staging), "Arvid Staging has team meetings");
+    assert!(team_meetings(Build::Open), "production Arvid has team meetings");
+    assert!(team_meetings(Build::Closed), "the team build reads production's file");
+    assert_eq!(switch("ASSISTANT_NOTES=on\nTEAM_MEETINGS=on\n", TEAM_MEETINGS), Ok(true));
+    assert_eq!(switch("ASSISTANT_NOTES=on\n", TEAM_MEETINGS), Ok(false), "not set is off");
+    assert_eq!(switch("TEAM_MEETINGS=off\n", TEAM_MEETINGS), Ok(false));
+    for bad in ["TEAM_MEETINGS=On\n", "TEAM_MEETINGS=yes\n", "TEAM_MEETINGS=\n", "TEAM_MEETINGS=on \n", "TEAM_MEETINGS=on\nTEAM_MEETINGS=on\n"] {
+        assert!(switch(bad, TEAM_MEETINGS).is_err(), "{bad:?} must be an error, never a silent on or off");
+    }
+    let own = include_str!("edition_settings.rs");
+    assert_eq!(own.matches("switch(settings_for(build), TEAM_MEETINGS) == Ok(true)").count(), 1, "an error must read as off");
+}
+
+/// `OPEN_IN_ASSISTANT` ("Open in…": a button that opens Claude, Cowork or Codex with a first message) is
+/// read by the same rule as every key, from its own line only: the reader never answers off because of another line.
+/// Its tie to `ASSISTANT_NOTES` lives in the next test, never in the reader.
+#[test]
+fn open_in_assistant_is_read_by_the_same_rule_from_its_own_line_only() {
+    let k = OPEN_IN_ASSISTANT;
+    assert_eq!(k, "OPEN_IN_ASSISTANT");
+    assert_eq!(switch("OPEN_IN_ASSISTANT=on\n", k), Ok(true));
+    assert_eq!(switch("OPEN_IN_ASSISTANT=off\n", k), Ok(false));
+    assert_eq!(switch("ASSISTANT_NOTES=on\n", k), Ok(false), "a missing line is off");
+    assert_eq!(switch("ASSISTANT_NOTES=off\nOPEN_IN_ASSISTANT=on\n", k), Ok(true), "the reader looks at its own line only");
+    assert_eq!(switch("ASSISTANT_NOTES=on\nOPEN_IN_ASSISTANT=off\n", k), Ok(false));
+    for bad in BAD_OPEN {
+        assert!(switch(bad, k).is_err(), "{bad:?} must be an error, never a silent on or off");
+    }
+    // At run time an error reads as off, and the build's switch asks its own line and nothing else.
+    let own = include_str!("edition_settings.rs");
+    assert_eq!(own.matches("switch(settings_for(build), OPEN_IN_ASSISTANT) == Ok(true)").count(), 1, "an error must read as off");
+    assert_eq!(own.matches("assistant_notes(").count(), 1, "open_in_assistant never asks assistant_notes");
+    assert_eq!(own.matches(", ASSISTANT_NOTES)").count(), 1, "only assistant_notes reads the ASSISTANT_NOTES line");
+}
+
+/// The first message asks the assistant to find the running meeting and save notes in it, which needs the two note
+/// tools; an Arvid with `ASSISTANT_NOTES` off does not list them. So, per file, `OPEN_IN_ASSISTANT=on` comes only with
+/// `ASSISTANT_NOTES=on`: a file that switches the button on alone is a red line here, never a quiet off at run time.
+fn tie(text: &str) -> Result<(), String> {
+    if switch(text, OPEN_IN_ASSISTANT) == Ok(true) && switch(text, ASSISTANT_NOTES) != Ok(true) {
+        return Err("OPEN_IN_ASSISTANT=on needs ASSISTANT_NOTES=on in the same file: the first message asks the \
+                    assistant to save notes in the meeting, which only an Arvid with assistant notes can do"
+            .to_string());
+    }
+    Ok(())
+}
+
+#[test]
+fn open_in_assistant_on_comes_only_with_assistant_notes_on_in_each_file() {
+    for (name, text) in [("staging.settings", STAGING), ("production.settings", PRODUCTION)] {
+        if let Err(why) = tie(text) {
+            panic!("{name}: {why}");
+        }
+    }
+    assert!(tie("ASSISTANT_NOTES=off\nOPEN_IN_ASSISTANT=on\n").is_err(), "notes off, the button on");
+    assert!(tie("OPEN_IN_ASSISTANT=on\n").is_err(), "a missing ASSISTANT_NOTES line is off");
+    assert!(tie("ASSISTANT_NOTES=on\nOPEN_IN_ASSISTANT=on\n").is_ok());
+    assert!(tie("ASSISTANT_NOTES=on\nOPEN_IN_ASSISTANT=off\n").is_ok());
+    assert!(tie("ASSISTANT_NOTES=off\nOPEN_IN_ASSISTANT=off\n").is_ok());
+    assert!(tie("ASSISTANT_NOTES=off\n").is_ok(), "a missing OPEN_IN_ASSISTANT line is off");
 }

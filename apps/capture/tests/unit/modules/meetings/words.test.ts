@@ -13,7 +13,7 @@ const EN = en as Table;
 const NB = nb as Table;
 const KEYS = Object.keys(en).filter((k) => k.startsWith("meetings."));
 /** Written the same in both languages. */
-const SAME = ["meetings.length.underMinute", "meetings.length.minutes"];
+const SAME = ["meetings.length.underMinute", "meetings.length.minutes", "meetings.whose.mine"];
 const holes = (s: string) => [...s.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();
 
 describe("the Meetings screen's words", () => {

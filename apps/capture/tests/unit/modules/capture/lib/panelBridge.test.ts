@@ -18,6 +18,11 @@ import {
   formatBytes,
   decodePanelAsk,
   assistsOf,
+  sheetEntriesOf,
+  PANEL_ASSISTANT_NOTES,
+  PANEL_NOTE_HEADING,
+  PANEL_NOTE_TEXT,
+  PANEL_NOTE_SOURCES,
   PANEL_ASSISTS,
   PANEL_ASK_TEXT_MAX,
   PANEL_TAIL,
@@ -40,6 +45,7 @@ import {
   type SnapshotInputs,
 } from "@/modules/capture/lib/panelBridge";
 import type { AssistFrame } from "@/modules/capture/lib/assistFrame";
+import type { SheetEntry } from "@/modules/capture/lib/noteSheet";
 
 // Wall-clock base for the faked Date, so sentAt assertions are exact.
 const BASE = 1_700_000_000_000;
@@ -265,6 +271,8 @@ describe("buildSnapshot", () => {
   it("builds EXACTLY the snapshot body's fields — nothing forgotten, nothing extra", () => {
     expect(Object.keys(buildSnapshot(inputs(), "origin-a")).sort()).toEqual([
       "assistEnabled",
+      "assistantChosen",
+      "assistants",
       "assists",
       "degradedLegs",
       "dual",
@@ -279,8 +287,10 @@ describe("buildSnapshot", () => {
       "origin",
       "phase",
       "screenshotsRead",
+      "sheet",
       "startedAt",
       "tail",
+      "team",
       "v",
       "visuals",
       "visualsTotal",
@@ -337,6 +347,79 @@ describe("buildSnapshot assists", () => {
 
   it("has an empty assists list when there are none", () => {
     expect(buildSnapshot(inputs(), "origin-a").assists).toEqual([]);
+  });
+
+  // "Open in…": the one main chose (main remembers it; the panel only shows it), as a key or null.
+  it("carries main's chosen assistant, and none when main has none", () => {
+    expect(buildSnapshot(inputs({ assistants: ["claude", "cowork"], assistantChosen: "cowork" }), "origin-a").assistantChosen).toBe("cowork");
+    expect(buildSnapshot(inputs(), "origin-a").assistantChosen).toBeNull();
+    expect(buildSnapshot(inputs({ assistantChosen: null }), "origin-a").assistantChosen).toBeNull();
+  });
+
+  // The sheet's entries main holds for the meeting (every writer's; today the assistants'): the last 20 in the sheet's
+  // own order (by time, then the list of writers, then file order; an entry with no time counts as last), which is
+  // also their order in the woven sheet, so main and panel cut the same way; each part held to the door's own limits
+  // (heading 120, text 800, the sources' one line 910, in code points as the door counts them) and cut with "…" for the
+  // panel only; main's own entries stay whole. Null when main holds none or the read answered off.
+  const entry = (n: number, minute: number | null, over: Partial<SheetEntry> = {}): SheetEntry => ({
+    source: "assistant", key: `assistant:${n}`, at: minute === null ? null : new Date(2026, 11, 17, 10, minute).getTime(),
+    precision: "minute", name: "Claude", heading: "Price agreed", text: "Fjordlys pays.", refs: "transcript 10:12", ...over,
+  });
+
+  it("carries the sheet's entries main holds as new objects, and null when main holds none or the read answered off", () => {
+    const sheet = [entry(0, 14), entry(1, 20, { name: null, refs: null })];
+    const snap = buildSnapshot(inputs({ sheet }), "origin-a");
+    expect(snap.sheet).toEqual(sheet);
+    expect(snap.sheet).not.toBe(sheet);
+    expect(snap.sheet![0]).not.toBe(sheet[0]);
+    expect(buildSnapshot(inputs({ sheet: [] }), "origin-a").sheet).toEqual([]);
+    for (const none of [undefined, null]) expect(buildSnapshot(inputs({ sheet: none }), "origin-a").sheet).toBeNull();
+  });
+
+  it("the panel gets the last 20 in the sheet's order, the ones with no time last; not the last 20 of the file", () => {
+    expect(PANEL_ASSISTANT_NOTES).toBe(20);
+    // In file order the earliest note comes last (a note saved later about an earlier minute), and one part has no time.
+    const many = [...Array.from({ length: 19 }, (_, i) => entry(i, 30 + i)), entry(19, null), entry(20, 1)];
+    expect(sheetEntriesOf(many).map((e) => e.key)).toEqual([...Array.from({ length: 19 }, (_, i) => `assistant:${i}`), "assistant:19"]);
+    expect(sheetEntriesOf(many.slice(0, 20))).toHaveLength(20);
+  });
+
+  it("cuts each part after its limit in code points with …, at and just over each limit, and leaves main's entries whole", () => {
+    expect([PANEL_NOTE_HEADING, PANEL_NOTE_TEXT, PANEL_NOTE_SOURCES]).toEqual([120, 800, 910]);
+    const sized = (h: number, t: number, s: number) => entry(0, 14, { heading: "h".repeat(h), text: "t".repeat(t), refs: "s".repeat(s) });
+    const [kept] = sheetEntriesOf([sized(120, 800, 910)]);
+    expect([kept.heading, kept.text, kept.refs]).toEqual(["h".repeat(120), "t".repeat(800), "s".repeat(910)]);
+    const [cut] = sheetEntriesOf([sized(121, 801, 911)]);
+    expect([cut.heading, cut.text, cut.refs]).toEqual([`${"h".repeat(120)}…`, `${"t".repeat(800)}…`, `${"s".repeat(910)}…`]);
+    const [wide] = sheetEntriesOf([entry(0, 14, { heading: "🎉".repeat(121), text: "🎉".repeat(800), refs: "🎉".repeat(911) })]);
+    expect([Array.from(wide.heading!).length, Array.from(wide.text).length, Array.from(wide.refs!).length]).toEqual([121, 800, 911]);
+    expect(wide.heading!.endsWith("🎉…")).toBe(true);
+    const whole = sized(500, 2000, 1500);
+    sheetEntriesOf([whole]);
+    expect([whole.heading, whole.text, whole.refs]).toEqual(["h".repeat(500), "t".repeat(2000), "s".repeat(1500)]);
+    expect(sheetEntriesOf([entry(0, 14, { heading: null, refs: null })])[0]).toMatchObject({ heading: null, refs: null });
+  });
+
+  it("carries every other field as it is, the two kept for later writers too when a writer sets them", () => {
+    const marked: SheetEntry = { ...entry(3, 5, { source: "decision" as SheetEntry["source"], precision: "second", name: null }), transcript: [12, 13], dismissed: true };
+    expect(sheetEntriesOf([marked])).toEqual([marked]);
+    expect(Object.keys(sheetEntriesOf([entry(0, 14)])[0]).sort()).toEqual(["at", "heading", "key", "name", "precision", "refs", "source", "text"]);
+  });
+
+  it("the entries add at most 39,321 characters of JSON to a snapshot, however long the parts in the file", () => {
+    const huge = Array.from({ length: 50 }, (_, i) => entry(i, i, { heading: "h".repeat(5000), text: "t".repeat(50_000), refs: "s".repeat(9000) }));
+    expect(JSON.stringify(buildSnapshot(inputs({ sheet: huge }), "origin-a").sheet)).toHaveLength(39_321);
+  });
+
+  // "Open in…": the keys main offers, as main has them (it offers none outside the recording phases), and none
+  // when main gives none. Only keys travel: no label, no message, no meeting text.
+  it("carries the offered assistants as keys, and none when main offers none", () => {
+    const offered = ["claude", "cowork", "codex"] as const;
+    const snap = buildSnapshot(inputs({ assistants: offered }), "origin-a");
+    expect(snap.assistants).toEqual(["claude", "cowork", "codex"]);
+    expect(snap.assistants).not.toBe(offered);
+    expect(buildSnapshot(inputs(), "origin-a").assistants).toEqual([]);
+    expect(buildSnapshot(inputs({ assistants: [] }), "origin-a").assistants).toEqual([]);
   });
 });
 
@@ -824,5 +907,16 @@ describe("panel visual constants", () => {
     expect(PANEL_VISUAL_MAX_BYTES).toBe(64 * 1024 * 1024);
     expect(VISUAL_ACK_TIMEOUT_MS).toBe(STALE_AFTER_MS);
     expect(VISUAL_LATE_ACKS_MAX).toBeGreaterThanOrEqual(1);
+  });
+});
+
+describe("the running meeting's Team / Private choice on the wire", () => {
+  it("carries main's choice for the panel exactly as team or private, and nothing else", () => {
+    expect(buildSnapshot(inputs({ team: "team" }), "origin-a").team).toBe("team");
+    expect(buildSnapshot(inputs({ team: "private" }), "origin-a").team).toBe("private");
+    expect(buildSnapshot(inputs(), "origin-a").team, "no choice shown in main: no pair in the panel").toBeNull();
+    for (const odd of [null, "Team", "public", 1]) {
+      expect(buildSnapshot(inputs({ team: odd as never }), "origin-a").team, String(odd)).toBeNull();
+    }
   });
 });

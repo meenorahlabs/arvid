@@ -2,13 +2,14 @@
 // with the words in its box; a row opens its meeting there. With the index off, or no meeting yet, the card says where
 // meetings are kept and how to turn the index on. The list is asked again when a scan ends, when the switch changes and
 // when a meeting starts or ends.
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Button } from "@/components/ui/button";
 import { useShell } from "@/shell/services";
 import type { IndexClient } from "../lib/client";
 import type { ListResult } from "../lib/types";
 import { MEETINGS_ROOT } from "../lib/root";
 import { useAddedRows, useAddedService } from "../hooks/useAdded";
+import { ownIdsOf, useSharedIds, type AskShared } from "../hooks/useSharedIds";
 import { MeetingList } from "./MeetingList";
 
 /** How many of the latest meetings the card lists. */
@@ -22,7 +23,13 @@ const isList = (a: unknown): a is ListResult =>
 
 const wordOf = (e: unknown): unknown => (typeof e === "object" && e !== null ? (e as { message?: unknown }).message : undefined);
 
-export function HomeCard({ client }: { client: IndexClient }) {
+export function HomeCard({ client, askShared, again }: {
+  client: IndexClient;
+  /** Rust's answer to which of the shown own meetings are shared. */
+  askShared?: AskShared;
+  /** A new value is a new ask for the same ids. */
+  again?: unknown;
+}) {
   const { t, locale, navigate, openSettings, meeting } = useShell();
   const added = useAddedService();
   const current = useSyncExternalStore(meeting.subscribeCurrent, meeting.getCurrent);
@@ -54,6 +61,8 @@ export function HomeCard({ client }: { client: IndexClient }) {
   }, [client]);
   useEffect(() => { ask.current(); }, [client, liveId]);
 
+  const ownShown = useMemo(() => ownIdsOf(shown.at === "list" ? shown.result : null), [shown]);
+  const sharedIds = useSharedIds(askShared, ownShown, meeting.subscribePassEnded, again);
   const rows = shown.at === "list" ? shown.result.meetings : [];
   const rowState = useAddedRows(added, rows.filter((m) => m.kind === "upload").map((m) => m.id));
   const where = <p className="text-sm text-muted-foreground">{t("meetings.home.where", { folder: MEETINGS_ROOT })}</p>;
@@ -64,7 +73,7 @@ export function HomeCard({ client }: { client: IndexClient }) {
       <div className="flex flex-col items-start gap-2">
         <p className="text-sm text-foreground">{t("meetings.home.off")}</p>
         {where}
-        <Button variant="outline" size="sm" onClick={openSettings}>{t("meetings.off.open")}</Button>
+        <Button variant="outline" size="sm" onClick={() => openSettings("meetings")}>{t("meetings.off.open")}</Button>
       </div>
     );
   } else if (shown.at === "unavailable" || shown.at === "failed") {
@@ -95,7 +104,7 @@ export function HomeCard({ client }: { client: IndexClient }) {
           <MeetingList
             meetings={rows} total={rows.length} t={t} locale={locale} liveId={liveId}
             onOpen={(id) => navigate({ module: "meetings", params: { id } })}
-            sounds={added !== null} stateOf={rowState}
+            sounds={added !== null} stateOf={rowState} shared={sharedIds}
           />
         </div>
         <button type="button" onClick={() => navigate({ module: "meetings" })} className="text-xs text-muted-foreground hover:underline">

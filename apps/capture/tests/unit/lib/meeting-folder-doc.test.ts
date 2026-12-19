@@ -38,11 +38,11 @@ describe("the meeting folder's format description", () => {
     expect(keys.filter((k) => !named(k))).toEqual([]);
   });
 
-  it("names the owner kinds and fields, the services and outputs, and the one visibility", () => {
+  it("names the owner kinds and fields, the services and outputs, and both visibilities", () => {
     const words = [
       "google", "microsoft", "arvid-account", "kind", "id", "email", "company", "account", "person",
       "transcript", "summary", "pictures", "service", "profile", "model", "arvid-platform", "google-vertex", "azure",
-      "private", "device-id.json",
+      "private", "team", "device-id.json",
     ];
     expect(words.filter((w) => !named(w))).toEqual([]);
   });
@@ -67,6 +67,14 @@ describe("the meeting folder's format description", () => {
     for (const phrase of ["A whole number above 2", "newer Arvid", "ignore every key they do not know"]) expect(DOC, phrase).toContain(phrase);
     const files = ["meeting.json", "transcript.txt", "notes.txt", "visual.txt", "assist.txt", "assistant-notes.txt", "arvid-account.json", "storage-sync.json", "audio_source.<ext>"];
     expect(files.filter((f) => !named(f))).toEqual([]);
+  });
+
+  it("says in the storage-sync.json line who sent a shared meeting and where", () => {
+    const line = DOC.split("\n").filter((l) => l.startsWith("- `storage-sync.json`: "));
+    expect(line).toHaveLength(1);
+    for (const word of ["by", "email", "name", "where", "account", "container", "sentUnder"]) {
+      expect(line[0], word).toContain(`\`${word}\``);
+    }
   });
 
   it("names the assistant notes file in one line, which leaves schemaVersion at 2", () => {

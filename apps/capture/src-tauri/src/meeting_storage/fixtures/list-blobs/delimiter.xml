@@ -1,0 +1,1 @@
+<?xml version="1.0" encoding="utf-8"?><EnumerationResults ServiceEndpoint="https://acmearvidmeetings.blob.core.windows.net/" ContainerName="meetings"><Delimiter>/</Delimiter><Blobs><BlobPrefix><Name>anna.berg@example.com/</Name></BlobPrefix><BlobPrefix><Name>per.olsen@example.com/</Name></BlobPrefix></Blobs><NextMarker /></EnumerationResults>

@@ -1,6 +1,7 @@
 // The screen's state as the exact params of the index's list and search: no default is sent, no key carries
 // `undefined`, `filters` only when one is set, and an unticked box sends nothing.
 import type { Filters, Kind, ListParams, SearchParams } from "./types";
+import type { Whose } from "./whose";
 
 export const LIST_LIMIT = 500;
 export const TYPING_WAIT_MS = 250;
@@ -45,19 +46,25 @@ export function toFilters(s: FilterState): Filters | undefined {
   return Object.keys(f).length > 0 ? f : undefined;
 }
 
-export function listParams(sort: ListSort, order: Order, s: FilterState): ListParams {
+/** `whose`, when given, always goes along (the index's own default is the person's own); without it nothing is sent. */
+function withWhose(s: FilterState, whose?: Whose): Filters | undefined {
+  if (!whose) return toFilters(s);
+  return { ...toFilters(s), whose };
+}
+
+export function listParams(sort: ListSort, order: Order, s: FilterState, whose?: Whose): ListParams {
   const p: ListParams = { limit: LIST_LIMIT };
   if (sort !== "date") p.sort = sort;
   if (order !== "desc") p.order = order;
-  const filters = toFilters(s);
+  const filters = withWhose(s, whose);
   if (filters) p.filters = filters;
   return p;
 }
 
-export function searchParams(q: string, sort: SearchSort, s: FilterState): SearchParams {
+export function searchParams(q: string, sort: SearchSort, s: FilterState, whose?: Whose): SearchParams {
   const p: SearchParams = { q: q.trim() };
   if (sort === "date") p.sort = "date";
-  const filters = toFilters(s);
+  const filters = withWhose(s, whose);
   if (filters) p.filters = filters;
   return p;
 }

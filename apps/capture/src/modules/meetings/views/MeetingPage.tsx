@@ -2,9 +2,14 @@
 // target (from a hit) marks its lines and scrolls to the first; a file changed since the search says so instead.
 // The text of a file is drawn as text, never markup. The sticky header carries Copy summary, a ⋯ with Rename and Open
 // folder, and a row of jumps to the parts; the short parts the person wrote (notes, images) come before the transcript.
+// A colleague's meeting is read-only: nothing on its page writes or opens anything, and its photos come only through the team reader.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useShell } from "@/shell/services";
 import { copyText } from "@/lib/copyText";
+import { OpenInMenu } from "@/components/blocks/open-in-menu";
+import { afterMessage } from "@/lib/assistantLink";
+import type { OpenInCommands } from "@/lib/openInCommands";
+import { useOpenInPage } from "../hooks/useOpenInPage";
 import { SpeakerMark } from "@/components/blocks/speaker-mark";
 import type { Locale, Translate } from "@/shell/services";
 import type { IndexClient } from "../lib/client";
@@ -19,6 +24,10 @@ import { RenameTitle } from "./RenameTitle";
 import { PageActions } from "./PageActions";
 import { JumpRow, PARTS } from "./JumpRow";
 import type { Renamer } from "../lib/rename";
+import type { Sharing } from "../lib/sharing";
+import { TeamPageLine } from "./TeamPageLine";
+import { colleagueOf, fromColleague } from "../lib/whose";
+import { TeamMark } from "./TeamMark";
 import type { Lines, MeetingFile, MeetingPage as MeetingData } from "../lib/types";
 
 export interface PageTarget { file: string; line_start: number; line_end: number; fp: string | null }
@@ -39,7 +48,7 @@ const MUTED = "text-sm text-muted-foreground";
 /** What the page of an added recording does with its files: the transcript is timed lines, and photos not yet described say so. */
 interface Added { describing: string }
 
-function FileBody({ id, file, state, target, t, pictures, added }: { id: string; file: MeetingFile; state: FileState; target: PageTarget | null; t: Translate; pictures?: PictureDeps; added?: Added }) {
+function FileBody({ id, file, state, target, t, pictures, added, colleague }: { id: string; file: MeetingFile; state: FileState; target: PageTarget | null; t: Translate; pictures?: PictureDeps; added?: Added; colleague?: boolean }) {
   if (state.status === "loading") return null;
   if (state.status === "gone") return <p className={MUTED}>{t("meetings.page.fileGone")}</p>;
   if (state.status === "failed") return <p className={MUTED}>{t("meetings.state.failed")}</p>;
@@ -81,20 +90,20 @@ function FileBody({ id, file, state, target, t, pictures, added }: { id: string;
           );
         })
       )}
-      {lines.truncated && <p className="mt-2 text-xs italic text-muted-foreground">{t("meetings.page.truncated")}</p>}
+      {lines.truncated && <p className="mt-2 text-xs italic text-muted-foreground">{t(colleague ? "meetings.whose.truncated" : "meetings.page.truncated")}</p>}
     </>
   );
 }
 
-function Section({ id, file, state, target, t, locale, pictures, added }: {
-  file: MeetingFile; state: FileState; target: PageTarget | null; t: Translate; locale: Locale; id: string; pictures?: PictureDeps; added?: Added;
+function Section({ id, file, state, target, t, locale, pictures, added, colleague }: {
+  file: MeetingFile; state: FileState; target: PageTarget | null; t: Translate; locale: Locale; id: string; pictures?: PictureDeps; added?: Added; colleague?: boolean;
 }) {
   // An added recording has one summary, in the sound file's own language: it is just "Summary".
   const label = added && file.source === "summary" ? t("meetings.file.summary") : sectionLabel(file, t, locale);
   const body = (
     <section aria-label={label} className="border-t border-border/70 py-3">
       {file.source !== "translation" && <h3 className="mb-2 text-xs font-medium text-muted-foreground">{label}</h3>}
-      <FileBody id={id} file={file} state={state} target={target} t={t} pictures={pictures} added={added} />
+      <FileBody id={id} file={file} state={state} target={target} t={t} pictures={pictures} added={added} colleague={colleague} />
     </section>
   );
   if (file.source !== "translation") return body;
@@ -116,15 +125,26 @@ function followKey(state: AddedState): string {
   }
 }
 
-export function MeetingPage({ client, id, target, onBack, openFolder, pictures, rename, onRenamed }: {
+export function MeetingPage({ client, id, target, onBack, openFolder, pictures, teamPictures, rename, onRenamed, team, openIn, liveId, onHowTo }: {
   client: IndexClient; id: string; target: PageTarget | null; onBack: () => void; openFolder: (id: string) => void; pictures?: PictureDeps;
+  /** A colleague's meeting reads its photos through this reader, never through `pictures`. */
+  teamPictures?: PictureDeps;
   /** Renaming is offered when given; `onRenamed` resolves when the index has been scanned after a rename (and after a change of an added file). */
   rename?: Renamer; onRenamed?: () => Promise<void>;
+  /** Who sees the meeting is shown, with its one action, when given. */
+  team?: Sharing;
+  /** "Open in…" on a finished meeting's page: the commands, the meeting being recorded now, and the plugin page. */
+  openIn?: OpenInCommands; liveId?: string | null; onHowTo?: () => void;
 }) {
   const { t, locale } = useShell();
   const [meeting, setMeeting] = useState<MeetingData | null>(null);
   // A name just saved shows at once; the meeting is read again after the scan.
   const [saved, setSaved] = useState<string | null>(null);
+  // The message is built at the click, from what the page shows then.
+  const messageRef = useRef<() => string>(() => "");
+  // The id alone decides until the meeting is read; then the row's own word counts too.
+  const colleague = fromColleague({ id, mine: meeting?.meeting.mine });
+  const openInPage = useOpenInPage({ id, commands: colleague ? undefined : openIn, message: () => messageRef.current() });
   const open = useRef(true);
   useEffect(() => {
     open.current = true;
@@ -201,7 +221,7 @@ export function MeetingPage({ client, id, target, onBack, openFolder, pictures, 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [follow]);
 
-  const files = useMemo(() => (meeting ? [...meeting.files].sort((a, b) => ORDER[a.source] - ORDER[b.source] || a.name.localeCompare(b.name)) : []), [meeting]);
+  const files = useMemo(() => (meeting ? meeting.files.filter((f) => !(colleague && f.source === "assistant")).sort((a, b) => ORDER[a.source] - ORDER[b.source] || a.name.localeCompare(b.name)) : []), [meeting, colleague]);
 
   const settled = target !== null && states[target.file] !== undefined;
   useEffect(() => {
@@ -225,6 +245,7 @@ export function MeetingPage({ client, id, target, onBack, openFolder, pictures, 
   if (!meeting) return <div className="p-6">{back}</div>;
   const m = meeting.meeting;
   const shown = saved ?? shownName(m);
+  messageRef.current = () => afterMessage({ t, locale }, saved ?? shownName(m), new Date(m.date), new Date());
   const working = added?.state?.at === "working" || added?.state?.at === "waiting";
   const page: Added | undefined = isAdded ? { describing: working ? t("meetings.added.describing") : "" } : undefined;
   const state = added?.state ?? null;
@@ -232,6 +253,8 @@ export function MeetingPage({ client, id, target, onBack, openFolder, pictures, 
   const summary = files.map((f) => (f.source === "summary" ? states[f.name] : undefined)).find((st) => st?.status === "ok");
   const summaryText = summary?.status === "ok" ? summary.lines.lines.join("\n").trim() : "";
   const parts = PARTS.filter((p) => files.some((f) => f.source === p));
+  const shownPictures = colleague ? teamPictures : pictures;
+  const c = colleague ? colleagueOf(m) : null;
   const visual = files.find((f) => f.source === "visual");
   const visualState = visual ? states[visual.name] : undefined;
   const images = visualState?.status === "ok" ? visualState.lines.lines.filter((l) => l.trim() !== "").length : null;
@@ -241,10 +264,11 @@ export function MeetingPage({ client, id, target, onBack, openFolder, pictures, 
         <div><button type="button" onClick={onBack} className={GHOST}>{t("meetings.page.back")}</button></div>
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
-            <RenameTitle id={id} shown={shown} renamer={rename} onRenamed={renamed} openRef={startRename} focusBack={() => more.current?.focus()} />
+            <RenameTitle id={id} shown={shown} renamer={colleague ? undefined : rename} onRenamed={renamed} openRef={startRename} focusBack={() => more.current?.focus()} />
             <p className="break-words text-xs text-muted-foreground">
-              {[formatDate(m.date, locale), formatLength(m.length_s, t), ...(m.people.length > 0 ? [m.people.join(", ")] : []), ...(isAdded && added.sound ? [added.sound] : [])].join(" · ")}
+              {c && <TeamMark who={{ kind: "colleague", ...c }} t={t} />}{[formatDate(m.date, locale), formatLength(m.length_s, t), ...(m.people.length > 0 ? [m.people.join(", ")] : []), ...(isAdded && added.sound ? [added.sound] : [])].join(" · ")}
             </p>
+            {team && !colleague && <TeamPageLine id={id} sharing={team} />}
           </div>
           <div className="flex shrink-0 items-center gap-2">
             {summaryText && (
@@ -252,7 +276,10 @@ export function MeetingPage({ client, id, target, onBack, openFolder, pictures, 
                 {copied ? t("meetings.page.copied") : t("meetings.page.copySummary")}
               </button>
             )}
-            <PageActions trigger={more} onOpenFolder={() => openFolder(m.id)} onRename={rename ? () => startRename.current?.() : undefined} />
+            {openInPage.assistants.length > 0 && m.ended && m.id !== liveId && (
+              <OpenInMenu t={t} placement="down" assistants={openInPage.assistants} chosen={openInPage.chosen} onOpen={openInPage.open} onHowTo={onHowTo} />
+            )}
+            <PageActions trigger={more} onOpenFolder={colleague ? undefined : () => openFolder(m.id)} onRename={rename && !colleague ? () => startRename.current?.() : undefined} />
           </div>
         </div>
         <JumpRow parts={parts} images={images} root={root} header={header} />
@@ -268,7 +295,7 @@ export function MeetingPage({ client, id, target, onBack, openFolder, pictures, 
       )}
       {files.map((f) => (
         <div key={f.name} data-file={f.name} data-source={f.source}>
-          <Section id={id} file={f} state={states[f.name] ?? { status: "loading" }} target={target} t={t} locale={locale} pictures={pictures} added={page} />
+          <Section id={id} file={f} state={states[f.name] ?? { status: "loading" }} target={target} t={t} locale={locale} pictures={shownPictures} added={page} colleague={colleague} />
         </div>
       ))}
     </article>

@@ -23,7 +23,7 @@ impl Supervisor {
     }
 
     /// Ends the running helper (if any) after the state was already changed, so nothing starts it again.
-    fn halt(&self, waiting: IndexError) {
+    pub(super) fn halt(&self, waiting: IndexError) {
         let child = {
             let mut inner = lock(&self.inner);
             inner.answer_all(waiting);

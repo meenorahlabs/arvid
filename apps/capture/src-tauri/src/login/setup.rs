@@ -117,7 +117,8 @@ pub struct Destination {
     pub provider: &'static str,
     pub domain: Option<String>,
     pub tenant_id: Option<String>,
-    /// Where meetings are stored (Direct mode, when `ai.json` has a `meetingStorage` block); never in server mode.
+    /// Always empty: team meetings go where the team file says, never where `ai.json` says. The field keeps the
+    /// window's type.
     pub storage: Option<StorageDestination>,
 }
 
@@ -266,7 +267,6 @@ pub(crate) fn setup_from(
     if domain.as_deref().is_some_and(|d| !domain_ok(d)) {
         return SetupOutcome::Invalid(BAD_DOMAIN.into());
     }
-    let storage = ai.meeting_storage.as_ref().map(|m| StorageDestination { account: m.account.clone(), container: m.container.clone() });
     let (vendor, host, region, project) = match &ai.vendor {
         Vendor::Google(c) => ("google", None, Some("eu".to_string()), Some(c.project.clone())),
         Vendor::Azure(c) => ("azure", Some(c.host.clone()), Some(c.region.clone()), None),
@@ -290,7 +290,7 @@ pub(crate) fn setup_from(
                 Err(why) => return SetupOutcome::Invalid(format!("oauth-clients.json: {why}")),
             };
             let setup = LoginSetup { provider: LoginProvider::Microsoft, client, config, pin: Pin::MicrosoftTenant(tenant.clone()) };
-            let destination = Destination { vendor, host, region, project, provider: "microsoft", domain, tenant_id: Some(tenant), storage };
+            let destination = Destination { vendor, host, region, project, provider: "microsoft", domain, tenant_id: Some(tenant), storage: None };
             SetupOutcome::Ready(setup, destination)
         }
     }
@@ -449,9 +449,9 @@ mod tests {
     fn the_destination_names_the_storage_when_configured() {
         let with = AZURE_AI.replacen(r#""signIn""#, r#""meetingStorage":{"vendor":"azure","account":"acmearvidmeetings","container":"meetings","audio":false},"signIn""#, 1);
         let (_, d) = ready(run(true, Some(&with), Some(&ms_clients())));
-        assert_eq!(d.storage, Some(StorageDestination { account: "acmearvidmeetings".into(), container: "meetings".into() }));
+        assert_eq!(d.storage, None::<StorageDestination>, "the block loads and has no effect: team meetings go where team.json says");
         let json = serde_json::to_value(&d).unwrap();
-        assert_eq!((json["storage"]["account"].as_str(), json["storage"]["container"].as_str()), (Some("acmearvidmeetings"), Some("meetings")));
+        assert!(json.get("storage").map_or(true, |v| v.is_null()), "no storage line on the confirm screen");
         let (_, d) = ready(run(true, Some(AZURE_AI), Some(&ms_clients())));
         assert_eq!(d.storage, None, "no block, no storage line");
     }

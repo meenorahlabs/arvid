@@ -84,7 +84,7 @@ export function HomeView({
       {cards.length > 0 && (
         <section
           data-slot="home-cards"
-          className="grid grid-cols-[repeat(auto-fill,minmax(320px,1fr))] items-start gap-5"
+          className="grid grid-cols-[repeat(auto-fill,minmax(304px,1fr))] items-start gap-5"
         >
           {cards.map(({ module, card }) => {
             const Card = card.Component;

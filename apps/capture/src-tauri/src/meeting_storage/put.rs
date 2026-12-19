@@ -17,6 +17,48 @@ pub(crate) fn blob_url(base: &str, email: &str, folder: &str, file: &str) -> Url
     url
 }
 
+/// The container's own address (no trailing `/`) with the List Blobs query for `prefix`, and `marker` to go on from a
+/// page's `NextMarker`. Both values are written byte by byte: every byte but an ASCII letter, a digit and `-._~` is
+/// `%XX` in upper case, so a space is `%20`, never `+`.
+pub(crate) fn list_url(base: &str, prefix: &str, marker: Option<&str>) -> Url {
+    fn enc(s: &str) -> String {
+        s.bytes().fold(String::new(), |mut out, b| {
+            if b.is_ascii_alphanumeric() || b"-._~".contains(&b) {
+                out.push(b as char);
+            } else {
+                out.push_str(&format!("%{b:02X}"));
+            }
+            out
+        })
+    }
+    let mut url = Url::parse(base).expect("the base address is built from checked names");
+    url.path_segments_mut().expect("an https address has path segments").pop_if_empty();
+    let mut query = format!("restype=container&comp=list&prefix={}", enc(prefix));
+    if let Some(m) = marker {
+        query.push_str(&format!("&marker={}", enc(m)));
+    }
+    url.set_query(Some(&query));
+    url
+}
+
+/// The address of a listed name: each `/`-separated part is one path segment, so it equals `blob_url` for
+/// `email/folder/file` and no character of a name can leave its segment.
+pub(crate) fn name_url(base: &str, name: &str) -> Url {
+    let mut url = Url::parse(base).expect("the base address is built from checked names");
+    url.path_segments_mut().expect("an https address has path segments").pop_if_empty().extend(name.split('/'));
+    url
+}
+
+/// A List Blobs request's headers: the version only; the sender adds the bearer and the date.
+pub(crate) fn list_headers() -> Vec<(&'static str, String)> {
+    vec![("x-ms-version", X_MS_VERSION.to_string())]
+}
+
+/// A Delete Blob request's headers: the version, and the file's snapshots go with it.
+pub(crate) fn delete_headers() -> Vec<(&'static str, String)> {
+    vec![("x-ms-version", X_MS_VERSION.to_string()), ("x-ms-delete-snapshots", "include".to_string())]
+}
+
 /// Everything but `Authorization`, which `mod.rs` adds from the token. `Content-MD5` is the file's md5, base64.
 pub(crate) fn headers(md5_b64: &str, len: u64, file: &str, date_rfc1123: &str) -> Vec<(&'static str, String)> {
     vec![
@@ -63,8 +105,8 @@ pub(crate) enum Answer {
     RetryLater,
     /// 401 on a token that was not forced: get a fresh token and try once more.
     FreshTokenOnce,
-    /// The uploader is off for the session. The text is Azure's `x-ms-error-code`, or `HTTP <status>`.
-    Latch(String),
+    /// The storage refused this pass. The text is Azure's `x-ms-error-code`, or `HTTP <status>`.
+    Refused(String),
     /// This file cannot be stored; the next one may be. The text is the same kind of code.
     FailFile(String),
 }
@@ -77,7 +119,21 @@ pub(crate) fn classify(status: Option<u16>, error_code: Option<&str>, after_fres
     match status {
         200..=299 => Answer::Done,
         401 if !after_fresh_token => Answer::FreshTokenOnce,
-        401 | 403 | 404 => Answer::Latch(code()),
+        401 | 403 | 404 => Answer::Refused(code()),
+        408 | 429 | 500..=599 => Answer::RetryLater,
+        _ => Answer::FailFile(code()),
+    }
+}
+
+/// What a Delete Blob answer means, in the same answer type: only the table; the loop is `request::attempt`'s. 200,
+/// 202 and 404 are gone.
+pub(crate) fn classify_delete(status: Option<u16>, error_code: Option<&str>, after_fresh_token: bool) -> Answer {
+    let Some(status) = status else { return Answer::RetryLater };
+    let code = || error_code.filter(|c| !c.is_empty()).map_or_else(|| format!("HTTP {status}"), str::to_string);
+    match status {
+        200 | 202 | 404 => Answer::Done,
+        401 if !after_fresh_token => Answer::FreshTokenOnce,
+        401 | 403 => Answer::Refused(code()),
         408 | 429 | 500..=599 => Answer::RetryLater,
         _ => Answer::FailFile(code()),
     }
@@ -163,12 +219,12 @@ mod tests {
         let rows: [(Option<u16>, Option<&str>, bool, Answer); 17] = [
             (Some(201), None, false, Done),
             (Some(401), None, false, FreshTokenOnce),
-            (Some(401), Some("InvalidAuthenticationInfo"), true, Latch("InvalidAuthenticationInfo".into())),
-            (Some(401), None, true, Latch("HTTP 401".into())),
-            (Some(403), Some("AuthorizationPermissionMismatch"), false, Latch("AuthorizationPermissionMismatch".into())),
-            (Some(403), None, false, Latch("HTTP 403".into())),
-            (Some(403), Some(""), false, Latch("HTTP 403".into())),
-            (Some(404), Some("ContainerNotFound"), false, Latch("ContainerNotFound".into())),
+            (Some(401), Some("InvalidAuthenticationInfo"), true, Refused("InvalidAuthenticationInfo".into())),
+            (Some(401), None, true, Refused("HTTP 401".into())),
+            (Some(403), Some("AuthorizationPermissionMismatch"), false, Refused("AuthorizationPermissionMismatch".into())),
+            (Some(403), None, false, Refused("HTTP 403".into())),
+            (Some(403), Some(""), false, Refused("HTTP 403".into())),
+            (Some(404), Some("ContainerNotFound"), false, Refused("ContainerNotFound".into())),
             (Some(408), None, false, RetryLater),
             (Some(429), Some("ServerBusy"), false, RetryLater),
             (Some(500), None, false, RetryLater),

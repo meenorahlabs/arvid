@@ -9,6 +9,7 @@ use serde_json::{json, Value};
 
 use crate::list;
 use crate::mcp_pictures;
+use crate::mcp_team;
 use crate::mcp_tools::{local, meeting, meta, Answer, Fail, MAX_TEXT_BYTES};
 use crate::passages::{self, Source};
 
@@ -124,12 +125,17 @@ fn summaries(conn: &Connection, id: &str, files: &[Value]) -> rusqlite::Result<(
     Ok((out, cut))
 }
 
-pub fn get_meeting(conn: &Connection, id: &str) -> Answer {
-    let Some(found) = list::get_meeting(conn, id)? else { return Err(Fail::NotFound(not_found_meeting(id))) };
+/// One meeting by id. `root` is the team folder in team mode: the answer then says who recorded the meeting and when the
+/// team's meetings were last fetched, and outside it a colleague's id is no meeting.
+pub fn get_meeting(conn: &Connection, id: &str, root: Option<&Path>) -> Answer {
+    let found = list::get_meeting(conn, id)?.filter(|_| !mcp_team::hidden(root, id));
+    let Some(found) = found else { return Err(Fail::NotFound(not_found_meeting(id))) };
     let row = &found["meeting"];
     let files = found["files"].as_array().cloned().unwrap_or_default();
     let (mut summaries, cut) = summaries(conn, id, &files)?;
     let mut b = meeting(conn, row);
+    mcp_team::mark(root, row, &mut b);
+    mcp_team::stamp(conn, root, &mut b);
     b.insert("index_updated".into(), local(conn, meta(conn, "last_read_at").and_then(|s| s.parse().ok())));
     b.insert("unreadable_meetings".into(), crate::mcp_tools::unreadable_meetings(conn));
     b.insert("ended".into(), row["ended"].clone());
@@ -139,7 +145,9 @@ pub fn get_meeting(conn: &Connection, id: &str) -> Answer {
     b.insert("people".into(), found["people"].clone());
     b.insert(
         "folder".into(),
-        meta(conn, "events").map_or(Value::Null, |e| Value::String(Path::new(&e).join(id).to_string_lossy().into_owned())),
+        meta(conn, "events")
+            .filter(|_| row["mine"].as_bool() != Some(false))
+            .map_or(Value::Null, |e| Value::String(Path::new(&e).join(id).to_string_lossy().into_owned())),
     );
     let listed: Vec<Value> = files.iter().map(|f| json!({"file": f["name"], "source": f["source"], "lang": f["lang"]})).collect();
     b.insert("files".into(), json!(listed));
@@ -184,8 +192,10 @@ fn not_found_file(file: &str) -> String {
     format!("The meeting has no file {file}. Use get_meeting to see its files.")
 }
 
-pub fn read_meeting(conn: &Connection, r: &Read) -> Answer {
-    let Some(found) = list::get_meeting(conn, &r.id)? else { return Err(Fail::NotFound(not_found_meeting(&r.id))) };
+/// Lines of one file of a meeting; `root` as for `get_meeting`.
+pub fn read_meeting(conn: &Connection, r: &Read, root: Option<&Path>) -> Answer {
+    let found = list::get_meeting(conn, &r.id)?.filter(|_| !mcp_team::hidden(root, &r.id));
+    let Some(found) = found else { return Err(Fail::NotFound(not_found_meeting(&r.id))) };
     let listed = found["files"].as_array().into_iter().flatten().any(|f| f["name"] == r.file.as_str());
     let body: Option<String> = if listed {
         conn.query_row("SELECT text FROM files WHERE meeting_id = ?1 AND name = ?2", [&r.id, &r.file], |x| x.get(0)).optional()?
@@ -206,6 +216,8 @@ pub fn read_meeting(conn: &Connection, r: &Read) -> Answer {
         let sent = from - 1 + n as u64;
         let mut b = meeting(conn, &found["meeting"]);
         b.remove("length_min");
+        mcp_team::mark(root, &found["meeting"], &mut b);
+        mcp_team::stamp(conn, root, &mut b);
         b.insert("file".into(), json!(r.file));
         b.insert("source".into(), source.clone().unwrap_or(Value::Null));
         b.insert("from_line".into(), json!(from));

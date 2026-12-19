@@ -44,6 +44,7 @@ export function createMeetingBus(): MeetingService {
   const currentHandlers = new Set<(ref: MeetingRef | null) => void>();
   const frameHandlers = new Set<(frame: MeetingFrame) => void>();
   const folderHandlers = new Set<(folderName: string) => void>();
+  const passHandlers = new Set<(value: undefined) => void>();
   let syncer: ((folderName: string) => void) | null = null;
   let added: AddedFilesService | null = null;
 
@@ -55,6 +56,16 @@ export function createMeetingBus(): MeetingService {
       folderHandlers.add(handler);
       return () => {
         folderHandlers.delete(handler);
+      };
+    },
+    passEnded() {
+      fanOut(passHandlers, undefined, "pass");
+    },
+    subscribePassEnded(handler) {
+      const wrapped = () => handler();
+      passHandlers.add(wrapped);
+      return () => {
+        passHandlers.delete(wrapped);
       };
     },
     getCurrent: () => current,

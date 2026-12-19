@@ -1,10 +1,12 @@
 //! The app's settings files, one per edition, in `apps/capture/settings/`: plain `KEY=value` lines that say what is
-//! switched on in that edition, `ASSISTANT_NOTES=on` in Arvid Staging's and `ASSISTANT_NOTES=off` in production's. The
+//! switched on in that edition, such as `ASSISTANT_NOTES=on`, or `ASSISTANT_NOTES=off` in an edition that does not
+//! have it. The helper reads `ASSISTANT_NOTES` only; these tests list every key the files hold, because they pin
+//! the files' text. The
 //! helper takes both in when it is compiled and reads its own edition's, picked by the same one `ARVID_EDITION` value
 //! its app id comes from. Exactly `on` is on, a missing line is off, and any other value, a key written twice or a line
 //! of another shape is an error that these tests turn red, so a typo never decides silently. A missing file stops the
 //! build, because `include_str!` needs it. When the owner switches a feature in an edition, the file and the line of
-//! `the_settings_folder_holds_one_file_per_edition_with_its_one_line` change together.
+//! `the_settings_folder_holds_one_file_per_edition_with_its_lines` change together.
 
 use std::fs;
 use std::path::Path;
@@ -14,19 +16,21 @@ use arvid_index::settings::{settings_for, switch, ASSISTANT_NOTES, PRODUCTION, S
 
 const FOLDER: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../settings");
 /// Every key the settings files may hold.
-const KNOWN: [&str; 1] = ["ASSISTANT_NOTES"];
+const KNOWN: [&str; 3] = ["ASSISTANT_NOTES", "OPEN_IN_ASSISTANT", "TEAM_MEETINGS"];
 
 fn file(name: &str) -> String {
     fs::read_to_string(Path::new(FOLDER).join(name)).unwrap_or_else(|e| panic!("{name}: {e}"))
 }
 
 #[test]
-fn the_settings_folder_holds_one_file_per_edition_with_its_one_line() {
+fn the_settings_folder_holds_one_file_per_edition_with_its_lines() {
     let mut names: Vec<String> = fs::read_dir(FOLDER).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
     names.sort();
     assert_eq!(names, ["production.settings", "staging.settings"]);
-    assert_eq!(file("staging.settings"), "ASSISTANT_NOTES=on\n", "Arvid Staging has assistant notes");
-    assert_eq!(file("production.settings"), "ASSISTANT_NOTES=off\n", "production Arvid gets them only on the owner's own go");
+    assert_eq!(file("staging.settings"), "ASSISTANT_NOTES=on\nOPEN_IN_ASSISTANT=on\nTEAM_MEETINGS=on\n", "Arvid Staging has assistant notes, Open in… and team meetings");
+    assert_eq!(file("production.settings"), "ASSISTANT_NOTES=on\nOPEN_IN_ASSISTANT=on\nTEAM_MEETINGS=on\n", "production Arvid has assistant notes, Open in… and team meetings");
+    assert_eq!(switch(&file("staging.settings"), "TEAM_MEETINGS"), Ok(true));
+    assert_eq!(switch(&file("production.settings"), "TEAM_MEETINGS"), Ok(true));
 }
 
 #[test]
@@ -94,10 +98,41 @@ fn exactly_on_is_on_a_missing_line_is_off_and_any_other_value_is_an_error() {
     }
 }
 
+/// `OPEN_IN_ASSISTANT` is Arvid's own line (the helper does not read it); its files follow the same rule, and Arvid's
+/// `edition_settings_tests.rs` holds that this list and its own are the same.
+#[test]
+fn open_in_assistant_is_read_by_the_same_rule() {
+    let k = "OPEN_IN_ASSISTANT";
+    assert_eq!(switch("OPEN_IN_ASSISTANT=on\n", k), Ok(true));
+    assert_eq!(switch("OPEN_IN_ASSISTANT=off\n", k), Ok(false));
+    assert_eq!(switch("ASSISTANT_NOTES=on\n", k), Ok(false), "a missing line is off");
+    for bad in [
+        "OPEN_IN_ASSISTANT=On\n",
+        "OPEN_IN_ASSISTANT=ON\n",
+        "OPEN_IN_ASSISTANT=yes\n",
+        "OPEN_IN_ASSISTANT=true\n",
+        "OPEN_IN_ASSISTANT=1\n",
+        "OPEN_IN_ASSISTANT=\n",
+        "OPEN_IN_ASSISTANT= on\n",
+        "OPEN_IN_ASSISTANT=on \n",
+        "OPEN_IN_ASSISTANT =on\n",
+        " OPEN_IN_ASSISTANT=on\n",
+        "OPEN_IN_ASSISTANT\n",
+        "open_in_assistant=on\n",
+        "OPEN_IN_ASSISTANT=on\nOPEN_IN_ASSISTANT=off\n",
+        "OPEN_IN_ASSISTANT=on\nOPEN_IN_ASSISTANT=on\n",
+        "OPEN_IN_ASSISTANT=on\nnot a setting\n",
+    ] {
+        assert!(switch(bad, k).is_err(), "{bad:?} must be an error, never a silent on or off");
+    }
+}
+
 #[test]
 fn both_files_read_without_error_and_hold_only_known_keys() {
     for (name, text) in [("staging.settings", STAGING), ("production.settings", PRODUCTION)] {
-        assert!(switch(text, ASSISTANT_NOTES).is_ok(), "{name}: {:?}", switch(text, ASSISTANT_NOTES));
+        for key in KNOWN {
+            assert!(switch(text, key).is_ok(), "{name} {key}: {:?}", switch(text, key));
+        }
         for line in text.lines().filter(|l| !l.trim().is_empty() && !l.starts_with('#')) {
             let key = line.split('=').next().unwrap();
             assert!(KNOWN.contains(&key), "{name} holds the key {key:?}, which no reader knows");
@@ -113,5 +148,11 @@ fn the_build_s_switch_is_its_edition_s_line() {
     // so the one line that decides it is pinned here.
     let src = fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/mcp.rs")).unwrap();
     assert_eq!(src.matches("switch(SETTINGS, ASSISTANT_NOTES) == Ok(true)").count(), 1, "an error in the settings file reads as off");
-    assert_eq!(src.matches("switch(").count(), 1, "the door asks the settings reader in one place");
+    assert_eq!(src.matches("switch(SETTINGS, TEAM_MEETINGS) == Ok(true)").count(), 1, "the team line: an error reads as off");
+    assert_eq!(src.matches("switch(").count(), 2, "the door asks the settings reader in two places, one per line");
+    assert_eq!(
+        mcp::team_meetings(),
+        switch(own, arvid_index::settings::TEAM_MEETINGS).unwrap(),
+        "the door's team switch is its own edition's line"
+    );
 }

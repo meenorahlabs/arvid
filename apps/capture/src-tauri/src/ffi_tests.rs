@@ -1,7 +1,8 @@
-//! The operating-system calls the screenshot and the shortcut need, declared by hand: no new crate, no change to
-//! `Cargo.lock` (the chain's guard compares the lock with the branch point). These tests pin the one `windows-sys`
-//! line, the crates the manifest names, and, on the Mac, that every CoreGraphics, Carbon and Objective-C runtime
-//! function declared in `ffi/` is linked: each one's address is taken, so the test binary does not link without its
+//! The operating-system calls the screenshot, the shortcut and the check for an installed assistant need, declared by
+//! hand: no new crate, no change to `Cargo.lock` (the chain's guard compares the lock with the branch point). These
+//! tests pin the one `windows-sys` line, the crates the manifest names, and, on the Mac, that every CoreGraphics,
+//! Carbon, AppKit and Objective-C runtime function declared in `ffi/` is linked: each one's address is taken, so the
+//! test binary does not link without its
 //! library, and the signatures are written out here so a wrong declaration does not compile. None of them is called:
 //! nothing here asks for the screen, registers a key, moves a window or shows a dialog. The Windows declarations are
 //! compiled and linked by the Windows builds. Wired from `lib.rs` as `#[cfg(test)] mod ffi_tests;`.
@@ -48,8 +49,8 @@ fn the_windows_sys_line_keeps_the_lock_s_version_and_names_exactly_the_features_
     );
 }
 
-/// No new crate (Ruling 2): a direct dependency on a crate the lock already holds still changes the lock, and any
-/// change there releases Arvid Live. The list is today's; a screenshot or a shortcut adds no name to it.
+/// The crates the manifest names, so that a new one is a decision: a direct dependency changes the root lock, and any
+/// change there releases Lytta too. The two link plugins are the team link's (`team/link_open.rs`).
 #[test]
 fn the_manifest_names_today_s_crates_and_no_other() {
     let want: Vec<(String, Vec<String>)> = [
@@ -58,7 +59,8 @@ fn the_manifest_names_today_s_crates_and_no_other() {
             "[dependencies]",
             vec![
                 "tauri", "tauri-plugin-opener", "serde", "serde_json", "tauri-plugin-http", "tauri-plugin-store", "tauri-plugin-fs",
-                "tauri-plugin-clipboard-manager", "tauri-plugin-updater", "sha2", "base64", "getrandom", "tokio-tungstenite", "rustls",
+                "tauri-plugin-clipboard-manager", "tauri-plugin-updater", "tauri-plugin-deep-link", "tauri-plugin-single-instance",
+                "sha2", "base64", "getrandom", "tokio-tungstenite", "rustls",
                 "rustls-native-certs", "futures-util", "tokio", "md-5", "chrono", "tokio-util", "reqwest", "image", "capture-core",
             ],
         ),
@@ -167,4 +169,39 @@ fn the_clipboard_image_is_read_through_the_plugin_already_loaded() {
     let _: fn(&tauri::AppHandle) -> Result<crate::ffi::clipboard::Pixels, String> = crate::ffi::clipboard::image;
     let p = crate::ffi::clipboard::Pixels { rgba: vec![0; 8], width: 2, height: 1 };
     assert_eq!((p.rgba.len(), p.width, p.height), (8, 2, 1));
+}
+
+/// The installed-assistant check on the Mac (`ffi/link_app.rs`): AppKit linked by its own line, with `NSWorkspace`'s
+/// class object taken from it; the autorelease pool's two functions from the Objective-C runtime; each message with its
+/// own shape. Nothing is sent here: the real check runs in `assistant_link_tests`.
+#[cfg(target_os = "macos")]
+#[test]
+fn appkit_s_workspace_check_is_linked_with_its_pool_and_each_message_has_its_own_shape() {
+    use std::ffi::{c_char, c_void};
+
+    use crate::ffi::link_app;
+    let push: unsafe extern "C" fn() -> *mut c_void = link_app::objc_autoreleasePoolPush;
+    let pop: unsafe extern "C" fn(*mut c_void) = link_app::objc_autoreleasePoolPop;
+    for address in [push as usize, pop as usize] {
+        assert_ne!(std::hint::black_box(address), 0);
+    }
+    let class = std::ptr::addr_of!(link_app::NS_WORKSPACE_CLASS);
+    assert!(!std::hint::black_box(class).is_null(), "NSWorkspace's class object comes from AppKit");
+    let _: fn(link_app::StringWithUtf8) -> unsafe extern "C-unwind" fn(*mut c_void, *const c_void, *const c_char) -> *mut c_void = |f| f;
+    let _: fn(link_app::WithObject) -> unsafe extern "C-unwind" fn(*mut c_void, *const c_void, *mut c_void) -> *mut c_void = |f| f;
+    let _: fn(link_app::NoArgument) -> unsafe extern "C-unwind" fn(*mut c_void, *const c_void) -> *mut c_void = |f| f;
+    assert_eq!(link_app::NS_STRING, c"NSString");
+    assert_eq!(link_app::NS_URL, c"NSURL");
+    assert_eq!(link_app::STRING_WITH_UTF8, c"stringWithUTF8String:");
+    assert_eq!(link_app::URL_WITH_STRING, c"URLWithString:");
+    assert_eq!(link_app::SHARED_WORKSPACE, c"sharedWorkspace");
+    assert_eq!(link_app::APP_FOR_URL, c"URLForApplicationToOpenURL:");
+    let own = include_str!("ffi/link_app.rs");
+    assert_eq!(own.matches("#[link(name = \"AppKit\", kind = \"framework\")]").count(), 1, "AppKit is linked by its own line");
+    assert_eq!(own.matches("objc_autoreleasePoolPop(").count(), 2, "the pool is popped in one place: its declaration and one call");
+    let push_call = own.find("objc_autoreleasePoolPush();").expect("the push call");
+    let pop_call = own.rfind("objc_autoreleasePoolPop(pool);").expect("the pop call");
+    let between = &own[push_call..pop_call];
+    assert!(!between.contains("return") && !between.contains('?'), "nothing between the pool's push and its pop leaves early: {between:?}");
+    let _: fn(&str) -> bool = link_app::app_for;
 }

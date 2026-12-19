@@ -61,6 +61,16 @@ pub(crate) const STAGING_APP_ID: &str = "com.meenorah.arvid.staging";
 pub(crate) const OPEN_MEETINGS_ROOT: &str = "Arvid";
 pub(crate) const STAGING_MEETINGS_ROOT: &str = "Arvid Staging";
 pub(crate) const CLOSED_MEETINGS_ROOT: &str = "arvid-capture";
+/// The schemes a pasted team link may carry: production Arvid's and Arvid Staging's.
+pub(crate) const LINK_SCHEMES: [&str; 2] = ["arvid", "arvid-staging"];
+/// The scheme this build's own team links carry; the full build has none.
+pub(crate) fn link_scheme(build: Build) -> Option<&'static str> {
+    match build {
+        Build::Closed => None,
+        Build::Open => Some("arvid"),
+        Build::Staging => Some("arvid-staging"),
+    }
+}
 pub(crate) const OPEN_RECORDED_BY: &str = "arvid-open";
 pub(crate) const STAGING_APP_NAME: &str = "Arvid Staging";
 
@@ -266,7 +276,7 @@ mod tests {
         assert!(include_str!("lib.rs").contains("identity::about_comments(identity::BUILD)"), "the About text is the build's own");
         assert!(include_str!("index/mod.rs").contains("events_dir(&docs, identity::BUILD)"), "the index reads the build's own folder");
         assert!(
-            include_str!("meeting_storage/mod.rs").contains("identity::meetings_root(identity::BUILD)"),
+            include_str!("meeting_storage/app_io.rs").contains("identity::meetings_root(identity::BUILD)"),
             "meeting storage writes into the build's own folder"
         );
     }

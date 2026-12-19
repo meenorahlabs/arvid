@@ -15,20 +15,13 @@ export function CalendarSection({ view, t, onConnect, onCancel, onDisconnect, on
   const anyConnected = view.providers.some((p) => p.status === "connected");
   return (
     <div className="space-y-2 border-t border-border/70 pt-4">
-      <p className="text-xs font-medium text-muted-foreground">{t("shell.settings.calendarTitle")}</p>
-      {!view.supported ? (
-        <p className="text-xs text-muted-foreground">{t("shell.settings.calendarUnsupported")}</p>
-      ) : (
+      {view.providers.map((row) => (
+        <ProviderRow key={row.provider} row={row} t={t} onConnect={() => onConnect(row.provider)} onCancel={() => onCancel(row.provider)} onDisconnect={() => onDisconnect(row.provider)} />
+      ))}
+      {anyConnected && (
         <>
-          {view.providers.map((row) => (
-            <ProviderRow key={row.provider} row={row} t={t} onConnect={() => onConnect(row.provider)} onCancel={() => onCancel(row.provider)} onDisconnect={() => onDisconnect(row.provider)} />
-          ))}
-          {anyConnected && (
-            <>
-              <Toggle label={t("shell.settings.calendarPrompt")} checked={view.promptEnabled} onChange={(v) => onChange({ promptEnabled: v })} />
-              <Toggle label={t("shell.settings.calendarAttendees")} checked={view.attachAttendees} onChange={(v) => onChange({ attachAttendees: v })} />
-            </>
-          )}
+          <Toggle label={t("shell.settings.calendarPrompt")} checked={view.promptEnabled} onChange={(v) => onChange({ promptEnabled: v })} />
+          <Toggle label={t("shell.settings.calendarAttendees")} checked={view.attachAttendees} onChange={(v) => onChange({ attachAttendees: v })} />
         </>
       )}
     </div>

@@ -26,7 +26,7 @@
 // the layout sits inside the INNERMOST module's services provider, so the hook
 // here would bind to whichever module is last in the registry
 // (module-boundaries.test.ts scans for it).
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { formatDuration } from "@arvid/core/lib/transcript";
 import { Button } from "@/components/ui/button";
 import { StatusBadge } from "@/components/blocks/status-badge";
@@ -51,9 +51,12 @@ export function SessionStrip({
   modules,
   statuses,
   t,
+  parts,
 }: {
   modules: readonly ModuleDefinition[];
   statuses: ReadonlyMap<ModuleId, ModuleStatus>;
+  /** Each busy module's strip part, already inside its own services provider; drawn as one group on the notice's line. */
+  parts?: ReadonlyMap<ModuleId, ReactNode>;
   /** For the module's title, a word key. */
   t: Translate;
 }) {
@@ -108,7 +111,16 @@ export function SessionStrip({
             {status.warning && (
               <p data-slot="session-warning" role="alert" className="basis-full text-xs text-amber-700">{status.warning}</p>
             )}
-            {status.notice && <p className="basis-full text-xs text-muted-foreground">{status.notice}</p>}
+            {(status.notice || parts?.get(module.id)) && (
+              <div data-slot="session-notice-line" className="flex basis-full flex-wrap items-center gap-x-6 gap-y-1">
+                {status.notice && <p className="min-w-0 text-xs text-muted-foreground">{status.notice}</p>}
+                {parts?.get(module.id) && (
+                  <div data-slot="session-part" className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-x-3 gap-y-1 empty:hidden">
+                    {parts.get(module.id)}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         );
       })}

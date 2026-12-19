@@ -7,7 +7,7 @@ import { act, cleanup, fireEvent, screen, within } from "@testing-library/react"
 import { MeetingsScreen } from "@/modules/meetings/views/MeetingsScreen";
 import { observeNear } from "@/modules/meetings/lib/near";
 import { renderInShell } from "../../../helpers/renderInShell";
-import { FJORDLYS, fakeIndex, found, hit } from "./fakeIndex";
+import { FJORDLYS, WEEKLY_ID, fakeIndex, found, hit } from "./fakeIndex";
 
 const flush = async () => { for (let i = 0; i < 4; i += 1) await act(async () => { await vi.advanceTimersByTimeAsync(0); }); };
 let f: ReturnType<typeof fakeIndex>;
@@ -80,14 +80,76 @@ describe("the page's own scroll part", () => {
   });
 
   it("Back brings the list back at the place it was left", async () => {
-    const to = vi.spyOn(window, "scrollTo").mockImplementation(() => {});
-    Object.defineProperty(window, "scrollY", { value: 420, configurable: true });
-    await openFirst();
-    Object.defineProperty(window, "scrollY", { value: 0, configurable: true });
+    renderInShell(<MeetingsScreen client={f.client} openFolder={() => {}} />);
+    await flush();
+    screen.getByTestId("list-scroll").scrollTop = 420;
+    await act(async () => { fireEvent.click(within(screen.getByRole("list", { name: "Meeting list" })).getAllByRole("button")[0]); });
+    await flush();
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Back" })); });
     await flush();
-    expect(to).toHaveBeenLastCalledWith(0, 420);
-    Reflect.deleteProperty(window, "scrollY");
+    expect(screen.getByTestId("list-scroll").scrollTop).toBe(420);
+  });
+});
+
+describe("the list's place and focus", () => {
+  it("a request that opens a page while another page is open keeps the list's place", async () => {
+    const ui = (request: { id: string } | null) => <MeetingsScreen client={f.client} openFolder={() => {}} openPluginPage={() => {}} request={request} />;
+    const view = renderInShell(ui(null));
+    await flush();
+    screen.getByTestId("list-scroll").scrollTop = 420;
+    await act(async () => { fireEvent.click(within(screen.getByRole("list", { name: "Meeting list" })).getAllByRole("button")[0]); });
+    await flush();
+    view.rerender(ui({ id: WEEKLY_ID }));
+    await flush(); await flush();
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Back" })); });
+    await flush();
+    expect(screen.getByTestId("list-scroll").scrollTop).toBe(420);
+  });
+
+  it("the list part can take the focus without a ring", async () => {
+    renderInShell(<MeetingsScreen client={f.client} openFolder={() => {}} />);
+    await flush();
+    const part = screen.getByTestId("list-scroll");
+    expect(part.getAttribute("tabindex")).toBe("-1");
+    expect(part.classList.contains("outline-none")).toBe(true);
+  });
+
+  it("after Back the list part holds the focus", async () => {
+    await openFirst();
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Back" })); });
+    await flush();
+    expect(document.activeElement).toBe(screen.getByTestId("list-scroll"));
+  });
+
+  it("a list that mounts while a field elsewhere has the focus leaves it there", async () => {
+    renderInShell(<><input aria-label="Elsewhere" /><MeetingsScreen client={f.client} openFolder={() => {}} /></>);
+    const field = screen.getByRole("textbox", { name: "Elsewhere" });
+    field.focus();
+    await flush();
+    expect(screen.getByTestId("list-scroll")).toBeTruthy();
+    expect(document.activeElement).toBe(field);
+  });
+});
+
+describe("the list's own scroll part", () => {
+  const classes = ["h-full", "min-h-0", "overflow-y-auto", "overscroll-contain"];
+  it("is one container around the list and the search box, with a scroll of its own", async () => {
+    renderInShell(<MeetingsScreen client={f.client} openFolder={() => {}} />);
+    await flush();
+    const part = screen.getByTestId("list-scroll");
+    expect(screen.getAllByTestId("list-scroll")).toHaveLength(1);
+    for (const cls of classes) expect(part.classList.contains(cls), cls).toBe(true);
+    expect(part.contains(screen.getByRole("list", { name: "Meeting list" }))).toBe(true);
+    expect(part.contains(screen.getByRole("searchbox", { name: "Search meetings" }))).toBe(true);
+  });
+
+  it("is there while indexing is off too", async () => {
+    f.off();
+    renderInShell(<MeetingsScreen client={f.client} openFolder={() => {}} />);
+    await flush();
+    const part = screen.getByTestId("list-scroll");
+    for (const cls of classes) expect(part.classList.contains(cls), cls).toBe(true);
+    expect(part.contains(screen.getByText("Indexing is off"))).toBe(true);
   });
 });
 

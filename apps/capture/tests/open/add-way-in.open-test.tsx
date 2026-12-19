@@ -50,10 +50,10 @@ beforeEach(() => {
 afterEach(() => { cleanup(); localStorage.clear(); vi.restoreAllMocks(); });
 
 describe("the way to the page (open build)", () => {
-  it("is one button on Capture and on Home, and Capture keeps its one tab and its Start", async () => {
+  it("is one button on Capture and on Home, and Capture keeps its Start with no lone Live tab", async () => {
     await mount();
     expect(onCapture()).toBe(true);
-    expect([button(ADD) !== null, button("Start meeting") !== null, button("Live") !== null, button("Upload a file")]).toEqual([true, true, true, null]);
+    expect([button(ADD) !== null, button("Start meeting") !== null, button("Live") !== null, button("Upload a file")]).toEqual([true, true, false, null]);
     await press(ADD);
     expect([onPage(), onCapture()]).toEqual([true, false]);
     await press("Back to Meeting");

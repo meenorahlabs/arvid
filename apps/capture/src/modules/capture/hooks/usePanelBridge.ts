@@ -16,6 +16,7 @@
 import { useEffect, useRef } from "react";
 import { emitTo, listen } from "@tauri-apps/api/event";
 import { invoke } from "@tauri-apps/api/core";
+import { OPEN_IN_ASSISTANT_EVENT, decodeOpenInAssistant, type AssistantKey } from "@/lib/assistantLink";
 import {
   buildSnapshot,
   createSnapshotScheduler,
@@ -51,6 +52,10 @@ export interface PanelBridgeHandlers {
   onOpenAssist: () => void;
   /** The panel's Hide button: MAIN hides the panel and remembers it (usePanelHide). */
   onHide: () => void;
+  /** The panel's "Open in…": the key of an assistant, read strictly; MAIN builds the message and asks Rust. */
+  onOpenInAssistant: (app: AssistantKey) => void;
+  /** The panel's Team / Private press (`panel:visibility`), read strictly: MAIN changes the running meeting. */
+  onTeam?: (v: "team" | "private") => void;
   onTrace?: (type: string, data?: unknown) => void;
 }
 
@@ -130,6 +135,14 @@ export function usePanelBridge(inputs: SnapshotInputs, handlers: PanelBridgeHand
         }),
         listen("panel:open-assist", () => handlersRef.current.onOpenAssist()),
         listen("panel:hide", () => handlersRef.current.onHide()),
+        listen<unknown>("panel:visibility", (e) => {
+          const v = (e.payload as { visibility?: unknown } | null)?.visibility;
+          if (v === "team" || v === "private") handlersRef.current.onTeam?.(v);
+        }),
+        listen<unknown>(OPEN_IN_ASSISTANT_EVENT, (e) => {
+          const app = decodeOpenInAssistant(e.payload);
+          if (app) handlersRef.current.onOpenInAssistant(app);
+        }),
       ]);
       if (disposed) { for (const un of uns) un(); return; }
       unlistens = uns;
@@ -154,7 +167,8 @@ export function usePanelBridge(inputs: SnapshotInputs, handlers: PanelBridgeHand
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [inputs.state, inputs.sawLive, inputs.captionsPhase, inputs.legStatus, inputs.degradedLegs,
     inputs.micMuted, inputs.dual, inputs.startedAt, inputs.name, inputs.folderSeed, inputs.eventId,
-    inputs.source, inputs.history, inputs.notes, inputs.visuals, inputs.assistEnabled, inputs.assists, inputs.panelHideKey]);
+    inputs.source, inputs.history, inputs.notes, inputs.visuals, inputs.assistEnabled, inputs.assists, inputs.panelHideKey, inputs.assistants,
+    inputs.assistantChosen, inputs.sheet, inputs.team]);
 
   // The panel starts hidden on the Rust side, so only a TRANSITION may move it.
   const shown = inputs.state !== "disconnected";

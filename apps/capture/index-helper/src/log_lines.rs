@@ -8,6 +8,12 @@ use serde_json::{json, Value};
 use crate::outcomes::{Change, Code};
 
 pub fn line_for(change: &Change) -> Option<(&'static str, Value)> {
+    let folder = match change {
+        Change::Unreadable { folder, .. } | Change::NotAMeeting { folder, .. } | Change::ReadInPart { folder, .. } | Change::Resolved { folder, .. } => folder,
+    };
+    if folder.contains('/') {
+        return None;
+    }
     match change {
         Change::Unreadable { folder, code, error_kind, os_error } => Some((
             "unreadable",

@@ -1,4 +1,6 @@
 // The shapes the meetings index answers with, field for field as the helper sends them.
+import type { Whose } from "./whose";
+
 export type Kind = "live" | "upload" | "link";
 
 export interface MeetingRow {
@@ -15,6 +17,9 @@ export interface MeetingRow {
   screenshots: number;
   meta_ok: boolean;
   topic: string | null;
+  mine?: boolean;
+  recorded_by?: string | null;
+  recorded_by_name?: string | null;
 }
 
 export interface Filters {
@@ -26,6 +31,7 @@ export interface Filters {
   has_photos?: boolean;
   has_screenshots?: boolean;
   kind?: Kind;
+  whose?: Whose;
 }
 
 export interface ListParams {

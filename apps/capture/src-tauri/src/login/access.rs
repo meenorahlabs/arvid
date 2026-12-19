@@ -1,5 +1,5 @@
 //! The access tokens (Direct mode): the sign-in's refresh token, turned into a one-hour access token for the AI
-//! resource (Vertex or Azure, `access_token`) and, for a Microsoft sign-in, for Azure Storage (`storage_token`). Rust only; no token reaches a webview. Decided from one small trait so the table is
+//! resource (Vertex or Azure, `access_token`) and, for a Microsoft sign-in, for Azure Storage (`storage_with`, asked by the team sign-in). Rust only; no token reaches a webview. Decided from one small trait so the table is
 //! unit-tested without a keychain, a network or an AppHandle, as `refresh.rs` does, but async: the callers are tokio
 //! tasks, where `block_on` would panic.
 //!
@@ -13,7 +13,8 @@
 //! `inner` lock is never held across the refresh, and no std lock is held across an `.await`.
 //!
 //! A Storage failure never ends the sign-in: it is `StorageDenied`, and no Storage outcome calls `needs_sign_in`,
-//! changes the row, sets `last_error` or touches the saved sign-in. Only the AI path may end the session.
+//! changes the row, sets `last_error` or touches the saved sign-in. Only the AI path may end the session. A Storage
+//! answer that says the session is over is `StorageDenied::Ended`; the team sign-in ends its own session on it.
 //!
 //! Server mode: `access_token` answers "Direct mode off" before it reads the keychain or the network.
 
@@ -98,6 +99,9 @@ pub(crate) enum StorageDenied {
     NotMicrosoft,
     /// The provider refused (the Entra code such as AADSTS65001, or the reason): the uploader latches.
     Refused(String),
+    /// The provider ended the session (`invalid_grant`, with its code or reason). Nothing here ends anything: the caller
+    /// decides what a dead session means for it.
+    Ended(String),
     /// A transient failure with no valid Storage token to fall back on.
     Offline(String),
 }
@@ -335,7 +339,7 @@ async fn refresh_storage<S: AccessSource>(s: &S, force: bool) -> Result<Issued, 
     };
     let tokens = match s.refresh(&stored.refresh_token, Resource::Storage).await {
         Ok(t) => t,
-        Err(AuthError::InvalidGrant(d)) => return Err(StorageDenied::Refused(entra_code(&d))),
+        Err(AuthError::InvalidGrant(d)) => return Err(StorageDenied::Ended(entra_code(&d))),
         Err(AuthError::ClientRejected(m)) => return Err(StorageDenied::Refused(entra_code(&m))),
         Err(AuthError::Other(m)) => return match storage_refusal(&m) {
             Some(code) => Err(StorageDenied::Refused(code)),
@@ -497,13 +501,6 @@ impl AccessSource for AppSource {
 pub(crate) async fn access_token(app: &AppHandle, force: bool) -> Result<Issued, AccessDenied> {
     let state = app.state::<LoginState>();
     access_with(&AppSource::new(app.clone()), &state.inner().access_gate, direct_mode::on(), force).await
-}
-
-/// A token for Azure Storage, or why not. In server mode: `DirectOff`, with no keychain read and no network call.
-pub(crate) async fn storage_token(app: &AppHandle, force: bool) -> Result<Issued, StorageDenied> {
-    let state = app.state::<LoginState>();
-    let gate = &state.inner().access_gate;
-    storage_with(&AppSource::new(app.clone()), gate, direct_mode::on(), force).await
 }
 
 /// The Vertex call was refused for lack of the Cloud scope (or the like): the sign-in goes to "Needs signing in
@@ -1095,7 +1092,8 @@ mod tests {
 
     #[test]
     fn storage_call_site_passes_the_mode_too() {
-        assert_eq!(include_str!("access.rs").matches(concat!("), gate, direct_mode", "::on(), force")).count(), 1);
+        assert_eq!(include_str!("access.rs").matches(concat!("), gate, direct_mode", "::on(), force")).count(), 0, "the AI sign-in has no Storage token");
+        assert_eq!(include_str!("../team/token.rs").matches(concat!("gate, direct_mode", "::on(), force)")).count(), 1, "the team token asks the mode");
     }
 
     // --- Storage: a second resource on the same sign-in ---
@@ -1148,16 +1146,18 @@ mod tests {
     fn a_storage_invalid_grant_aadsts65001_leaves_the_ai_token_row_and_saved_sign_in_unchanged() {
         let f = Fake::microsoft(Some(NOW + 3000)).with_storage_refresh(storage_refused("AADSTS65001"));
         f.inner.borrow_mut().last_error = Some("earlier".into());
-        assert_eq!(f.get_storage(false), Err(StorageDenied::Refused("AADSTS65001".into())));
+        assert_eq!(f.get_storage(false), Err(StorageDenied::Ended("AADSTS65001".into())), "a session-ending answer says so; the caller decides what it ends");
         assert_eq!(f.access(), Some(cached(NOW + 3000)), "the AI token is intact");
         assert_eq!(f.status(), Status::SignedIn { name: "Name".into(), email: ME.into() });
         assert_eq!(*f.dead.borrow(), None, "no needs_sign_in");
         assert!(matches!(*f.stored.borrow(), Ok(Some(_))), "no delete happened");
         assert_eq!(f.last_error(), Some("earlier".into()), "last_error is unchanged");
-        // the other refusals are refusals too, and end nothing
-        for r in [Err(AuthError::ClientRejected("invalid_client".into())), Err(AuthError::InvalidGrant("no code here".into()))] {
+        // a client rejection is a refusal, any invalid_grant is a session-ending answer, and neither ends anything here
+        for (r, ended) in [(Err(AuthError::ClientRejected("invalid_client".into())), false), (Err(AuthError::InvalidGrant("no code here".into())), true)] {
             let f = Fake::microsoft(Some(NOW + 3000)).with_storage_refresh(r);
-            assert!(matches!(f.get_storage(false), Err(StorageDenied::Refused(_))));
+            let got = f.get_storage(false);
+            assert_eq!(matches!(got, Err(StorageDenied::Ended(_))), ended, "{got:?}");
+            assert_eq!(matches!(got, Err(StorageDenied::Refused(_))), !ended, "{got:?}");
             assert_eq!((f.status(), f.access().is_some(), f.dead.borrow().clone()), (Status::SignedIn { name: "Name".into(), email: ME.into() }, true, None));
         }
     }

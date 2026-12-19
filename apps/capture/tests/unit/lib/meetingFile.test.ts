@@ -2,7 +2,7 @@
 // is held (running) says so, and a rename made afterwards is remembered as a name, or as a cleared name (kept in
 // memory only). Ids here are made up and unique per test, as the module's state lives for the whole run.
 import { describe, expect, it } from "vitest";
-import { hold, inTurn, isHeld, release, renamedTo, setRenamed } from "@/lib/meetingFile";
+import { hold, inTurn, isHeld, release, renamedTo, setRenamed, setVisibility, visibilityTo } from "@/lib/meetingFile";
 
 const gate = () => {
   let open!: () => void;
@@ -58,5 +58,16 @@ describe("renamed", () => {
     setRenamed("ren-a", "");
     expect(renamedTo("ren-a")).toBe("");
     expect(renamedTo("ren-b")).toBeUndefined();
+  });
+});
+
+describe("a visibility set afterwards", () => {
+  it("is remembered per meeting, the last one set winning, and nothing for a meeting never set", () => {
+    expect(visibilityTo("vis-a")).toBeUndefined();
+    setVisibility("vis-a", "team");
+    expect(visibilityTo("vis-a")).toBe("team");
+    setVisibility("vis-a", "private");
+    expect(visibilityTo("vis-a")).toBe("private");
+    expect(visibilityTo("vis-b")).toBeUndefined();
   });
 });

@@ -110,7 +110,7 @@ fn status_answers_the_state_counts_bytes_version_last_scan_and_settings() {
     let s = h.result(2, "status", json!({}));
     assert_eq!(s["state"], "idle");
     assert_eq!(s["version"], env!("CARGO_PKG_VERSION"));
-    assert_eq!(s["index_version"], 3);
+    assert_eq!(s["index_version"], 4);
     assert!(s["sqlite"].as_str().unwrap().starts_with("3."), "{}", s["sqlite"]);
     assert!(s["bytes"].as_u64().unwrap() > 0);
     assert_eq!(s["opened"], "created");

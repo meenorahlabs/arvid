@@ -656,7 +656,13 @@ fn the_door_only_reads() {
             "image::", "previews::pass", "previews::make", "previews::after_job", "fs::write", "File::create", "File::options",
             "OpenOptions", "create_dir", "rename(", "remove_file", "remove_dir", "set_permissions", "set_modified", "set_times",
         ] {
-            assert!(!text.contains(word), "{name} holds {word:?}: the door only reads");
+            // Two pairs are allowed: the pipe to Arvid is opened for reading and writing on Windows and is never a file,
+            // and a colleague's photo over 1 MiB is made smaller in memory; neither writes anything.
+            let allowed = matches!(
+                (name.as_str(), word),
+                ("mcp_arvid.rs", "OpenOptions") | ("mcp_team_picture.rs", "image::" | "previews::make")
+            );
+            assert!(allowed || !text.contains(word), "{name} holds {word:?}: the door only reads");
         }
         checked += 1;
     }
@@ -683,7 +689,8 @@ fn the_one_append_is_alone_in_note_file_rs() {
             continue;
         }
         let text = fs::read_to_string(&p).unwrap();
-        if writing.iter().any(|w| text.contains(w)) {
+        // `mcp_arvid.rs` names `OpenOptions` for the pipe to Arvid on Windows, which is no file and is not written to disk.
+        if name != "mcp_arvid.rs" && writing.iter().any(|w| text.contains(w)) {
             writers.push(name.clone());
         }
         if name != "note_file.rs" && text.contains("note_file::") {

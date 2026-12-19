@@ -30,6 +30,7 @@ import {
   type VisualSendOutcome,
   type VisualSource,
 } from "@/modules/capture/lib/panelBridge";
+import { OPEN_IN_ASSISTANT_EVENT, type AssistantKey } from "@/lib/assistantLink";
 
 export interface PanelSnapshotState {
   /** null until main's first snapshot arrives. */
@@ -53,6 +54,10 @@ export interface PanelSnapshotState {
   sendOpenAssist: () => void;
   /** Asks MAIN to hide this panel (main holds the fact; Rust takes it off the screen). */
   sendHide: () => void;
+  /** Asks MAIN to open the meeting in one assistant: the key only, main builds the message. */
+  sendOpenInAssistant: (app: AssistantKey) => void;
+  /** Asks MAIN to make the running meeting Team or Private; only while main's last snapshot showed the choice. */
+  pickTeam: (v: "team" | "private") => void;
   /** A photo to main, the ORIGINAL bytes. Resolves with the outcome once
    *  main acks, or after VISUAL_ACK_TIMEOUT_MS without one; never rejects. */
   sendVisual: (bytes: Uint8Array, mime: string, source: VisualSource) => Promise<VisualSendOutcome>;
@@ -83,6 +88,8 @@ export function usePanelSnapshot(): PanelSnapshotState {
   const [snapshot, setSnapshot] = useState<PanelSnapshot | null>(null);
   const [now, setNow] = useState<number>(() => Date.now());
   const lastReceivedAt = useRef<number | null>(null);
+  // Whether the last snapshot carried a Team / Private choice: the panel asks main to change it only then.
+  const shownTeam = useRef(false);
   // Sends awaiting main's ack, by id; and the last VISUAL_LATE_ACKS_MAX that
   // timed out, so an ack that arrives after the deadline is still on record
   // (`acked_late`). Insertion-ordered, so the oldest is the first key.
@@ -101,6 +108,8 @@ export function usePanelSnapshot(): PanelSnapshotState {
           if (!payload || typeof payload !== "object") return;
           if ((payload as PanelSnapshot).v !== 1) return;
           lastReceivedAt.current = Date.now();
+          const team = (payload as PanelSnapshot).team;
+          shownTeam.current = team === "team" || team === "private";
           setSnapshot(payload as PanelSnapshot);
           setNow(Date.now());
         }),
@@ -159,6 +168,15 @@ export function usePanelSnapshot(): PanelSnapshotState {
 
   const sendHide = useCallback(() => {
     void emitTo("main", "panel:hide").catch(() => {});
+  }, []);
+
+  const sendOpenInAssistant = useCallback((app: AssistantKey) => {
+    void emitTo("main", OPEN_IN_ASSISTANT_EVENT, { app }).catch(() => {});
+  }, []);
+
+  const pickTeam = useCallback((v: "team" | "private") => {
+    if (!shownTeam.current || (v !== "team" && v !== "private")) return;
+    void emitTo("main", "panel:visibility", { visibility: v }).catch(() => {});
   }, []);
 
   const sendOpenImages = useCallback(() => {
@@ -238,6 +256,8 @@ export function usePanelSnapshot(): PanelSnapshotState {
     sendAsk,
     sendOpenAssist,
     sendHide,
+    sendOpenInAssistant,
+    pickTeam,
     sendVisual,
     showMain,
     moveDisplay,

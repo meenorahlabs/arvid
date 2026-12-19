@@ -45,16 +45,33 @@ fn failed_of(e: &ImageError) -> Failed {
     }
 }
 
-/// One picture's work: decode under the limits, turn it upright, fit it within 1600 pixels, flatten it onto white
-/// and encode it as a JPEG.
-pub fn make(bytes: &[u8]) -> Result<Vec<u8>, Failed> {
+/// The guessed format and a decoder that reads its header under the size limits.
+fn limited(bytes: &[u8]) -> Result<(image::ImageFormat, impl ImageDecoder + '_), Failed> {
     let mut limits = Limits::default();
     limits.max_image_width = Some(MAX_SIDE);
     limits.max_image_height = Some(MAX_SIDE);
     limits.max_alloc = Some(MAX_DECODED);
     let mut reader = ImageReader::new(Cursor::new(bytes)).with_guessed_format().map_err(|_| Failed::Decode)?;
+    let format = reader.format().ok_or(Failed::Decode)?;
     reader.limits(limits);
-    let mut decoder = reader.into_decoder().map_err(|e| failed_of(&e))?;
+    let decoder = reader.into_decoder().map_err(|e| failed_of(&e))?;
+    Ok((format, decoder))
+}
+
+/// The guessed format and the size from the header, under the limits `make` uses; no pixel is decoded.
+pub fn fits(bytes: &[u8]) -> Result<(image::ImageFormat, u32, u32), Failed> {
+    let (format, decoder) = limited(bytes)?;
+    let (w, h) = decoder.dimensions();
+    if w > MAX_SIDE || h > MAX_SIDE || decoder.total_bytes() > MAX_DECODED {
+        return Err(Failed::Limits);
+    }
+    Ok((format, w, h))
+}
+
+/// One picture's work: decode under the limits, turn it upright, fit it within 1600 pixels, flatten it onto white
+/// and encode it as a JPEG.
+pub fn make(bytes: &[u8]) -> Result<Vec<u8>, Failed> {
+    let (_, mut decoder) = limited(bytes)?;
     let (w, h) = decoder.dimensions();
     if w > MAX_SIDE || h > MAX_SIDE || decoder.total_bytes() > MAX_DECODED {
         return Err(Failed::Limits);

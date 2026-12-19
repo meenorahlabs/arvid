@@ -9,7 +9,7 @@ const CONTROL =
 export function LanguageSection({ choice, t, onChange }: { choice: LocaleChoice; t: Translate; onChange: (choice: LocaleChoice) => void }) {
   return (
     <div className="space-y-2 border-t border-border/70 pt-4">
-      <label htmlFor="settings-language" className="block text-xs font-medium text-muted-foreground">
+      <label htmlFor="settings-language" className="sr-only">
         {t("shell.settings.languageTitle")}
       </label>
       <select id="settings-language" className={CONTROL} value={choice} onChange={(e) => onChange(e.target.value as LocaleChoice)}>

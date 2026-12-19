@@ -21,7 +21,7 @@ use super::{IndexError, IndexState, INTERNAL, RESTARTING, UNAVAILABLE, WRONG_WIN
 use crate::{edition_settings, identity};
 
 pub(crate) const RUNNING_FILE: &str = "running-meeting.json";
-const NOTES_FILE: &str = "assistant-notes.txt";
+pub(super) const NOTES_FILE: &str = "assistant-notes.txt";
 const TEMP_FILE: &str = "running-meeting.json.tmp";
 pub(crate) const RENAME_TRIES: usize = 5;
 pub(crate) const RENAME_WAIT: Duration = Duration::from_millis(100);
@@ -43,7 +43,7 @@ pub(crate) enum Running {
 }
 
 /// A plain folder name: not empty, no separator, `:`, NUL or `..`, not starting with a dot.
-fn plain(id: &str) -> bool {
+pub(super) fn plain(id: &str) -> bool {
     !id.is_empty() && !id.starts_with('.') && !id.contains("..") && !id.contains(['/', '\\', ':', '\0'])
 }
 

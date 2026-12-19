@@ -6,7 +6,7 @@
 // answered (`detect:line-wanted` / `detect:line`), and Start meeting and Not now.
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import React from "react";
-import { render, screen, fireEvent, renderHook, act } from "@testing-library/react";
+import { render, screen, fireEvent, renderHook, act, within } from "@testing-library/react";
 
 const bus = vi.hoisted(() => ({
   handlers: [] as Array<{ name: string; cb: (e: { payload: unknown }) => void }>,
@@ -27,7 +27,10 @@ vi.mock("@tauri-apps/api/event", () => ({
 
 import { emit, listen } from "@tauri-apps/api/event";
 import { makeT } from "@/shell/i18n";
+import { en } from "@/shell/i18n/en";
+import { nb } from "@/shell/i18n/nb";
 import { DetectCard } from "@/shell/detect-card/DetectCard";
+import { DetectCardRoot } from "@/shell/detect-card/DetectCardRoot";
 import { CARD_TIMEOUT_MS, useDetectCard, type CardPayload } from "@/shell/detect-card/useDetectCard";
 
 const t = makeT("en");
@@ -41,9 +44,9 @@ afterEach(() => { vi.useRealTimers(); });
 describe("DetectCard (props)", () => {
   const props = (payload = zoom) => ({ payload, line: null as string | null, t, onRecord: vi.fn(), onNotNow: vi.fn(), onMute: vi.fn() });
 
-  it("says what v1 knows: a call for a meeting app, the microphone for a browser", () => {
+  it("says the app is using the microphone, for a meeting app, a browser and any other app alike", () => {
     const { rerender } = render(<DetectCard {...props()} />);
-    expect(screen.getByRole("alertdialog", { name: "Zoom call detected" })).toBeTruthy();
+    expect(screen.getByRole("alertdialog", { name: "Zoom is using your microphone" })).toBeTruthy();
     rerender(<DetectCard {...props(chrome)} />);
     expect(screen.getByRole("alertdialog", { name: "Chrome is using your microphone" })).toBeTruthy();
     rerender(<DetectCard {...props({ kind: "other", key: "com.example.Foo", name: "Foo" })} />);
@@ -62,24 +65,82 @@ describe("DetectCard (props)", () => {
 
   it("shows main's line in place of the question, and the question without one", () => {
     const { rerender } = render(<DetectCard {...props()} />);
-    expect(screen.getByText("Record this meeting with Arvid?")).toBeTruthy();
+    expect(screen.getByText("Start a meeting in Arvid?")).toBeTruthy();
     rerender(<DetectCard {...props()} line="Online call · Norwegian ⇄ English · MacBook mic" />);
     expect(screen.getByText("Online call · Norwegian ⇄ English · MacBook mic")).toBeTruthy();
-    expect(screen.queryByText("Record this meeting with Arvid?")).toBeNull();
+    expect(screen.queryByText("Start a meeting in Arvid?")).toBeNull();
   });
 
-  it("the overflow menu offers Don't ask for this app, and mutes by key and name", () => {
+  it("every microphone card shows Don't ask for the app as a line on the card, a button with no menu, that mutes by key and name", () => {
     const p = props();
     render(<DetectCard {...p} />);
-    expect(screen.queryByRole("menuitem")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "More options" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Don’t ask for Zoom" }));
+    expect(screen.queryByRole("button", { name: "More options" })).toBeNull();
+    expect(screen.queryByRole("menu")).toBeNull();
+    const line = screen.getByRole("button", { name: "Don’t ask for Zoom" });
+    expect(line.textContent).toBe("Don’t ask for Zoom");
+    fireEvent.click(line);
+    expect(p.onMute).toHaveBeenCalledTimes(1);
     expect(p.onMute).toHaveBeenCalledWith({ key: "us.zoom.xos", name: "Zoom" });
+    expect(p.onRecord).not.toHaveBeenCalled();
+    expect(p.onNotNow).not.toHaveBeenCalled();
   });
 
   it("renders nothing without a payload (the window is hidden, the DOM must not show the last app)", () => {
     const { container } = render(<DetectCard {...props()} payload={null} />);
     expect(container.textContent).toBe("");
+  });
+
+  it("shows Team and Private only when main said the choice, and a press says which without starting", () => {
+    const p = props();
+    const { rerender } = render(<DetectCard {...p} />);
+    expect(screen.queryByRole("group", { name: "Who sees this meeting" })).toBeNull();
+    const onTeam = vi.fn();
+    rerender(<DetectCard {...p} team="team" onTeam={onTeam} />);
+    const line = screen.getByRole("group", { name: "Who sees this meeting" });
+    expect(within(line).getByRole("button", { name: "Team" }).getAttribute("aria-pressed")).toBe("true");
+    expect(within(line).getByRole("button", { name: "Private" }).getAttribute("aria-pressed")).toBe("false");
+    fireEvent.click(within(line).getByRole("button", { name: "Private" }));
+    expect(onTeam).toHaveBeenCalledWith("private");
+    expect(p.onRecord).not.toHaveBeenCalled();
+    rerender(<DetectCard {...p} team={null} onTeam={onTeam} />);
+    expect(screen.queryByRole("group", { name: "Who sees this meeting" })).toBeNull();
+  });
+
+  it("in Norwegian: the app is using the microphone, the question, and the line not to ask", () => {
+    const tn = makeT("nb");
+    render(<DetectCard {...props({ kind: "meeting", key: "com.microsoft.teams", name: "Teams", source: "mic", event: null })} t={tn} />);
+    expect(screen.getByRole("alertdialog", { name: "Teams bruker mikrofonen" })).toBeTruthy();
+    expect(screen.getByText("Starte et møte i Arvid?")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Ikke spør for Teams" })).toBeTruthy();
+  });
+
+  it("no card's words say record, in English or Norwegian, and the card's words are exactly these keys", () => {
+    const other: CardPayload = { kind: "other", key: "com.example.Foo", name: "Foo", source: "mic", event: null };
+    for (const lang of ["en", "nb"] as const) {
+      const tl = makeT(lang);
+      for (const payload of [zoom, chrome, other, withEvent(chrome), calendar]) {
+        const { container, unmount } = render(<DetectCard {...props(payload)} t={tl} team="team" onTeam={vi.fn()} />);
+        const words = `${container.textContent} ${screen.getByRole("alertdialog").getAttribute("aria-label")}`;
+        expect(words, `${lang} ${payload.key}`).not.toMatch(lang === "en" ? /record/i : /ta opp|opptak/i);
+        unmount();
+      }
+    }
+    const keys = (table: Record<string, string>) => Object.keys(table).filter((k) => k.startsWith("shell.detect."));
+    const want = ["shell.detect.titleMic", "shell.detect.titleLinked", "shell.detect.viaMeet", "shell.detect.titleCalendar", "shell.detect.subtitle", "shell.detect.start", "shell.detect.notNow", "shell.detect.mute", "shell.detect.whoSees", "shell.detect.team", "shell.detect.private"];
+    expect(keys(en)).toEqual(want);
+    expect(keys(nb)).toEqual(want);
+    for (const k of want) {
+      expect((en as Record<string, string>)[k], k).not.toMatch(/record/i);
+      expect((nb as Record<string, string>)[k], k).not.toMatch(/ta opp|opptak/i);
+    }
+  });
+
+  it("a long app name is cut with … on the title and on the line not to ask, never wrapped onto a second line", () => {
+    const long: CardPayload = { kind: "other", key: "com.microsoft.rdc.macos", name: "Microsoft Remote Desktop Connection Client for Mac", source: "mic", event: null };
+    render(<DetectCard {...props(long)} />);
+    const title = screen.getByText(`${long.name} is using your microphone`);
+    const line = screen.getByRole("button", { name: `Don’t ask for ${long.name}` });
+    for (const el of [title, line]) expect(el.className.split(/\s+/)).toContain("truncate");
   });
 });
 
@@ -212,6 +273,44 @@ describe("useDetectCard (wire)", () => {
     expect(result.current.line).toBeNull();
   });
 
+  it("takes the team choice from main's line for the card on screen, tells main a pick, and drops it with the card", async () => {
+    const { result } = renderHook(() => useDetectCard());
+    await settle();
+    act(() => bus.fire("detect:show", zoom));
+    act(() => bus.fire("detect:line", { key: "us.zoom.xos", line: "Online call · Norwegian" }));
+    expect(result.current.team, "no team in the answer: not connected").toBeNull();
+    act(() => result.current.pickTeam("private"));
+    expect(bus.emits.filter(([n]) => n === "detect:visibility"), "no pick without a choice on the card").toEqual([]);
+    act(() => bus.fire("detect:line", { key: "com.google.Chrome", line: "x", team: "team" }));
+    expect(result.current.team, "another card's answer").toBeNull();
+    for (const odd of ["Team", "public", 1, null]) {
+      act(() => bus.fire("detect:line", { key: "us.zoom.xos", line: "x", team: odd }));
+      expect(result.current.team, String(odd)).toBeNull();
+    }
+    act(() => bus.fire("detect:line", { key: "us.zoom.xos", line: "Online call · Norwegian", team: "team" }));
+    expect(result.current.team).toBe("team");
+    act(() => result.current.pickTeam("private"));
+    expect(result.current.team).toBe("private");
+    expect(bus.emits.at(-1)).toEqual(["detect:visibility", { key: "us.zoom.xos", visibility: "private" }]);
+    act(() => bus.fire("detect:show", chrome));
+    expect(result.current.team, "a new card starts without the last one's choice").toBeNull();
+    act(() => bus.fire("detect:line", { key: "com.google.Chrome", line: "x", team: "private" }));
+    expect(result.current.team).toBe("private");
+    act(() => result.current.record());
+    expect(result.current.team).toBeNull();
+  });
+
+  it("the card's window draws main's choice and sends the person's pick", async () => {
+    render(<DetectCardRoot />);
+    await settle();
+    act(() => bus.fire("detect:show", zoom));
+    expect(screen.queryByRole("group", { name: "Who sees this meeting" })).toBeNull();
+    act(() => bus.fire("detect:line", { key: "us.zoom.xos", line: "In the room · Norwegian", team: "team" }));
+    fireEvent.click(within(screen.getByRole("group", { name: "Who sees this meeting" })).getByRole("button", { name: "Private" }));
+    expect(bus.emits.at(-1)).toEqual(["detect:visibility", { key: "us.zoom.xos", visibility: "private" }]);
+    expect(screen.getByRole("button", { name: "Private" }).getAttribute("aria-pressed")).toBe("true");
+  });
+
   it("CARD_TIMEOUT_MS is the spec's ~15 s", () => {
     expect(CARD_TIMEOUT_MS).toBe(15_000);
   });
@@ -241,18 +340,28 @@ describe("DetectCard with a calendar event (MEE-275, D1)", () => {
     expect(screen.getByRole("alertdialog", { name: "Chrome is using your microphone" })).toBeTruthy();
   });
 
-  it("the one-minute card says the meeting starts in a minute, keeps both buttons and has no more-options menu", () => {
+  it("a microphone card named after a calendar event still shows the line not to ask for its app", () => {
+    const p = props(withEvent(chrome));
+    render(<DetectCard {...p} />);
+    expect(screen.getByRole("alertdialog", { name: "Design sync (Meet)" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Don’t ask for Chrome" }));
+    expect(p.onMute).toHaveBeenCalledWith({ key: "com.google.Chrome", name: "Chrome" });
+  });
+
+  it("the one-minute card says the meeting starts in a minute, keeps both buttons and has no line not to ask and no menu", () => {
     render(<DetectCard {...props(calendar)} />);
     expect(screen.getByRole("alertdialog", { name: "Design sync starts in a minute" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Start meeting" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Not now" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Don’t ask for/ })).toBeNull();
+    expect(screen.queryByText(/Don’t ask for/)).toBeNull();
     expect(screen.queryByRole("button", { name: "More options" })).toBeNull();
   });
 
   it("a payload without `source` (an older shape) renders as a mic card", () => {
     render(<DetectCard {...props({ kind: "browser", key: "com.google.Chrome", name: "Chrome" })} />);
     expect(screen.getByRole("alertdialog", { name: "Chrome is using your microphone" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "More options" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Don’t ask for Chrome" })).toBeTruthy();
   });
 });
 

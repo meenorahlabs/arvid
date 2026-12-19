@@ -33,6 +33,8 @@ export function Panel() {
       onShowMain={s.showMain}
       onMoveDisplay={s.moveDisplay}
       onKeyboard={s.takeKeyboard}
+      onOpenInAssistant={s.sendOpenInAssistant}
+      onTeam={s.pickTeam}
     />
   );
 }

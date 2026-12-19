@@ -17,9 +17,11 @@ const AT_BOTTOM_PX = 24;
 export function CaptionsSection({
   captions,
   isLive,
+  noLabel = false,
 }: {
   captions: Captions;
   isLive: boolean;
+  noLabel?: boolean;
 }) {
   const { t } = useShell();
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -52,7 +54,7 @@ export function CaptionsSection({
 
   return (
     <section className="flex min-h-0 flex-1 flex-col gap-3">
-      <Label className={sectionLabel}>{t("capture.captions.title")}</Label>
+      {!noLabel && <Label className={sectionLabel}>{t("capture.captions.title")}</Label>}
       {captions.sttDegraded && isLive && (
         // Server-side STT died for part of this meeting (stt_degraded over
         // SSE). Since MEE-163 the frames carry a `speaker` leg and the server

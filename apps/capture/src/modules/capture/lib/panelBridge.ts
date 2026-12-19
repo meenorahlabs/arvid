@@ -12,11 +12,14 @@
  *  Deliberately not formatDuration from @arvid/core/lib/transcript: that one
  *  prints m:ss, the panel needs a zero-padded HH:MM:SS clock.
  *
- *  The imports below are TYPE-ONLY (erased at build): the assist frame is
+ *  The imports below are TYPE-ONLY (erased at build), but for `weave` from
+ *  ./noteSheet, which is pure (types and functions only): the assist frame is
  *  the server's shape and is defined once, in @arvid/core/lib/assist, which
  *  both modules and the panel read; lib/assistFrame re-exports it (the open
  *  build keeps its own copy there). */
 import type { AssistFrame, AssistStatus } from "@/modules/capture/lib/assistFrame";
+import type { AssistantKey } from "@/lib/assistantLink";
+import { weave, type SheetEntry } from "./noteSheet";
 import type { PhotoLimit } from "./visualContext";
 
 export interface PanelLine {
@@ -124,6 +127,16 @@ export interface PanelSnapshot {
   /** The panel key's label while the system holds it ("⇧⌘1"): the Hide button names it. Absent or null: the key is
    *  not held (refused, or none on this computer), so the button names none. */
   hideKey?: string | null;
+  /** The assistants main offers to open this meeting in, as keys only (none outside the recording phases, none when
+   *  the edition offers none). Always present; no label, message or meeting text crosses for it. */
+  assistants: AssistantKey[];
+  /** The assistant main chose for the button (its remembered pick, while offered); the panel stores nothing. */
+  assistantChosen: AssistantKey | null;
+  /** The last 20 entries of every writer in the sheet's order, cut to the door's limits; null when main holds none or the read said off. */
+  sheet: SheetEntry[] | null;
+  /** Who sees the running meeting, exactly as main's line shows it; null or absent: main shows no choice, so the panel
+   *  draws none. The panel decides nothing: a press goes to main as `panel:visibility`. */
+  team?: "team" | "private" | null;
 }
 
 /** One ask on the wire: four fields of the server's frame, nothing else. */
@@ -175,6 +188,14 @@ export interface SnapshotInputs {
   screenshotsRead?: boolean;
   /** The panel key's label while it is held. */
   panelHideKey?: string | null;
+  /** The assistants main offers now; copied into the snapshot. */
+  assistants?: readonly AssistantKey[];
+  /** Main's remembered choice among them; copied into the snapshot. */
+  assistantChosen?: AssistantKey | null;
+  /** The sheet's entries main holds (null: none held); cut for the snapshot. */
+  sheet?: readonly SheetEntry[] | null;
+  /** Main's running-meeting choice (`team.during`); anything but exactly "team" or "private" is no choice. */
+  team?: "team" | "private" | null;
 }
 
 /** The fields of a VisualEntry this contract reads. `model` is accepted so
@@ -195,6 +216,12 @@ interface VisualEntryLike {
 export const PANEL_TAIL = 60;
 export const PANEL_NOTES = 100;
 export const PANEL_VISUALS = 100;
+/** The door's limits for an assistant note, in code points as the door counts them: the panel gets the newest 20,
+ *  each part cut to these. The sources are one line: 3 x 300 and two ", " joins. */
+export const PANEL_ASSISTANT_NOTES = 20;
+export const PANEL_NOTE_HEADING = 120;
+export const PANEL_NOTE_TEXT = 800;
+export const PANEL_NOTE_SOURCES = 910;
 /** The image lines both windows show; the rest are behind "All N images". */
 export const IMAGE_ROW_LINES = 3;
 export const PANEL_ASSISTS = 3;
@@ -242,6 +269,23 @@ export function notesOf(
   return notes
     .slice(Math.max(0, notes.length - n))
     .map((note) => ({ id: note.id, at: note.at.toISOString(), text: note.text }));
+}
+
+function cutPoints(s: string, max: number): string {
+  const points = Array.from(s);
+  return points.length > max ? `${points.slice(0, max).join("")}…` : s;
+}
+
+/** The last `n` entries in the sheet's order (by time, no time last), each a new object with every field as it is
+ *  and its heading, text and refs cut after their limit in code points with "…"; main's own entries are untouched. */
+export function sheetEntriesOf(entries: readonly SheetEntry[], n = PANEL_ASSISTANT_NOTES): SheetEntry[] {
+  const ordered = weave([], entries).head;
+  return ordered.slice(Math.max(0, ordered.length - n)).map((e) => ({
+    ...e,
+    heading: e.heading === null ? null : cutPoints(e.heading, PANEL_NOTE_HEADING),
+    text: cutPoints(e.text, PANEL_NOTE_TEXT),
+    refs: e.refs === null ? null : cutPoints(e.refs, PANEL_NOTE_SOURCES),
+  }));
 }
 
 /** The last `n` visuals in capture order, `takenAt` serialised to ISO, the
@@ -337,6 +381,10 @@ export function buildSnapshot(inputs: SnapshotInputs, origin: string): SnapshotB
     assists: assistsOf(inputs.assists),
     screenshotsRead: inputs.screenshotsRead === true,
     hideKey: inputs.panelHideKey ?? null,
+    assistants: [...(inputs.assistants ?? [])],
+    assistantChosen: inputs.assistantChosen ?? null,
+    sheet: inputs.sheet ? sheetEntriesOf(inputs.sheet) : null,
+    team: inputs.team === "team" || inputs.team === "private" ? inputs.team : null,
   };
 }
 

@@ -102,7 +102,7 @@ describe("Sidebar account slot", () => {
   it("renders the account node inside the user slot, before the version chip", () => {
     const { container } = render(
       <Sidebar modules={[]} route={{ module: HOME_ROUTE_ID }} navigate={() => {}} statuses={new Map()} appVersion="1.2.3"
-        account={<span data-testid="acct">me</span>} notice={<span data-testid="note">n</span>} t={t} />,
+        account={<span data-testid="acct">me</span>} notice={<span data-testid="note">n</span>} t={t} onOpenSettings={() => {}} />,
     );
     const slot = container.querySelector('[data-slot="user"]')!;
     const acct = screen.getByTestId("acct");

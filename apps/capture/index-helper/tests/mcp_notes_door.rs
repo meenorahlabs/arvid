@@ -83,10 +83,10 @@ fn the_list_and_the_instructions_take_the_switch() {
         assert!(!off.contains(word), "off: the instructions name {word:?}");
     }
     for text in [instructions(true), instructions(false)] {
-        assert!(text.ends_with(" Arvid tools version 2."), "the version stays last: {text}");
+        assert!(text.ends_with(" Arvid tools version 4."), "the version stays last: {text}");
         assert!(text.len() < 2_400, "{} bytes", text.len());
     }
-    assert!(on.starts_with(&off[..off.len() - " arvid tools version 2.".len()]), "on is off with the note sentences added");
+    assert!(on.starts_with(&off[..off.len() - " arvid tools version 4.".len()]), "on is off with the note sentences added");
 }
 
 #[test]
@@ -294,6 +294,9 @@ fn the_note_tools_answer_exactly_their_fields() {
         Answer::new(call(name, &args, Some(&f.index), &Ctx::new(true, Some("codex-mcp-client"), now_ms())).result).ok().clone()
     };
     let mut running = vec![ask("get_running_meeting", json!({}))];
+    // Notes over the read bound, so the answer carries notes_cut as well as notes.
+    write(&f.folder(PILOT), "notes.txt", "x\n".repeat(7_000));
+    running.push(ask("get_running_meeting", json!({})));
     let note = ask("add_assistant_note", json!({"heading": "h", "text": "t", "sources": ["s"]}));
     write_running(&f.index, "nytt-mote_2026-12-17_103000", now_ms());
     running.push(ask("get_running_meeting", json!({})));

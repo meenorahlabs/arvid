@@ -11,17 +11,17 @@ use crate::meeting_name::Refused;
 
 const MAX_NAME_CHARS: usize = 300;
 
-struct Member {
-    key_start: usize,
-    key_end: usize,
-    val_start: usize,
-    val_end: usize,
-    key: String,
+pub(crate) struct Member {
+    pub(crate) key_start: usize,
+    pub(crate) key_end: usize,
+    pub(crate) val_start: usize,
+    pub(crate) val_end: usize,
+    pub(crate) key: String,
 }
 
-struct Scan {
-    open: usize,
-    members: Vec<Member>,
+pub(crate) struct Scan {
+    pub(crate) open: usize,
+    pub(crate) members: Vec<Member>,
 }
 
 fn skip_ws(b: &[u8], mut i: usize) -> usize {
@@ -77,7 +77,7 @@ fn value_end(b: &[u8], start: usize) -> Option<usize> {
     }
 }
 
-fn scan(b: &[u8]) -> Option<Scan> {
+pub(crate) fn scan(b: &[u8]) -> Option<Scan> {
     let open = skip_ws(b, 0);
     if *b.get(open)? != b'{' {
         return None;
@@ -135,10 +135,11 @@ pub(crate) fn name_of(v: &Value) -> Option<String> {
     text(v, "name")
 }
 
-fn insert(b: &[u8], s: &Scan, value: &str) -> Vec<u8> {
+/// The member `key` with `value` (JSON text) put in after `schemaVersion`, first when there is none, in the file's spacing.
+pub(crate) fn insert(b: &[u8], s: &Scan, key: &str, value: &str) -> Vec<u8> {
     let ms = &s.members;
     let colon: &[u8] = ms.first().map_or(b":", |m| &b[m.key_end..m.val_start]);
-    let member = [b"\"name\"", colon, value.as_bytes()].concat();
+    let member = [format!("\"{key}\"").as_bytes(), colon, value.as_bytes()].concat();
     let version = ms.iter().position(|m| m.key == "schemaVersion");
     let gap = |i: usize| &b[ms[i].val_end..ms[i + 1].key_start];
     let sep: Vec<u8> = match version {
@@ -197,7 +198,7 @@ pub(crate) fn with_name(bytes: &[u8], name: Option<&str>) -> Result<Vec<u8>, Ref
             [&bytes[..m.val_start], serde_json::to_string(n).map_err(|_| Refused::Failed)?.as_bytes(), &bytes[m.val_end..]].concat()
         }
         (Some(&i), None) => remove(bytes, &s.members, i),
-        (None, Some(n)) => insert(bytes, &s, &serde_json::to_string(n).map_err(|_| Refused::Failed)?),
+        (None, Some(n)) => insert(bytes, &s, "name", &serde_json::to_string(n).map_err(|_| Refused::Failed)?),
         (None, None) => return Ok(bytes.to_vec()),
     };
     let new = serde_json::from_slice::<Value>(&out).map_err(|_| Refused::Failed)?;

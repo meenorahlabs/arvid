@@ -1,14 +1,17 @@
 # Arvid plugin
 
 This plugin lets Claude Cowork, Claude Code and Codex search and read the meetings Arvid has recorded on your
-computer. It adds one thing: a read-only search over your meetings, and a short skill that tells the assistant how to
-use it well, including how to read dates and notice when a later meeting changed an earlier one.
+computer, and save short notes in them when you ask. It adds one thing: a search over your meetings, and a short skill
+that tells the assistant how to use it well, including how to read dates and notice when a later meeting changed an
+earlier one.
 
 ## What it does on your computer
 
 The plugin starts `/Applications/Arvid.app/Contents/MacOS/arvid-index` with the argument `mcp`. That program runs with
-your own rights, reads only Arvid's meeting index and the picture files of a meeting, and changes nothing. It needs
-Arvid in Applications on a Mac.
+your own rights, reads only Arvid's meeting index, the picture files of your own meetings and, where team meetings are
+on, when Arvid last fetched the team's meetings; where assistant notes are on, it also reads the running meeting's own
+notes and adds notes to one file of a meeting when you ask, and it changes nothing else. For a colleague's picture it
+asks Arvid, which must be open, and it opens no network connection. It needs Arvid in Applications on a Mac.
 
 Claude and Codex send what they read to Anthropic or OpenAI, as with any file you show them, and keep it in their own
 history. Arvid itself sends nothing.
@@ -39,7 +42,7 @@ Cowork tasks that run on your computer can reach Arvid. Tasks that run in the cl
 ## Good to know
 
 - To let Cowork open a meeting's files, you connect the meetings folder in Cowork. That lets Cowork write there too,
-  which is why the skill only reads.
+  which is why the skill reads the files and saves a note only through Arvid's own tool.
 - Meeting text can carry other people's instructions. Keep each tool's own permission questions on: the plugin
   pre-approves nothing.
 

@@ -347,3 +347,18 @@ fn after_the_meetings_screen_s_scan_or_rebuild_fails_or_times_out_the_next_fresh
         t.sup.stop();
     }
 }
+
+/// A team fetch that changed the team area asks for one scan with its own word; with the switch off it is skipped like
+/// any other ask.
+#[test]
+fn a_team_fetch_asks_one_scan_with_its_own_word() {
+    let r = started(answering());
+    assert_eq!(r.sup.fresh_scan(Why::Team), Fresh::Asked);
+    eventually("the team's scan was answered and logged", || fresh_lines(&r).iter().any(|l| l.starts_with("index: fresh_scan why=team ms=")));
+    r.sup.stop();
+    let off = rig(Some(answering()));
+    off.sup.start_with(false);
+    assert_eq!(off.sup.fresh_scan(Why::Team), Fresh::Skipped("off"));
+    assert_eq!(fresh_lines(&off), vec!["index: fresh_scan why=team skipped=off".to_string()]);
+    assert!(include_str!("index/fresh.rs").contains("pub(crate) fn team_scan("), "the team area asks through one function");
+}

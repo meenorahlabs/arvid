@@ -196,15 +196,23 @@ async function expectEnded() {
 }
 
 describe("a meeting the server ends reaches ended (open build)", () => {
-  it("(a) the server's order: event_end first, then the relay goes to reconnecting: stopped once, no header word, no Stop", async () => {
+  it("(a) the server's order: event_end first, then the relay goes to reconnecting: stopped once, no header word, no Stop, and Open folder back above the notes", async () => {
+    // "Open folder" by its exact name: the meeting-saved card's own button reads "Open folder ↗".
+    const openFolders = () => [...document.querySelectorAll("button")].filter((b) => b.textContent === "Open folder");
     await startMeeting();
     expect(stopButtons().length).toBeGreaterThan(0);
+    await final("Hei, velkommen.");
+    await waitFor(() => expect(openFolders()).toHaveLength(1));
+    expect(openFolders()[0].closest('[data-slot="session-part"]'), "while the meeting runs it is on the top bar's second line, drawn once").not.toBeNull();
     await serverEnds("max_duration");
     // event_end alone, while the relay is still live, stops nothing yet.
     expect(fakes.stops).toBe(0);
     relay().set("reconnecting");
     await settle();
     await expectEnded();
+    expect(openFolders()).toHaveLength(1);
+    expect(openFolders()[0].closest('[data-slot="capture-header"]'), "once the relay is down it is in the header row above the notes again").not.toBeNull();
+    expect(document.querySelector('[data-slot="session-part"]')?.textContent ?? "", "nothing of the meeting is left on the top bar").toBe("");
   });
 
   it("(a) the repo's order: reconnecting first, then event_end: the same", async () => {

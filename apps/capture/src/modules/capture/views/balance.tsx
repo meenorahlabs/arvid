@@ -13,6 +13,7 @@
 // a `payer`) the line opens with "Paid by {name} · " and never offers "Top up".
 // No figures, no line.
 import { useEffect, useState } from "react";
+import { cn } from "@arvid/core/lib/utils";
 import { useShell } from "@/shell/services";
 import { Button } from "@/components/ui/button";
 import { creditsFigure, formatCredits, minutesMore, minutesShown, type CreditFigures } from "../lib/credits";
@@ -33,9 +34,11 @@ export function minutesLeft(balanceMin: number, at: number, now: number): number
   return Math.max(0, balanceMin - Math.floor(Math.max(0, now - at) / MINUTE));
 }
 
-export function BalanceLine({ balance, onBuyPhotos }: {
+export function BalanceLine({ balance, onBuyPhotos, className }: {
   balance: BalanceFigures | null;
   onBuyPhotos?: () => void;
+  /** Takes the place of the top padding (`pt-2`) when given, also as "". */
+  className?: string;
 }) {
   const { t, locale } = useShell();
   const [, setTick] = useState(0);
@@ -65,7 +68,7 @@ export function BalanceLine({ balance, onBuyPhotos }: {
     const own = c.limit === 0 && figure >= 1 && figure < c.minute ? head : `${head} · ${tail}`;
     const words = c.payer === undefined ? own : `${t("capture.balance.paidBy", { name: c.payer })} · ${own}`;
     return (
-      <p className="flex flex-wrap items-center gap-x-3 pt-2 font-mono text-xs text-muted-foreground">
+      <p className={cn("flex flex-wrap items-center gap-x-3 font-mono text-xs text-muted-foreground", className ?? "pt-2")}>
         <span>{words}</span>
         {!left && c.payer === undefined && onBuyPhotos && (
           <Button type="button" variant="link" size="xs" className="h-auto p-0 font-mono text-xs" onClick={() => onBuyPhotos()}>
@@ -83,7 +86,7 @@ export function BalanceLine({ balance, onBuyPhotos }: {
     : balance.photos === 1 ? t("capture.balance.photosLeftOne")
     : t("capture.balance.photosLeft", { photos: balance.photos });
   return (
-    <p className="flex flex-wrap items-center gap-x-3 pt-2 font-mono text-xs text-muted-foreground">
+    <p className={cn("flex flex-wrap items-center gap-x-3 font-mono text-xs text-muted-foreground", className ?? "pt-2")}>
       <span>{`${minutesText} · ${photosText}`}</span>
       {balance.photos === 0 && onBuyPhotos && (
         <Button type="button" variant="link" size="xs" className="h-auto p-0 font-mono text-xs" onClick={() => onBuyPhotos()}>

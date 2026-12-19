@@ -32,6 +32,7 @@ pub enum RebuildReason {
     WrongVersion,
     Damaged,
     NotADatabase,
+    TeamLeft,
 }
 
 #[derive(Debug)]
@@ -231,7 +232,7 @@ fn now_ms() -> i64 {
 
 fn configure(conn: &Connection) -> rusqlite::Result<()> {
     conn.busy_timeout(BUSY)?;
-    conn.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON; PRAGMA optimize=0x10002;")
+    conn.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON; PRAGMA secure_delete=ON; PRAGMA optimize=0x10002;")
 }
 
 /// Why an existing file cannot be kept, or `None`.

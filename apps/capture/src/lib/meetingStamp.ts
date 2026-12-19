@@ -3,7 +3,7 @@
 // meta it writes. An Arvid account meeting adds the Start answer's account, person and profile number. Every
 // meeting is private. The serializer filters what is inside the owner and madeWith records.
 import { invoke } from "@tauri-apps/api/core";
-import type { MadeBy, MadeWith, MeetingMetadata, MeetingOwner } from "@/lib/meeting-metadata";
+import type { MadeBy, MadeWith, MeetingMetadata, MeetingOwner, Visibility } from "@/lib/meeting-metadata";
 
 export interface StampSource {
   deviceId?: string;
@@ -68,9 +68,9 @@ function madeWithOf(made: MadeWith | undefined, profile: number | undefined): Ma
 export function stampOf(
   source: StampSource,
   appVersion: string | undefined,
-  o: { start?: StartAnswer | null; made: boolean },
+  o: { start?: StartAnswer | null; made: boolean; visibility?: Visibility },
 ): StampFields {
-  const out: StampFields = { visibility: "private" };
+  const out: StampFields = { visibility: o.visibility === "team" ? "team" : "private" };
   if (typeof appVersion === "string" && appVersion !== "") out.appVersion = appVersion;
   if (source.deviceId) out.deviceId = source.deviceId;
   const owner = ownerOf(source, o.start);

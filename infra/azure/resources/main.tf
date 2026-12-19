@@ -17,10 +17,16 @@ data "azurerm_resource_group" "arvid" {
   name = var.resource_group_name
 }
 
+# The login of whoever runs this part: its tenant is the directory id in team.json.
+# This reads the login's token, not the directory.
+data "azurerm_client_config" "current" {}
+
 # The AI resource: Foundry (kind AIServices). Keys are switched off, so the only
 # way in is a Microsoft Entra sign-in plus an Azure role. The web address needs a
 # custom subdomain; Entra sign-in does not work on the regional address.
 resource "azurerm_cognitive_account" "ai" {
+  count = var.ai ? 1 : 0
+
   name                = local.ai_account_name
   location            = data.azurerm_resource_group.arvid.location
   resource_group_name = data.azurerm_resource_group.arvid.name
@@ -39,10 +45,10 @@ resource "azurerm_cognitive_account" "ai" {
 # Live transcription is Voice Live (see outputs.tf): no deployment, no quota.
 # The deployment is named after its model, so a change of chat_model replaces it.
 resource "azurerm_cognitive_deployment" "chat" {
-  count = var.deploy_chat_model ? 1 : 0
+  count = var.ai && var.deploy_chat_model ? 1 : 0
 
   name                 = var.chat_model
-  cognitive_account_id = azurerm_cognitive_account.ai.id
+  cognitive_account_id = azurerm_cognitive_account.ai[0].id
 
   model {
     format  = "OpenAI"
@@ -66,7 +72,9 @@ resource "azurerm_cognitive_deployment" "chat" {
 # The group comes from the admin part as an object id. Add the group. Additive
 # only: nobody else's access changes.
 resource "azurerm_role_assignment" "group_ai_user" {
-  scope                = azurerm_cognitive_account.ai.id
+  count = var.ai ? 1 : 0
+
+  scope                = azurerm_cognitive_account.ai[0].id
   role_definition_name = var.ai_user_role
   principal_id         = var.group_object_id
   principal_type       = "Group"
@@ -88,8 +96,10 @@ resource "azurerm_log_analytics_workspace" "arvid" {
 }
 
 resource "azurerm_monitor_diagnostic_setting" "ai" {
+  count = var.ai ? 1 : 0
+
   name                       = "arvid-usage"
-  target_resource_id         = azurerm_cognitive_account.ai.id
+  target_resource_id         = azurerm_cognitive_account.ai[0].id
   log_analytics_workspace_id = azurerm_log_analytics_workspace.arvid.id
 
   enabled_log {
@@ -163,8 +173,10 @@ resource "azurerm_storage_account" "meetings" {
   https_traffic_only_enabled      = true
   min_tls_version                 = "TLS1_2"
 
-  # Soft delete also keeps the old content when a blob is overwritten, which is
-  # what makes the write-only role safe enough.
+  # Soft delete also keeps the old content when a blob is overwritten or
+  # deleted for 30 days, so the administrator can bring it back. Versioning
+  # stays off: with it on, a member could bring a deleted file back by copying
+  # an old version.
   blob_properties {
     delete_retention_policy {
       days = 30
@@ -190,29 +202,33 @@ resource "azurerm_storage_container" "meetings" {
   container_access_type = "private"
 }
 
-# The group may create and replace files in the container, and nothing else:
-# no read, list or delete. The role's name includes the company because role
-# names are unique in the tenant. Its scope is the resource group, which a
-# resource-group Owner may use.
-resource "azurerm_role_definition" "meetings_writer" {
-  name        = "Arvid meetings writer (${var.company})"
+# The group may read, create, replace and delete the files in the container,
+# and nothing else. Containers/write is left out on purpose: members get no
+# right on the container itself. No
+# wildcard, no version or permanent delete. The role's name includes the
+# company because role names are unique in the tenant. Its scope is the
+# resource group, which a resource-group Owner may use.
+resource "azurerm_role_definition" "team_member" {
+  name        = "Arvid team member (${var.company})"
   scope       = data.azurerm_resource_group.arvid.id
-  description = "Create and replace meeting files in the Arvid meetings container. No read, list or delete."
+  description = "Read, create, replace and delete meeting files in the Arvid meetings container. No other right."
 
   permissions {
     actions = []
     data_actions = [
+      "Microsoft.Storage/storageAccounts/blobServices/containers/blobs/read",
       "Microsoft.Storage/storageAccounts/blobServices/containers/blobs/write",
       "Microsoft.Storage/storageAccounts/blobServices/containers/blobs/add/action",
+      "Microsoft.Storage/storageAccounts/blobServices/containers/blobs/delete",
     ]
   }
 
   assignable_scopes = [data.azurerm_resource_group.arvid.id]
 }
 
-resource "azurerm_role_assignment" "meetings_writer" {
+resource "azurerm_role_assignment" "team_member" {
   scope              = azurerm_storage_container.meetings.id
-  role_definition_id = azurerm_role_definition.meetings_writer.role_definition_resource_id
+  role_definition_id = azurerm_role_definition.team_member.role_definition_resource_id
   principal_id       = var.group_object_id
   principal_type     = "Group"
 }
@@ -234,15 +250,15 @@ resource "azurerm_monitor_diagnostic_setting" "meetings" {
   }
 }
 
-# Nobody deletes the AI by accident. The lock waits for everything else, so
-# `terraform destroy` removes it first.
+# Nobody deletes the resource group by accident. The lock waits for everything
+# else, so `terraform destroy` removes it first.
 resource "azurerm_management_lock" "arvid" {
   count = var.lock_resource_group ? 1 : 0
 
   name       = "arvid-do-not-delete"
   scope      = data.azurerm_resource_group.arvid.id
   lock_level = "CanNotDelete"
-  notes      = "Arvid's AI and meeting storage. Remove this lock first, or run terraform destroy."
+  notes      = var.ai ? "Arvid's AI and meeting storage. Remove this lock first, or run terraform destroy." : "Arvid's meeting storage. Remove this lock first, or run terraform destroy."
 
   depends_on = [
     azurerm_cognitive_deployment.chat,
@@ -252,8 +268,8 @@ resource "azurerm_management_lock" "arvid" {
     azurerm_consumption_budget_resource_group.arvid,
     azurerm_storage_account.meetings,
     azurerm_storage_container.meetings,
-    azurerm_role_definition.meetings_writer,
-    azurerm_role_assignment.meetings_writer,
+    azurerm_role_definition.team_member,
+    azurerm_role_assignment.team_member,
     azurerm_monitor_diagnostic_setting.meetings,
   ]
 }

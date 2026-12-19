@@ -4,7 +4,7 @@
 // the view (once while it stays near), shown as a blob URL, and let go when the block is far again or the page closes.
 import { Fragment, useEffect, useRef, useState } from "react";
 import { ImageIcon } from "lucide-react";
-import type { Translate } from "@/shell/services";
+import type { MessageKey, Translate } from "@/shell/services";
 import { parseVisualLine, type VisualBlock } from "../lib/visualLine";
 import { pictureMime } from "../lib/pictures";
 import type { NearWatch } from "../lib/near";
@@ -18,6 +18,8 @@ export interface PictureDeps {
   readPreview: (id: string, name: string) => Promise<Uint8Array | null>;
   watch: NearWatch;
   shrink: ShrinkQueue;
+  /** The words of a frame whose picture cannot be read; the person's own reader leaves it out. */
+  missingKey?: MessageKey;
 }
 
 const LINE = "text-sm leading-6 text-foreground";
@@ -168,7 +170,7 @@ function Block({ id, n, b, on, pictures, t, waiting = false }: { id: string; n: 
             <img src={url} alt="" decoding="async" className="max-h-full max-w-full object-contain" />
           </button>
         ) : missing ? (
-          <p className="p-2 text-center text-xs leading-4 text-muted-foreground">{t("meetings.page.pictureMissing")}</p>
+          <p className="p-2 text-center text-xs leading-4 text-muted-foreground">{t(pictures?.missingKey ?? "meetings.page.pictureMissing")}</p>
         ) : (
           <ImageIcon aria-hidden="true" className="size-6 text-muted-foreground/40" />
         )}

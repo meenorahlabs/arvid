@@ -29,9 +29,13 @@ export interface UseMeetingSyncOpts {
   enabled: boolean;
   onTrace?: (kind: string, data: Record<string, unknown>) => void;
   beforeSync?: () => Promise<void>;
+  /** Told each time a storage pass's call has settled, whatever its result. */
+  onPassEnded?: () => void;
+  /** Told once, when the launch sweep has settled or found sync not ready. */
+  afterLaunchSweep?: () => void;
 }
 
-interface StorageStatus { configured: boolean; signedIn: boolean; latched: string | null }
+interface StorageStatus { configured: boolean; signedIn: boolean; latched: string | null; retry: boolean }
 interface FolderResult { status: string; uploaded: number; failed: number; code: string | null }
 
 // App startup is contended; the launch sweep waits a few seconds, as the closed one does.
@@ -47,20 +51,24 @@ export function useStorageSync(opts: UseMeetingSyncOpts): MeetingSync {
   traceRef.current = opts.onTrace;
   const beforeSyncRef = useRef(opts.beforeSync);
   beforeSyncRef.current = opts.beforeSync;
+  const passEndedRef = useRef(opts.onPassEnded);
+  passEndedRef.current = opts.onPassEnded;
+  const afterSweepRef = useRef(opts.afterLaunchSweep);
+  afterSweepRef.current = opts.afterLaunchSweep;
 
   // One pass at a time; a trigger that arrives meanwhile queues at most one more.
   const busyRef = useRef(false);
   const pendingRef = useRef(false);
 
-  /** True when sync may run now. A latched uploader shows the chip as off; anything else not ready says nothing. */
-  const ready = async (): Promise<boolean> => {
+  /** The status when sync may run now, else null. A latched uploader shows the chip as off; anything else not ready says nothing. */
+  const ready = async (): Promise<StorageStatus | null> => {
     try {
       const s = await invoke<StorageStatus>("storage_sync_status");
-      if (!s.configured || !s.signedIn) return false;
-      if (s.latched) { setStatus("off"); return false; }
-      return true;
+      if (!s.configured || !s.signedIn) return null;
+      if (s.latched) { setStatus("off"); return null; }
+      return s;
     } catch {
-      return false;
+      return null;
     }
   };
 
@@ -72,21 +80,23 @@ export function useStorageSync(opts: UseMeetingSyncOpts): MeetingSync {
   };
 
   const call = async (cmd: string, args: Record<string, unknown>): Promise<FolderResult | null> => {
-    try { return await invoke<FolderResult>(cmd, args); } catch { return null; }
+    try { return await invoke<FolderResult>(cmd, args); } catch { return null; } finally { passEndedRef.current?.(); }
   };
 
-  const runActiveFolderSync = () => {
+  /** `whole`: at a meeting's end while the team state holds a refusal, the pass is the whole sweep. */
+  const runActiveFolderSync = (whole = false) => {
     const folder = folderNameRef.current;
     if (!folder) return;
     if (busyRef.current) { pendingRef.current = true; return; }
     busyRef.current = true;
     void (async () => {
       try {
-        if (!(await ready())) return;
+        const s = await ready();
+        if (!s) return;
         setStatus("syncing");
         // Settle pending writes (notes, photos, meeting.json) before the folder is planned; a failure never blocks.
         try { await beforeSyncRef.current?.(); } catch { /* sync proceeds regardless */ }
-        setStatus(settled(await call("storage_sync_folder", { folder })));
+        setStatus(settled(await (whole && s.retry ? call("storage_sync_sweep", { exclude: null }) : call("storage_sync_folder", { folder }))));
       } finally {
         busyRef.current = false;
         if (pendingRef.current) {
@@ -101,10 +111,14 @@ export function useStorageSync(opts: UseMeetingSyncOpts): MeetingSync {
   useEffect(() => {
     const timer = setTimeout(() => {
       void (async () => {
-        const on = await ready();
+        const on = (await ready()) !== null;
         traceRef.current?.("sync_sweep_start", { enabled: on });
-        if (!on) return;
-        if (settled(await call("storage_sync_sweep", { exclude: folderNameRef.current })) === "off") setStatus("off");
+        try {
+          if (!on) return;
+          if (settled(await call("storage_sync_sweep", { exclude: folderNameRef.current })) === "off") setStatus("off");
+        } finally {
+          afterSweepRef.current?.();
+        }
       })();
     }, SWEEP_DELAY_MS);
     return () => clearTimeout(timer);
@@ -116,7 +130,7 @@ export function useStorageSync(opts: UseMeetingSyncOpts): MeetingSync {
   useEffect(() => {
     const was = prevOverRef.current;
     prevOverRef.current = meetingOver;
-    if (!was && meetingOver) runActiveFolderSync();
+    if (!was && meetingOver) runActiveFolderSync(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [meetingOver]);
 

@@ -22,6 +22,8 @@ data "azuread_domains" "tenant" {}
 
 # The Microsoft Cognitive Services API, which the AI resource accepts tokens for.
 data "azuread_service_principal" "cognitive_services" {
+  count = var.ai ? 1 : 0
+
   client_id = local.cognitive_services_app_id
 }
 
@@ -71,7 +73,7 @@ resource "azurerm_role_assignment" "resource_group_owner" {
 # center (or with `az ad group member add`).
 resource "azuread_group" "arvid" {
   display_name       = var.group_display_name
-  description        = "People who may use Arvid and its AI."
+  description        = var.ai ? "People who may use Arvid and its AI." : "People who may use Arvid."
   security_enabled   = true
   mail_enabled       = false
   assignable_to_role = false
@@ -88,17 +90,20 @@ resource "azuread_application" "arvid" {
 
   prevent_duplicate_names = true
 
-  # What the app asks the person to allow: use the AI as themselves.
-  required_resource_access {
-    resource_app_id = local.cognitive_services_app_id
+  # What the app asks the person to allow: use the AI as themselves. Only with ai.
+  dynamic "required_resource_access" {
+    for_each = data.azuread_service_principal.cognitive_services[*]
+    content {
+      resource_app_id = local.cognitive_services_app_id
 
-    resource_access {
-      id   = data.azuread_service_principal.cognitive_services.oauth2_permission_scope_ids["user_impersonation"]
-      type = "Scope"
+      resource_access {
+        id   = required_resource_access.value.oauth2_permission_scope_ids["user_impersonation"]
+        type = "Scope"
+      }
     }
   }
 
-  # Write meeting files to the company's storage as themselves.
+  # Read and write team meetings in the storage as the person.
   required_resource_access {
     resource_app_id = local.storage_app_id
 
@@ -138,8 +143,10 @@ resource "azuread_service_principal" "arvid" {
 # Admin consent for everyone: nobody sees a consent page for the AI, the storage
 # or the sign-in.
 resource "azuread_service_principal_delegated_permission_grant" "ai" {
+  count = var.ai ? 1 : 0
+
   service_principal_object_id          = azuread_service_principal.arvid.object_id
-  resource_service_principal_object_id = data.azuread_service_principal.cognitive_services.object_id
+  resource_service_principal_object_id = data.azuread_service_principal.cognitive_services[0].object_id
   claim_values                         = ["user_impersonation"]
 }
 

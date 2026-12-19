@@ -1,5 +1,5 @@
 CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
-CREATE TABLE meetings (id TEXT PRIMARY KEY, title TEXT NOT NULL, date_ms INTEGER NOT NULL, date_source TEXT NOT NULL, length_s INTEGER, ended INTEGER NOT NULL, kind TEXT NOT NULL, account INTEGER NOT NULL, photos INTEGER NOT NULL, screenshots INTEGER NOT NULL, meta_ok INTEGER NOT NULL, cut TEXT NOT NULL, topic TEXT, refs TEXT, dual INTEGER NOT NULL, fingerprint TEXT NOT NULL, indexed_at INTEGER NOT NULL);
+CREATE TABLE meetings (id TEXT PRIMARY KEY, title TEXT NOT NULL, date_ms INTEGER NOT NULL, date_source TEXT NOT NULL, length_s INTEGER, ended INTEGER NOT NULL, kind TEXT NOT NULL, account INTEGER NOT NULL, photos INTEGER NOT NULL, screenshots INTEGER NOT NULL, meta_ok INTEGER NOT NULL, cut TEXT NOT NULL, topic TEXT, refs TEXT, dual INTEGER NOT NULL, fingerprint TEXT NOT NULL, indexed_at INTEGER NOT NULL, mine INTEGER NOT NULL, recorded_by TEXT, recorded_by_name TEXT);
 CREATE TABLE people (meeting_id TEXT NOT NULL REFERENCES meetings(id), name TEXT NOT NULL, key TEXT NOT NULL, role TEXT NOT NULL, pos INTEGER NOT NULL, PRIMARY KEY (meeting_id, key));
 CREATE TABLE files (meeting_id TEXT NOT NULL REFERENCES meetings(id), name TEXT NOT NULL, size INTEGER NOT NULL, mtime_ns INTEGER NOT NULL, text TEXT NOT NULL, PRIMARY KEY (meeting_id, name));
 CREATE TABLE skipped (id TEXT PRIMARY KEY, fingerprint TEXT NOT NULL, code TEXT NOT NULL);
@@ -8,3 +8,5 @@ CREATE TABLE passages (id INTEGER PRIMARY KEY, meeting_id TEXT NOT NULL REFERENC
 CREATE INDEX passages_meeting ON passages(meeting_id);
 CREATE VIRTUAL TABLE passages_word USING fts5(title, body, content='passages', content_rowid='id', tokenize="unicode61 remove_diacritics 0", prefix='2 3');
 CREATE VIRTUAL TABLE passages_fuzzy USING fts5(title, body, content='passages', content_rowid='id', tokenize="trigram remove_diacritics 1");
+INSERT INTO passages_word(passages_word, rank) VALUES ('secure-delete', 1);
+INSERT INTO passages_fuzzy(passages_fuzzy, rank) VALUES ('secure-delete', 1);

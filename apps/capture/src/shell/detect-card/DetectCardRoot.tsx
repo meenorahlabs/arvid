@@ -8,7 +8,7 @@ import { useDetectCard } from "./useDetectCard";
 export function DetectCardRoot() {
   const s = useDetectCard();
   const [t] = useState(() => makeT(resolveInitialLocale()));
-  // Keyed by the app: a fresh card per prompt, so an open ⋯ menu never
-  // survives from one app's card to the next.
-  return <DetectCard key={s.payload?.key ?? ""} payload={s.payload} line={s.line} t={t} onRecord={s.record} onNotNow={s.notNow} onMute={s.mute} />;
+  // Keyed by the app: a fresh card per prompt, so nothing of one app's card
+  // survives into the next.
+  return <DetectCard key={s.payload?.key ?? ""} payload={s.payload} line={s.line} team={s.team} onTeam={s.pickTeam} t={t} onRecord={s.record} onNotNow={s.notNow} onMute={s.mute} />;
 }

@@ -24,6 +24,8 @@ import { shownButtons, type MyLanguages } from "../lib/myLanguages";
 import { LanguageButtons } from "./language-buttons";
 import type { PickFrom } from "../hooks/useSetupPicks";
 import { ConnectStep, StepNumber, useNeedsConnect } from "./connect-step";
+import { TeamLine } from "./team-line";
+import type { Visibility } from "@/lib/meeting-metadata";
 import { micLabel, type SetupHint } from "../lib/setupPlan";
 
 const sectionLabel =
@@ -108,8 +110,10 @@ function FromMark({ from }: { from: PickFrom | null | undefined }) {
 export function SetupBox({
   pickedWhere, dualMode, setDualMode, youPressed, theirPressed, onYour, onTheir, mine, offered,
   translateTo, setTranslateTo, arvidAccount, devices, deviceId, setDeviceId, canStart, hint, onStart,
-  whereFrom, theirFrom, title, onTitle, participants,
+  whereFrom, theirFrom, title, onTitle, participants, team,
 }: {
+  /** Who sees the meeting: the line above Start, drawn only with a value (team meetings connected). */
+  team?: { value: Visibility | null; onChange: (v: Visibility) => void };
   /** Where each preset came from; a choice made in the box is `you` and has no mark. */
   whereFrom?: PickFrom | null; theirFrom?: PickFrom | null;
   /** The meeting's name and people, from the calendar or typed; the name can be changed here. */
@@ -240,6 +244,8 @@ export function SetupBox({
         {pickedWhere && dualMode && (
           <p className="mt-4 text-xs text-muted-foreground">{t("capture.setup.headphones")}</p>
         )}
+
+        {team && <TeamLine value={team.value} onChange={team.onChange} />}
 
         <Button
           ref={startRef}

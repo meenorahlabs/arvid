@@ -7,7 +7,7 @@
 // it to `ShellServices` — visibly, in this one file — rather than reaching
 // into the shell.
 import { createContext, useContext, type ReactNode } from "react";
-import type { AccountConnectService, MeetingService, ModuleStatus, Navigate } from "./contract";
+import type { AccountConnectService, MeetingService, ModuleStatus, Navigate, SettingsSectionId } from "./contract";
 import type { Locale, Translate } from "./i18n";
 
 // The pure half of the locale service, for module code that has no React
@@ -59,7 +59,8 @@ export interface ShellServices {
   reportStatus: (status: ModuleStatus) => void;
   /** The DMG version (tauri.conf.json via getVersion()); undefined until read. */
   appVersion: string | undefined;
-  openSettings: () => void;
+  /** Opens Settings on that section. No section, or a value that is not a section (a click event), opens the one shown last. */
+  openSettings: (section?: SettingsSectionId) => void;
   locale: Locale;
   setLocale: (locale: Locale) => void;
   /** Shell copy, typed on the keys of `i18n/en.ts`. */

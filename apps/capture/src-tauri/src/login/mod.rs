@@ -19,6 +19,7 @@
 #![cfg_attr(any(not(any(target_os = "macos", target_os = "windows")), not(feature = "full")), allow(dead_code, unused_imports))]
 
 pub(crate) mod access;
+pub(crate) mod browser;
 mod commands;
 #[cfg(feature = "full")]
 mod fetch;
@@ -48,6 +49,10 @@ pub use load::start;
 pub(crate) use load::reload_under;
 // What the Arvid account's import and start read and write (`secrets` is private).
 pub(crate) use secrets::{delete_account, read_account, write_account, StoredAccount};
+// What the team sign-in keeps in its own item.
+pub(crate) use secrets::{delete_team, read_team, write_team, StoredLogin};
+#[cfg(test)]
+pub(crate) use secrets::{ACCOUNT, ACCOUNT_ARVID, ACCOUNT_DIRECT, ACCOUNT_MICROSOFT, ACCOUNT_SERVER_MICROSOFT, TEAM_ACCOUNT};
 // What the AI seam asks of the sign-in: a Vertex token, the scope-failure mark, and the row's status.
 pub(crate) use access::{access_token, mark_needs_sign_in, AccessDenied, Issued};
 #[cfg(feature = "full")]
@@ -136,11 +141,13 @@ pub struct LoginState {
     pub(crate) access_gate: access::Gate,
     /// Every keychain write and delete of the login item, one at a time (`gate.rs`). Std lock: never held across an `.await`.
     pub(crate) secrets_gate: Mutex<()>,
+    /// One browser sign-in at a time, across the AI sign-in and the team sign-in (`browser.rs`).
+    pub(crate) browser: browser::BrowserSlot,
 }
 
 impl LoginState {
     pub fn new() -> Self {
-        Self { inner: Mutex::new(LoginInner::default()), cancel: AtomicBool::new(false), access_gate: access::Gate::default(), secrets_gate: Mutex::new(()) }
+        Self { inner: Mutex::new(LoginInner::default()), cancel: AtomicBool::new(false), access_gate: access::Gate::default(), secrets_gate: Mutex::new(()), browser: browser::BrowserSlot::default() }
     }
 }
 

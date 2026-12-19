@@ -14,7 +14,7 @@
 // with core's own createRelayEvent, so the create goes through the tap. Run
 // only by vitest.open.config.ts.
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, cleanup, act, fireEvent, waitFor } from "@testing-library/react";
+import { render, screen, cleanup, act, fireEvent, waitFor, within } from "@testing-library/react";
 
 const SERVER = "https://gw.example.test";
 const KEY = "arvid_ck_test";
@@ -174,6 +174,9 @@ describe("a meeting paid for by another account (open build)", () => {
   it("\"Paid by Kari Nordmann · 2,170 credits left · about 217 min\", no Top up; the create itself is today's", async () => {
     await startMeeting({ ...CREDITS, payer: NAME });
     expect(screen.getByText("Paid by Kari Nordmann · 2,170 credits left · about 217 min")).toBeTruthy();
+    const part = document.querySelector<HTMLElement>('[data-slot="session-part"]')!;
+    expect(within(part).getByText("Paid by Kari Nordmann · 2,170 credits left · about 217 min"), "on the top bar's second line").toBeTruthy();
+    expect(document.querySelector('[data-slot="live-bar"]'), "the row above the images holds nothing else, so it is not drawn").toBeNull();
     expect(screen.queryByRole("button", { name: "Top up" })).toBeNull();
     expect(JSON.parse(fakes.creates[0])).not.toHaveProperty("credits");
   });

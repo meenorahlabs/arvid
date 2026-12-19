@@ -8,6 +8,8 @@ import { MicIcon } from "lucide-react";
 import type { ModuleDefinition } from "@/shell/contract";
 import { CaptureSession } from "./activity/CaptureSession";
 import { CaptureView } from "./views/CaptureView";
+import { CaptureStripPart } from "./views/strip-part";
+import { CaptureSettingsSection } from "./views/settings-section";
 import { AddFileAction } from "./views/add-button";
 import { CurrentMeetingCard, LastMeetingCard, ProcessingCard } from "./views/home-cards";
 import { cardIsOnlineCall } from "./hooks/useCardLine";
@@ -19,6 +21,8 @@ export const capture: ModuleDefinition = {
   icon: MicIcon,
   View: CaptureView,
   Activity: CaptureSession,
+  strip: { Component: CaptureStripPart },
+  settings: { Section: CaptureSettingsSection, section: "meetings" },
   home: {
     // Opens the setup box on the live view; it does NOT start a meeting — the
     // box's "Start recording" does, after one look at where the meeting is and

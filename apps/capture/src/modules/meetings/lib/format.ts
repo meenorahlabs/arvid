@@ -14,6 +14,14 @@ export function indexTime(ms: number): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
+/** `HH:MM` when `ms` is on `now`'s local day, else `indexTime(ms)`. */
+export function updatedTime(ms: number, now: number): string {
+  const d = new Date(ms);
+  const n = new Date(now);
+  const today = d.getFullYear() === n.getFullYear() && d.getMonth() === n.getMonth() && d.getDate() === n.getDate();
+  return today ? `${pad(d.getHours())}:${pad(d.getMinutes())}` : indexTime(ms);
+}
+
 export function formatDate(ms: number, locale: Locale, timeZone?: string): string {
   return new Intl.DateTimeFormat(tag(locale), {
     day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone,

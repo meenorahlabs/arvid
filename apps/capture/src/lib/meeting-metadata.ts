@@ -59,11 +59,15 @@ export interface MeetingMetadata {
   owner?: MeetingOwner;
   /** Which computer recorded it (a random id this install made). */
   deviceId?: string;
-  /** Always "private" when written; the writers set it, the serializer adds no default. */
-  visibility?: "private";
+  /** "team" when the live meeting was shared with the team's storage, "private" for every other meeting and writer;
+   *  the writers set it, the serializer adds no default. */
+  visibility?: Visibility;
   /** What made the transcript, summary and pictures. */
   madeWith?: MadeWith;
 }
+
+/** Who may see a meeting: "team" is shared with the team's storage, "private" stays with the owner. */
+export type Visibility = "team" | "private";
 
 export type OwnerKind = "google" | "microsoft" | "arvid-account";
 
@@ -229,7 +233,7 @@ export function metadataToJson(meta: MeetingMetadata): string {
   const owner = ownerForJson(meta.owner);
   if (owner) out.owner = owner;
   if (isText(meta.deviceId)) out.deviceId = meta.deviceId;
-  if (meta.visibility === "private") out.visibility = "private";
+  if (meta.visibility === "team" || meta.visibility === "private") out.visibility = meta.visibility;
   const madeWith = madeWithForJson(meta.madeWith);
   if (madeWith) out.madeWith = madeWith;
   return JSON.stringify(out, null, 2) + "\n";

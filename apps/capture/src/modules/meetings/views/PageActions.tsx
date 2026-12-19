@@ -10,7 +10,8 @@ const ITEM =
 export function PageActions({ onRename, onOpenFolder, trigger }: {
   /** Absent where the page cannot rename. */
   onRename?: () => void;
-  onOpenFolder: () => void;
+  /** Absent where the page must not open the folder. */
+  onOpenFolder?: () => void;
   trigger: RefObject<HTMLButtonElement | null>;
 }) {
   const { t } = useShell();
@@ -25,6 +26,7 @@ export function PageActions({ onRename, onOpenFolder, trigger }: {
     return () => { document.removeEventListener("pointerdown", away); document.removeEventListener("keydown", key); };
   }, [open, trigger]);
   const choose = (act: () => void) => () => { setOpen(false); act(); };
+  if (!onRename && !onOpenFolder) return null;
   return (
     <div ref={box} className="relative shrink-0">
       <button
@@ -45,9 +47,11 @@ export function PageActions({ onRename, onOpenFolder, trigger }: {
               {t("meetings.rename.button")}
             </button>
           )}
-          <button type="button" role="menuitem" onClick={choose(onOpenFolder)} className={ITEM}>
-            {t("meetings.page.openFolder")}
-          </button>
+          {onOpenFolder && (
+            <button type="button" role="menuitem" onClick={choose(onOpenFolder)} className={ITEM}>
+              {t("meetings.page.openFolder")}
+            </button>
+          )}
         </div>
       )}
     </div>

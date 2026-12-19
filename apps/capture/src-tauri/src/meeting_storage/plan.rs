@@ -57,6 +57,73 @@ pub(crate) fn has_mark(meeting_json: &str, mark: &str) -> bool {
     serde_json::from_str::<Value>(meeting_json).ok().is_some_and(|v| v["recordedBy"].as_str() == Some(mark))
 }
 
+/// Whether the meeting is the team's to send: the whole text is one JSON object with exactly one top-level member
+/// whose key (decoded) is `visibility`, and that member's raw value text is exactly `"team"`. Anything else, a damaged
+/// file included, stays on this computer.
+pub(crate) fn shared_with_team(meeting_json: &str) -> bool {
+    visibility_is(meeting_json, "\"team\"")
+}
+
+/// Whether the meeting is kept private: the same reading as `shared_with_team`, with the raw value `"private"`.
+pub(crate) fn kept_private(meeting_json: &str) -> bool {
+    visibility_is(meeting_json, "\"private\"")
+}
+
+fn visibility_is(meeting_json: &str, raw_value: &str) -> bool {
+    if !matches!(serde_json::from_str::<Value>(meeting_json), Ok(Value::Object(_))) {
+        return false;
+    }
+    // The text is one valid object, so the members can be read off it in order; a map would keep only the last of two
+    // equal keys.
+    let mut values = top_level_members(meeting_json).into_iter().filter(|(key, _)| key == "visibility");
+    matches!((values.next(), values.next()), (Some((_, raw)), None) if raw == raw_value)
+}
+
+/// The `(decoded key, raw value text)` of each top-level member of a text that is already known to be one JSON object.
+fn top_level_members(text: &str) -> Vec<(String, &str)> {
+    let b = text.as_bytes();
+    let skip_ws = |mut i: usize| {
+        while i < b.len() && matches!(b[i], b' ' | b'\t' | b'\n' | b'\r') {
+            i += 1;
+        }
+        i
+    };
+    // The end (exclusive) of the string that starts at `i`.
+    let string_end = |mut i: usize| {
+        i += 1;
+        while i < b.len() && b[i] != b'"' {
+            i += if b[i] == b'\\' { 2 } else { 1 };
+        }
+        i + 1
+    };
+    let mut out = Vec::new();
+    let mut i = skip_ws(1);
+    while i < b.len() && b[i] == b'"' {
+        let key_end = string_end(i);
+        let Ok(key) = serde_json::from_str::<String>(&text[i..key_end]) else { break };
+        i = skip_ws(skip_ws(key_end) + 1);
+        let start = i;
+        let mut depth = 0usize;
+        while i < b.len() {
+            match b[i] {
+                b'"' => i = string_end(i) - 1,
+                b'{' | b'[' => depth += 1,
+                b'}' | b']' if depth == 0 => break,
+                b'}' | b']' => depth -= 1,
+                b',' if depth == 0 => break,
+                _ => {}
+            }
+            i += 1;
+        }
+        out.push((key, text[start..i].trim_end()));
+        i = skip_ws(i);
+        if i < b.len() && b[i] == b',' {
+            i = skip_ws(i + 1);
+        }
+    }
+    out
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Uploaded {
@@ -72,9 +139,49 @@ pub(crate) struct Marker {
     /// never sent, so its marker blob goes up once.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sent: Option<String>,
+    /// Who sent the files: the team sign-in. Not part of `digest`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by: Option<By>,
+    /// Where the files went. A marker with files and no place was written by an older Arvid.
+    #[serde(rename = "where", default, skip_serializing_if = "Option::is_none")]
+    pub place: Option<Place>,
+}
+
+/// The team sign-in a meeting was sent under.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct By {
+    pub email: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+}
+
+/// The storage a meeting was sent to, and the name it was sent under.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct Place {
+    pub account: String,
+    pub container: String,
+    pub sent_under: String,
+}
+
+/// What a marker says about where the meeting was sent.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Sent {
+    Nothing,
+    To(Place),
+    Unknown,
 }
 
 impl Marker {
+    /// Where the files went: nothing sent, a known place, or files sent somewhere unrecorded.
+    pub(crate) fn sent_to(&self) -> Sent {
+        match (&self.place, self.files.is_empty()) {
+            (_, true) => Sent::Nothing,
+            (Some(p), false) => Sent::To(p.clone()),
+            (None, false) => Sent::Unknown,
+        }
+    }
+
     /// The digest of the files list as it is now (md5 of its JSON, base64).
     pub(crate) fn digest(&self) -> String {
         use base64::Engine;
@@ -161,7 +268,7 @@ mod tests {
     }
 
     fn marker_with(files: &[(&str, &str)]) -> Marker {
-        Marker { files: files.iter().map(|(n, m)| (n.to_string(), Uploaded { md5_b64: m.to_string(), uploaded_at: "2026-01-01T10:00:00Z".into() })).collect(), sent: None }
+        Marker { files: files.iter().map(|(n, m)| (n.to_string(), Uploaded { md5_b64: m.to_string(), uploaded_at: "2026-01-01T10:00:00Z".into() })).collect(), sent: None, ..Marker::default() }
     }
 
     fn listing(v: &[(&str, &str)]) -> Vec<(String, String)> {
@@ -234,5 +341,124 @@ mod tests {
         assert!(text.contains("md5B64") && text.contains("uploadedAt"));
         assert_eq!(serde_json::from_str::<Marker>(&text).unwrap(), m);
         assert_eq!(serde_json::from_str::<Marker>("{}").unwrap(), Marker::default());
+    }
+
+    /// The gate: only a meeting whose `meeting.json` says exactly `"visibility": "team"`, once, at the top, goes up.
+    /// Anything else, a damaged file included, stays on this computer.
+    #[test]
+    fn the_gate_sends_only_one_exact_team_member() {
+        let base = r#""recordedBy":"arvid-open","startedAt":"2026-11-20T10:15:00Z""#;
+        let with = |v: &str| format!("{{{base},{v}}}");
+        assert!(shared_with_team(&with(r#""visibility":"team""#)));
+        assert!(shared_with_team(&format!("{{\n  \"visibility\" : \"team\",\n  {base}\n}}\n")), "spacing and order do not matter");
+        assert!(shared_with_team(&with("\"visibilit\\u0079\":\"team\"")), "the key is compared decoded");
+        let refused = [
+            ("missing", format!("{{{base}}}")),
+            ("private", with(r#""visibility":"private""#)),
+            ("another case", with(r#""visibility":"Team""#)),
+            ("a space inside", with(r#""visibility":" team""#)),
+            ("null", with(r#""visibility":null"#)),
+            ("true", with(r#""visibility":true"#)),
+            ("a number", with(r#""visibility":1"#)),
+            ("an object", with(r#""visibility":{"team":true}"#)),
+            ("a list", with(r#""visibility":["team"]"#)),
+            ("an escape in the value", with("\"visibility\":\"te\\u0061m\"")),
+            ("two members", with(r#""visibility":"team","visibility":"private""#)),
+            ("the same member twice", with(r#""visibility":"team","visibility":"team""#)),
+            ("a second key that decodes the same", with("\"visibilit\\u0079\":\"private\",\"visibility\":\"team\"")),
+            ("nested only", with(r#""calendarEvent":{"visibility":"team"}"#)),
+            ("damaged", format!("{{{base},\"visibility\":\"team\"")),
+            ("text after the object", format!("{} x", with(r#""visibility":"team""#))),
+            ("not an object", r#"["visibility","team"]"#.to_string()),
+            ("empty", String::new()),
+        ];
+        for (why, text) in refused {
+            assert!(!shared_with_team(&text), "{why}: {text}");
+        }
+    }
+
+    /// Each member is read in its own place: a `visibility` inside a nested object, a list or a text never counts, a
+    /// quote, a comma or a brace inside a text does not move the reading, and a file that does not start as an object
+    /// stays on this computer.
+    #[test]
+    fn the_gate_reads_each_member_in_its_own_place() {
+        let base = r#""recordedBy":"arvid-open""#;
+        let team = r#""visibility":"team""#;
+        let sent = [
+            ("a quote and a comma inside a text before it", format!(r#"{{{base},"title":"say \"hi\", then go",{team}}}"#)),
+            ("a key with a quote in it before it", format!(r#"{{"a\"b":1,{base},{team}}}"#)),
+            ("braces inside a text before it", format!(r#"{{{base},"title":"}}]{{[",{team}}}"#)),
+            ("a nested object and list before it", format!(r#"{{{base},"calendarEvent":{{"a":1,"b":[2,{{"c":3}}]}},{team}}}"#)),
+            ("a long text before it", format!(r#"{{{base},"notes":"{}",{team}}}"#, "x".repeat(1 << 20))),
+        ];
+        for (why, text) in sent {
+            assert!(shared_with_team(&text), "{why}");
+        }
+        let kept = [
+            ("in a nested object after another member", format!(r#"{{{base},"calendarEvent":{{"title":"x",{team}}}}}"#)),
+            ("in a list of objects", format!(r#"{{{base},"people":[{{"name":"Kari Nordmann"}},{{{team}}}]}}"#)),
+            ("inside a text", format!(r#"{{{base},"title":"x\",\"visibility\":\"team"}}"#)),
+            ("inside a text, the real member private", format!(r#"{{{base},"title":"\",\"visibility\":\"team\",\"x","visibility":"private"}}"#)),
+            ("a byte order mark first", format!("\u{feff}{{{base},{team}}}")),
+        ];
+        for (why, text) in kept {
+            assert!(!shared_with_team(&text), "{why}");
+        }
+    }
+
+    fn kari_here() -> Place {
+        Place { account: "acmearvidmeetings".into(), container: "meetings".into(), sent_under: "kari@example.com".into() }
+    }
+
+    #[test]
+    fn the_marker_says_who_sent_it_and_where_and_an_older_one_reads_without() {
+        let mut m = marker_with(&[("notes.txt", "B1")]);
+        m.by = Some(By { email: "kari@example.com".into(), name: Some("Kari Nordmann".into()) });
+        m.place = Some(kari_here());
+        let v = serde_json::to_value(&m).unwrap();
+        assert_eq!(v["by"], serde_json::json!({ "email": "kari@example.com", "name": "Kari Nordmann" }));
+        assert_eq!(v["where"], serde_json::json!({ "account": "acmearvidmeetings", "container": "meetings", "sentUnder": "kari@example.com" }));
+        assert_eq!(serde_json::from_value::<Marker>(v).unwrap(), m);
+        let old: Marker = serde_json::from_str(r#"{"files":{"notes.txt":{"md5B64":"B1","uploadedAt":"x"}}}"#).unwrap();
+        assert_eq!((old.by, old.place), (None, None));
+        let digest = m.digest();
+        m.by = None;
+        m.place = None;
+        assert_eq!(m.digest(), digest, "who and where are not part of what was sent");
+        let empty = serde_json::to_string(&Marker::default()).unwrap();
+        assert!(!empty.contains("where") && !empty.contains("by"), "{empty}");
+    }
+
+    #[test]
+    fn what_a_marker_says_about_where_the_meeting_was_sent() {
+        assert_eq!(Marker::default().sent_to(), Sent::Nothing);
+        let mut m = Marker { place: Some(kari_here()), ..Marker::default() };
+        assert_eq!(m.sent_to(), Sent::Nothing, "a place and no file sent is nothing sent");
+        m.files = marker_with(&[("notes.txt", "B1")]).files;
+        assert_eq!(m.sent_to(), Sent::To(kari_here()));
+        m.place = None;
+        assert_eq!(m.sent_to(), Sent::Unknown, "files and no place: sent by an older Arvid, somewhere");
+    }
+
+    #[test]
+    fn kept_private_is_one_exact_private_member() {
+        let base = r#""recordedBy":"arvid-open""#;
+        let with = |v: &str| format!("{{{base},{v}}}");
+        assert!(kept_private(&with(r#""visibility":"private""#)));
+        assert!(kept_private(&format!("{{\n  \"visibility\" : \"private\",\n  {base}\n}}\n")));
+        assert!(kept_private(&with("\"visibilit\\u0079\":\"private\"")), "the key is compared decoded");
+        for (why, text) in [
+            ("missing", format!("{{{base}}}")),
+            ("team", with(r#""visibility":"team""#)),
+            ("another case", with(r#""visibility":"Private""#)),
+            ("an escape in the value", with("\"visibility\":\"priv\\u0061te\"")),
+            ("a second key that decodes the same", with("\"visibilit\\u0079\":\"private\",\"visibility\":\"private\"")),
+            ("two members", with(r#""visibility":"private","visibility":"private""#)),
+            ("nested only", with(r#""calendarEvent":{"visibility":"private"}"#)),
+            ("damaged", format!("{{{base},\"visibility\":\"private\"")),
+            ("empty", String::new()),
+        ] {
+            assert!(!kept_private(&text), "{why}: {text}");
+        }
     }
 }

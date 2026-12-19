@@ -2,7 +2,7 @@ use arvid_index::args::Mode;
 
 fn main() {
     let Some(mode) = arvid_index::args::parse_mode(std::env::args_os().skip(1)) else {
-        eprintln!("arvid-index: usage: arvid-index --events <folder> --index <folder>/<index file> [--logs <folder> --arvid-version <version>], or arvid-index mcp [--index <folder>/<index file>], or arvid-index check <folder>");
+        eprintln!("arvid-index: usage: arvid-index --events <folder> --index <folder>/<index file> [--logs <folder> --arvid-version <version>] [--team <folder>], or arvid-index mcp [--index <folder>/<index file>], or arvid-index check <folder>");
         std::process::exit(2);
     };
     let code = match mode {

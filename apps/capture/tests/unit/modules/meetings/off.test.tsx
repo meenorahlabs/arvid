@@ -80,6 +80,7 @@ describe("the Meetings screen while indexing is off", () => {
     await mount(openSettings);
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Open Settings" })); });
     expect(openSettings).toHaveBeenCalledTimes(1);
+    expect(openSettings).toHaveBeenCalledWith("meetings");
   });
 
   it("a scan answering off while the screen is shown leads there, and the scans stop", async () => {

@@ -12,7 +12,7 @@
 // EventSource, as account-session.open-test.tsx. Run only by
 // vitest.open.config.ts.
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, cleanup, act, fireEvent, waitFor } from "@testing-library/react";
+import { render, screen, cleanup, act, fireEvent, waitFor, within } from "@testing-library/react";
 
 const SERVER = "https://gw.example.test";
 const KEY = "arvid_ck_test";
@@ -172,6 +172,11 @@ describe("an Arvid account meeting on credits (open build)", () => {
     await startMeeting({ credits: CREDITS });
     expect(screen.getByText("2,170 credits left · about 217 min")).toBeTruthy();
     expect(screen.queryByText(/minutes? ·|photos? left|min left/)).toBeNull();
+    const part = document.querySelector<HTMLElement>('[data-slot="session-part"]')!;
+    expect(within(part).getByText("2,170 credits left · about 217 min"), "on the top bar's second line").toBeTruthy();
+    expect(document.querySelector('[data-slot="live-bar"]'), "the row above the images holds nothing else, so it is not drawn").toBeNull();
+    expect(screen.queryByRole("button", { name: "Live" }), "one tab is no choice").toBeNull();
+    expect(document.querySelector('[data-slot="capture-header"]'), "during a meeting the header row is drawn only with its tabs").toBeNull();
   });
 
   it("the minutes gone and each described photo take their credits; a raise gives them back", async () => {

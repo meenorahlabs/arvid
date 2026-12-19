@@ -7,7 +7,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { HOME_LATEST, HomeCard } from "@/modules/meetings/views/HomeCard";
-import { MeetingsHomeCard } from "@/modules/meetings/views/MeetingsView";
+import { MeetingsHomeCard, MeetingsTeamHomeCard } from "@/modules/meetings/views/MeetingsView";
 import { meetings } from "@/modules/meetings";
 import { capture } from "@/modules/capture";
 import { CAPTURE_ROOT, EVENTS_DIR } from "@/modules/capture/storage";
@@ -76,6 +76,7 @@ describe("Home's Meetings card", () => {
     expect(within(card()).queryByRole("searchbox")).toBeNull();
     fireEvent.click(within(card()).getByRole("button", { name: "Open Settings" }));
     expect(openSettings).toHaveBeenCalledTimes(1);
+    expect(openSettings).toHaveBeenCalledWith("meetings");
   });
 
   it("with no meeting yet: says so and where they will land, with no search box", async () => {
@@ -132,8 +133,9 @@ describe("Home's Meetings card", () => {
 
 describe("who declares it", () => {
   it("the Meetings module puts the card on Home, over the real client", () => {
-    expect(meetings.home?.cards?.map((c) => c.id)).toEqual(["recent"]);
+    expect(meetings.home?.cards?.map((c) => c.id)).toEqual(["recent", "team"]);
     expect(meetings.home?.cards?.[0].Component).toBe(MeetingsHomeCard);
+    expect(meetings.home?.cards?.[1].Component, "the team's card comes after Recent meetings, apart from it").toBe(MeetingsTeamHomeCard);
     expect(meetings.home?.primaryAction).toBeUndefined();
   });
 

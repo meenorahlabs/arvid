@@ -11,6 +11,7 @@ import { cn } from "@arvid/core/lib/utils";
  *  14m38s looking like it was recording). Amber says in-progress-but-not-yet.
  *  The rule used to live in Capture's header, visible only on its own route;
  *  now the badge is visible from every route, so it matters more, not less.
+ *  The colours are chosen to be readable at 12 px.
  *  `data-tone` is what the tests pin. */
 export function StatusBadge({
   pending = false,
@@ -27,7 +28,7 @@ export function StatusBadge({
       data-tone={pending ? "pending" : "active"}
       className={cn(
         "rounded px-2 py-0.5 text-xs",
-        pending ? "bg-amber-500/15 text-amber-700" : "bg-destructive/15 text-destructive",
+        pending ? "bg-amber-500/15 text-amber-800" : "bg-[#F6D9D2] text-[#8A2A1A]",
         className,
       )}
     >

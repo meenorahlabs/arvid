@@ -6,6 +6,9 @@
 /// The key of the switch for the assistant's notes.
 pub const ASSISTANT_NOTES: &str = "ASSISTANT_NOTES";
 
+/// The key of the switch for team meetings.
+pub const TEAM_MEETINGS: &str = "TEAM_MEETINGS";
+
 /// Arvid Staging's settings.
 pub const STAGING: &str = include_str!("../../settings/staging.settings");
 /// Production Arvid's settings.

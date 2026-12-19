@@ -50,10 +50,13 @@ import { SHELL_WINDOWS } from "@/shell/windows";
 //   is its only importer.
 const FORBIDDEN =
   /^@arvid\/core(\/hooks(\/|$)|$)|^@arvid\/core\/lib\/(assist-api|sync-api|relay-events|batch-jobs)(\.ts)?$|^@tauri-apps\/plugin-|^@tauri-apps\/api\/(core|window|webviewWindow)/;
-// `lib/meetingStamp` is main's alone: the file invokes `meeting_stamp_get`.
+// `lib/meetingStamp` and `lib/teamView` are main's alone: the files invoke `meeting_stamp_get` and `team_status_get`;
+// the meeting-detected card learns the Team / Private choice only from main's answer.
 // `modules/meetings` joined with the meetings index: the whole module is main's (its client invokes the seven index
 // commands, which Rust refuses to any other window), so a window's file importing any part of it is banned.
-const FORBIDDEN_LOCAL = /^modules\/[^/]+\/(activity|hooks)(\/|$)|^modules\/meetings(\/|$)|^lib\/meetingStamp$|^shell\/(update|calendar|login|permissions|Shell|registry)(\.tsx?)?(\/|$)/;
+// `lib/openInCommands` and `lib/openInPick` are main's too: the first names `assistant_links_get` and `assistant_open`,
+// the second keeps the remembered pick, which the panel learns only from main's snapshot (`assistantChosen`).
+const FORBIDDEN_LOCAL = /^modules\/[^/]+\/(activity|hooks)(\/|$)|^modules\/meetings(\/|$)|^lib\/(meetingStamp|teamView|openInCommands|openInPick)$|^shell\/(update|calendar|login|permissions|team|Shell|registry)(\.tsx?)?(\/|$)/;
 
 const SRC = fileURLToPath(new URL("../../../src", import.meta.url));
 
@@ -204,6 +207,13 @@ describe("secondary-window import guard", () => {
     ["shell/detect-card/DetectCard.tsx", "@/lib/meetingStamp.ts", true],
     // the serializer's types stay allowed
     ["modules/capture/panel/PanelView.tsx", "@/lib/meeting-metadata", false],
+    // "Open in…": the commands and the remembered pick are main's; the shared pure parts and the view stay allowed
+    ["modules/capture/panel/PanelView.tsx", "@/lib/openInCommands", true],
+    ["modules/capture/panel/PanelView.tsx", "../../../lib/openInCommands", true],
+    ["modules/capture/panel/usePanelSnapshot.ts", "@/lib/openInPick", true],
+    ["shell/detect-card/DetectCard.tsx", "@/lib/openInPick.ts", true],
+    ["modules/capture/panel/PanelView.tsx", "@/lib/assistantLink", false],
+    ["modules/capture/panel/PanelView.tsx", "@/components/blocks/open-in-menu", false],
     // allowed
     ["modules/capture/panel/PanelView.tsx", "react", false],
     ["modules/capture/panel/usePanelSnapshot.ts", "@tauri-apps/api/event", false],
@@ -247,5 +257,77 @@ describe("secondary-window import guard", () => {
         expect(NAMES.test(fs.readFileSync(file, "utf8")), `src/${srcRelative(file)} names an index command`).toBe(false);
       }
     }
+  });
+
+  // "Open in…": Rust lists and opens an assistant for the main window only, and the panel only names a key to main.
+  // So no file a window's bundle is built from names the two commands, read through every local file a window's own
+  // files import, at any depth: a name in a shared view or lib the panel pulls in is caught too, and so is an import
+  // nothing uses, which the build's chunk grep cannot see. The commands file names both, or the scan proves nothing.
+  it("no file a window's bundle is built from, at any depth, names the assistant commands, and main's commands file does", () => {
+    const NAMES = /\bassistant_(open|links_get|notes_read)\b/;
+    const fileOf = (rel: string): string | null => {
+      for (const end of [".ts", ".tsx", "/index.ts", "/index.tsx", ""]) {
+        const f = path.join(SRC, rel + end);
+        if (fs.existsSync(f) && fs.statSync(f).isFile()) return f;
+      }
+      return null;
+    };
+    for (const w of WINDOWS) {
+      const own = collectSources(w.dir);
+      const seen = new Set<string>();
+      const todo = [...own];
+      while (todo.length > 0) {
+        const file = todo.pop()!;
+        if (seen.has(file)) continue;
+        seen.add(file);
+        const source = fs.readFileSync(file, "utf8");
+        expect(NAMES.test(source), `src/${srcRelative(file)}, in window "${w.label}", names an assistant command`).toBe(false);
+        for (const spec of importSpecifiers(source)) {
+          const local = resolveLocal(srcRelative(file), spec);
+          const next = local === null ? null : fileOf(local);
+          if (next !== null) todo.push(next);
+        }
+      }
+      expect(seen.size, `window "${w.label}" reaches no file beyond its own`).toBeGreaterThan(own.length);
+    }
+    const commands = fs.readFileSync(path.join(SRC, "lib/openInCommands.ts"), "utf8");
+    expect(commands).toContain('"assistant_links_get"');
+    expect(commands).toContain('"assistant_open"');
+  });
+
+  // "Open in…"'s two commands are named in one webview file, lib/openInCommands.ts, which both places that offer it
+  // take: Capture's hook, and Meetings' view, which hands the commands to the screen (and so to a meeting's page) as
+  // the prop openIn; a view that imports the file and hands nothing in shows no button in the app.
+  it("exactly one webview file names assistant_links_get and assistant_open, and Capture's hook and Meetings' view import it", () => {
+    const named: string[] = [];
+    const walk = (dir: string) => {
+      for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+        const p = path.join(dir, e.name);
+        if (e.isDirectory()) walk(p);
+        else if (/\.(ts|tsx)$/.test(e.name) && /\bassistant_(open|links_get)\b/.test(fs.readFileSync(p, "utf8"))) named.push(srcRelative(p));
+      }
+    };
+    walk(SRC);
+    expect(named).toEqual(["lib/openInCommands.ts"]);
+    for (const user of ["modules/capture/hooks/useOpenInLinks.ts", "modules/meetings/views/MeetingsView.tsx"]) {
+      const targets = importSpecifiers(fs.readFileSync(path.join(SRC, user), "utf8")).map((s) => resolveLocal(user, s));
+      expect(targets, user).toContain("lib/openInCommands");
+    }
+    expect(fs.readFileSync(path.join(SRC, "modules/meetings/views/MeetingsView.tsx"), "utf8"), "MeetingsView hands the commands in").toMatch(/openIn=\{openInCommands\}/);
+  });
+
+  // The assistant notes' read is main's alone as well: exactly one webview file names it, the live-notes hook, and
+  // the walk above holds that no secondary window reaches it. The panel gets the notes only in the snapshot.
+  it("only main's live-notes hook names the read command for the assistant notes", () => {
+    const named: string[] = [];
+    const walk = (dir: string) => {
+      for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+        const p = path.join(dir, e.name);
+        if (e.isDirectory()) walk(p);
+        else if (/\.(ts|tsx)$/.test(e.name) && fs.readFileSync(p, "utf8").includes("assistant_notes_read")) named.push(srcRelative(p));
+      }
+    };
+    walk(SRC);
+    expect(named).toEqual(["modules/capture/hooks/useLiveNotes.ts"]);
   });
 });

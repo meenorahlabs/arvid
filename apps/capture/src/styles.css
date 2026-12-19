@@ -123,14 +123,14 @@ body {
 
   --radius: 0.25rem; /* tighter — analog hardware feel */
 
-  --sidebar: oklch(0.975 0.006 75);
-  --sidebar-foreground: oklch(0.22 0.012 60);
-  --sidebar-primary: oklch(0.72 0.16 65);
-  --sidebar-primary-foreground: oklch(0.24 0.03 60);
-  --sidebar-accent: oklch(0.935 0.007 75);
-  --sidebar-accent-foreground: oklch(0.28 0.012 60);
-  --sidebar-border: oklch(0.89 0.006 75);
-  --sidebar-ring: oklch(0.72 0.16 65);
+  --sidebar: #FFFFFF;
+  --sidebar-foreground: #3A3832;
+  --sidebar-primary: #314753;
+  --sidebar-primary-foreground: #F0EDDF;
+  --sidebar-accent: #E4EBEF;
+  --sidebar-accent-foreground: #1F3440;
+  --sidebar-border: #E4DFD2;
+  --sidebar-ring: #314753;
 }
 
 @layer base {

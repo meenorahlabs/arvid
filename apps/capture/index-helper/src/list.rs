@@ -17,9 +17,19 @@ fn bad(reason: &str) -> ParamError {
 pub const LIST_LIMIT_DEFAULT: u32 = 100;
 pub const LIST_LIMIT_MAX: u32 = 500;
 
+/// Whose meetings a list or a search holds: the person's own, the team's, or both. A missing filter is `Mine`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Whose {
+    #[default]
+    Mine,
+    Team,
+    All,
+}
+
 /// The filters of the list and of the search; every one is optional.
 #[derive(Debug, Clone, Default)]
 pub struct Filters {
+    whose: Whose,
     from: Option<i64>,
     to: Option<i64>,
     min_length: Option<i64>,
@@ -55,6 +65,14 @@ impl Filters {
                     Some(k @ ("live" | "upload" | "link")) => f.kind = Some(k.to_string()),
                     _ => return Err(bad("kind must be live, upload or link")),
                 },
+                "whose" => {
+                    f.whose = match x.as_str() {
+                        Some("mine") => Whose::Mine,
+                        Some("team") => Whose::Team,
+                        Some("all") => Whose::All,
+                        _ => return Err(bad("whose must be mine, team or all")),
+                    }
+                }
                 _ => return Err(bad("unknown filter")),
             }
         }
@@ -90,6 +108,11 @@ impl Filters {
         if let Some(kind) = &self.kind {
             conditions.push("m.kind = ?".to_string());
             values.push(Sql::Text(kind.clone()));
+        }
+        match self.whose {
+            Whose::Mine => conditions.push("m.mine = 1".to_string()),
+            Whose::Team => conditions.push("m.mine = 0".to_string()),
+            Whose::All => {}
         }
         if conditions.is_empty() {
             conditions.push("1 = 1".to_string());
@@ -146,13 +169,15 @@ impl ListQuery {
 
 /// One meeting as the list and every hit show it.
 pub fn meeting_row(conn: &Connection, id: &str) -> rusqlite::Result<Value> {
-    let sql = "SELECT title, date_ms, date_source, length_s, ended, kind, account, photos, screenshots, meta_ok, topic FROM meetings WHERE id = ?1";
+    let sql = "SELECT title, date_ms, date_source, length_s, ended, kind, account, photos, screenshots, meta_ok, topic, mine, recorded_by, recorded_by_name FROM meetings WHERE id = ?1";
     let mut row = conn.query_row(sql, [id], |r| {
         Ok(json!({
             "id": id, "title": r.get::<_, String>(0)?, "date": r.get::<_, i64>(1)?, "date_source": r.get::<_, String>(2)?,
             "length_s": r.get::<_, Option<i64>>(3)?, "ended": r.get::<_, bool>(4)?, "kind": r.get::<_, String>(5)?,
             "account": r.get::<_, bool>(6)?, "photos": r.get::<_, i64>(7)?, "screenshots": r.get::<_, i64>(8)?,
-            "meta_ok": r.get::<_, bool>(9)?, "topic": r.get::<_, Option<String>>(10)?
+            "meta_ok": r.get::<_, bool>(9)?, "topic": r.get::<_, Option<String>>(10)?,
+            "mine": r.get::<_, bool>(11)?, "recorded_by": r.get::<_, Option<String>>(12)?,
+            "recorded_by_name": r.get::<_, Option<String>>(13)?
         }))
     })?;
     let mut stmt = conn.prepare("SELECT name FROM people WHERE meeting_id = ?1 ORDER BY pos")?;

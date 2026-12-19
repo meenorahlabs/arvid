@@ -32,7 +32,6 @@ export function LoginSection({ view, t, onSignIn, onCancel, onSignOut, onCheck, 
   const otherSetup = <SetupImport t={t} variant="link" onCheck={onCheck} onSave={onSave} />;
   return (
     <div className="space-y-2 border-t border-border/70 pt-4">
-      <p className="text-xs font-medium text-muted-foreground">{t("shell.settings.loginTitle")}</p>
       {!view.supported ? (
         <p className="text-xs text-muted-foreground">{t("shell.settings.loginUnsupported")}</p>
       ) : account ? (

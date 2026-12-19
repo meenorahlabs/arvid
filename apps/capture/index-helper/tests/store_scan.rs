@@ -79,7 +79,7 @@ impl ScanObserver for Watch {
 #[test]
 fn the_names_and_numbers_the_file_carries() {
     assert_eq!((INDEX_FILE, VECTORS_FILE), ("meetings.sqlite", "vectors.sqlite"));
-    assert_eq!((INDEX_VERSION, VECTORS_VERSION), (3, 1));
+    assert_eq!((INDEX_VERSION, VECTORS_VERSION), (4, 1));
     assert_eq!(APPLICATION_ID, 0x4152_5649);
     assert_eq!(scan::MAX_TEXT_BYTES, 16 * 1024 * 1024, "the text cap equals the answer cap");
     assert_eq!(store::vectors_path(Path::new("/x/index/meetings.sqlite")), PathBuf::from("/x/index/vectors.sqlite"));
@@ -165,8 +165,8 @@ fn a_vectors_file_that_is_not_a_database_is_left_as_it_is() {
 fn a_wrong_application_id_or_version_is_deleted_and_made_again_and_nothing_else_is() {
     for (sql, reason) in [
         ("PRAGMA application_id = 7", RebuildReason::WrongApplication),
-        ("PRAGMA user_version = 2", RebuildReason::WrongVersion),
-        ("PRAGMA user_version = 4", RebuildReason::WrongVersion),
+        ("PRAGMA user_version = 3", RebuildReason::WrongVersion),
+        ("PRAGMA user_version = 5", RebuildReason::WrongVersion),
     ] {
         let f = tree();
         drop(scanned(&f));

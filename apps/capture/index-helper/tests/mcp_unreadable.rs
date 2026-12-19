@@ -71,3 +71,20 @@ fn a_meeting_that_could_not_be_read_again_is_still_answered_as_last_read_and_is_
     assert_eq!((got.ok()["meeting_id"].clone(), got.ok()["unreadable_meetings"].clone()), (json!(UPLOAD), json!(1)));
     assert_eq!(d.finish(), Some(0));
 }
+
+#[test]
+fn only_the_person_s_own_folders_are_counted_the_ones_the_meetings_screen_names() {
+    let f = tree();
+    built(&f);
+    unreadable(
+        &f,
+        &[
+            ("kopi-a_2026-04-01_100000", "denied"),
+            ("kari@example.com/team-call_2026-04-02_100000", "read_error"),
+            ("ola@example.com/team-call_2026-04-03_100000", "missing"),
+        ],
+    );
+    let mut d = Door::start(&f.index);
+    assert_eq!(counts(&mut d), vec![json!(1); 5], "a colleague's folder is not one the person can open or fix");
+    assert_eq!(d.finish(), Some(0));
+}

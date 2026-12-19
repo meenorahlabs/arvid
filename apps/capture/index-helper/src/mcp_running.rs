@@ -11,7 +11,7 @@ use serde_json::{json, Map, Value};
 
 use crate::folder::{self, parse_iso_ms, plain_name};
 use crate::list::{list_meetings, ListQuery};
-use crate::mcp_tools::{db, local, meeting, meta, unreadable_meetings, Answer};
+use crate::mcp_tools::{db, local, meeting, meta, unreadable_meetings, Answer, MAX_TEXT_BYTES};
 
 pub const RUNNING_FILE: &str = "running-meeting.json";
 /// The oldest `alive_at` that still counts, in ms before now.
@@ -60,8 +60,87 @@ pub fn running(index: &Path, now_ms: i64) -> Option<Running> {
     Some(Running { meeting_id: meeting_id.to_string(), started_ms })
 }
 
-/// `get_running_meeting`: the running meeting from `running-meeting.json`, or the index's latest meeting.
-pub fn answer(conn: &Connection, index: &Path, now_ms: i64) -> Answer {
+/// The file of a meeting folder that holds what the person types in the meeting, and no other name is read.
+pub const NOTES_FILE: &str = "notes.txt";
+/// The most bytes of the notes that are kept.
+pub const NOTES_READ_MAX: usize = 12_000;
+
+/// Reads at most `NOTES_READ_MAX` bytes and one more from `from`. Past `NOTES_READ_MAX` the bytes are cut to their last
+/// line break (none: nothing) and the flag is true; otherwise the bytes as they came and false.
+pub fn read_capped(from: &mut dyn Read) -> std::io::Result<(Vec<u8>, bool)> {
+    let mut bytes = Vec::new();
+    from.take(NOTES_READ_MAX as u64 + 1).read_to_end(&mut bytes)?;
+    if bytes.len() <= NOTES_READ_MAX {
+        return Ok((bytes, false));
+    }
+    bytes.truncate(NOTES_READ_MAX);
+    let keep = bytes.iter().rposition(|b| *b == b'\n').map_or(0, |p| p + 1);
+    bytes.truncate(keep);
+    Ok((bytes, true))
+}
+
+#[cfg(unix)]
+fn links(m: &fs::Metadata) -> u64 {
+    std::os::unix::fs::MetadataExt::nlink(m)
+}
+
+#[cfg(not(unix))]
+fn links(_: &fs::Metadata) -> u64 {
+    1
+}
+
+/// The notes of a running meeting's folder: `Some((text, cut))`, or `None` when the folder's file is not plain.
+fn notes_of(folder: &Path) -> Option<(String, bool)> {
+    let path = folder.join(NOTES_FILE);
+    match fs::symlink_metadata(&path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Some((String::new(), false)),
+        Ok(m) if m.file_type().is_file() && links(&m) == 1 => {}
+        _ => return None,
+    }
+    let (bytes, cut) = read_capped(&mut File::open(&path).ok()?).ok()?;
+    let text = String::from_utf8_lossy(&bytes);
+    let lines: Vec<String> = crate::passages::lines(&text).iter().enumerate().map(|(i, l)| format!("{}\t{l}", i + 1)).collect();
+    Some((lines.join("\n"), cut))
+}
+
+/// Puts `notes` (and `notes_cut` when cut) into the answer, dropping whole lines from the end until the serialized
+/// answer is within `MAX_TEXT_BYTES`.
+fn put_notes(b: &mut Map<String, Value>, text: &str, mut cut: bool) {
+    let mut lines: Vec<&str> = if text.is_empty() { Vec::new() } else { text.split('\n').collect() };
+    let fits = |b: &mut Map<String, Value>, lines: &[&str], cut: bool| {
+        b.insert("notes".into(), json!(lines.join("\n")));
+        if cut {
+            b.insert("notes_cut".into(), json!(true));
+        }
+        Value::Object(b.clone()).to_string().len() <= MAX_TEXT_BYTES
+    };
+    if !fits(b, &lines, cut) {
+        cut = true;
+        // An estimate from the line sizes first, then the real size.
+        b.insert("notes".into(), json!(""));
+        b.insert("notes_cut".into(), json!(true));
+        let base = Value::Object(b.clone()).to_string().len();
+        let (mut n, mut used) = (0, base);
+        for (i, l) in lines.iter().enumerate() {
+            used += serde_json::to_string(l).map_or(0, |s| s.len() - 2) + usize::from(i > 0) * 2;
+            if used > MAX_TEXT_BYTES {
+                break;
+            }
+            n += 1;
+        }
+        lines.truncate(n);
+        while !fits(b, &lines, cut) && !lines.is_empty() {
+            lines.pop();
+        }
+    }
+    if !cut {
+        b.remove("notes_cut");
+    }
+}
+
+/// `get_running_meeting`: the running meeting from `running-meeting.json`, or the index's latest meeting. A running
+/// meeting whose folder is there also carries its notes, read now.
+pub fn answer(conn: &Connection, index: &Path, now_ms: i64, resolve: &dyn Fn(&Path, &str) -> Option<PathBuf>) -> Answer {
     let mut b = Map::new();
     let Some(r) = running(index, now_ms) else {
         let q = json!({"sort": "date", "order": "desc", "filters": {}, "limit": 1, "offset": 0});
@@ -94,6 +173,10 @@ pub fn answer(conn: &Connection, index: &Path, now_ms: i64) -> Answer {
         .is_some_and(|e| std::fs::symlink_metadata(Path::new(e).join(&r.meeting_id)).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound));
     if missing {
         b.insert("starting".into(), json!(true));
+    } else if let Some(folder) = events.as_deref().and_then(|e| resolve(Path::new(e), &r.meeting_id)) {
+        if let Some((text, cut)) = notes_of(&folder) {
+            put_notes(&mut b, &text, cut);
+        }
     }
     Ok((Value::Object(b), 1))
 }

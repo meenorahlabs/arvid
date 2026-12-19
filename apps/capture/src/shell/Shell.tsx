@@ -24,7 +24,7 @@ import {
 import { getVersion } from "@tauri-apps/api/app";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import type { ModuleDefinition, ModuleId, ModuleStatus, Navigate } from "./contract";
+import type { ModuleDefinition, ModuleId, ModuleStatus, Navigate, SettingsSectionId } from "./contract";
 import { ShellServicesProvider, type ShellDiagnostic, type ShellServices } from "./services";
 import { DEFAULT_ROUTE, isHomeRoute, routableModules, type Route } from "./navigation";
 import { clearStoredLocale, detectLocale, makeT, persistLocale, readLocaleChoice, resolveInitialLocale, type Locale, type LocaleChoice } from "./i18n";
@@ -33,6 +33,7 @@ import { FRESH_SCAN_COMMAND, watchMeetingEnds } from "./freshScans";
 import { RUNNING_MEETING_COMMAND, watchRunningMeeting } from "./runningMeeting";
 import { QuitModal } from "./quit/QuitModal";
 import { SettingsModal } from "./settings/SettingsModal";
+import { isSettingsSectionId } from "./settings/sections";
 import { useDetectSettings } from "./settings/useDetectSettings";
 import { Sidebar } from "./Sidebar";
 import { SessionStrip } from "./SessionStrip";
@@ -48,6 +49,7 @@ import { shortSiteName } from "./login/siteName";
 import { useArvidConnect } from "./login/useArvidConnect";
 import { useLogin } from "./login/useLogin";
 import { useAssistants } from "./settings/assistants";
+import { useTeam } from "./team/useTeam";
 import { useMeetingsFolder } from "./settings/meetingsFolder";
 import { UpdateLine } from "./update/UpdateLine";
 import { useUpdate } from "./update/useUpdate";
@@ -118,7 +120,14 @@ export function Shell({
   }, []);
 
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const openSettings = useCallback(() => setSettingsOpen(true), []);
+  // The section Settings shows, kept for this run of Arvid only; nothing is stored.
+  const [settingsSection, setSettingsSection] = useState<SettingsSectionId>("account");
+  const openSettings = useCallback((section?: unknown) => {
+    if (isSettingsSectionId(section)) setSettingsSection(section);
+    setSettingsOpen(true);
+  }, []);
+  const openAccount = useCallback(() => openSettings("account"), [openSettings]);
+  const openCalendar = useCallback(() => openSettings("calendar"), [openSettings]);
   const closeSettings = useCallback(() => setSettingsOpen(false), []);
 
   // The DMG version — tauri.conf.json via getVersion(), the number that
@@ -308,7 +317,7 @@ export function Shell({
     let unlistens: Array<() => void> = [];
     void (async () => {
       const uns = await Promise.all([
-        listen(SETTINGS_MENU_EVENT, () => setSettingsOpen(true)),
+        listen(SETTINGS_MENU_EVENT, () => openSettings()),
         listen(START_MEETING_EVENT, () => {
           modules.find((m) => m.home?.primaryAction !== undefined)?.home?.primaryAction?.onInvoke(navigate);
         }),
@@ -333,7 +342,7 @@ export function Shell({
       disposed = true;
       for (const un of unlistens) un();
     };
-  }, [requestQuit, modules, navigate]);
+  }, [requestQuit, modules, navigate, openSettings]);
 
   // The calendar connections (MEE-275): Rust owns them, this follows `calendar:status`.
   const calendar = useCalendar({ report: reportDiagnostic });
@@ -341,9 +350,11 @@ export function Shell({
   // The sign-in (Settings → Account): Rust owns it, this follows `login:status`.
   const login = useLogin({ report: reportDiagnostic });
   const arvidConnect = useArvidConnect({ login: login.view, report: reportDiagnostic });
-  const homeSetup = useHomeSetup({ view: login.view, signIn: login.signIn, cancelSignIn: login.cancel, connect: arvidConnect, busy: anyBusy, t, openSettings });
+  const homeSetup = useHomeSetup({ view: login.view, signIn: login.signIn, cancelSignIn: login.cancel, connect: arvidConnect, busy: anyBusy, t, openSettings: openAccount });
   const meetingsFolder = useMeetingsFolder({ storage: modules.find((m) => m.storage?.meetings)?.storage ?? null });
   const assistants = useAssistants(settingsOpen);
+  const team = useTeam(settingsOpen);
+  useEffect(() => { if (team.arrived !== null) openSettings("team"); }, [team.arrived, openSettings]);
 
   // ---- The in-app update (MEE-238) --------------------------------------------
   // Asked of Rust a few seconds after the gateway URL and the customer token
@@ -452,6 +463,22 @@ export function Shell({
   // question field. Rule 7's shape: at most one module declares it
   // (registry.test.ts), so `find` is the whole lookup.
   const barModule = modules.find((m) => m.bar !== undefined);
+  // The strip's parts: each busy module's own, under its own services provider, handed to the strip as nodes.
+  const stripParts = new Map<ModuleId, ReactNode>();
+  for (const m of modules) {
+    if (m.strip && statuses.get(m.id)?.busy) {
+      stripParts.set(m.id, <ShellServicesProvider key={m.id} value={servicesFor(m.id)}><m.strip.Component /></ShellServicesProvider>);
+    }
+  }
+
+  // Settings' parts: each module's part goes into the section it names, in registry order, under its own services provider.
+  const settingsParts: Partial<Record<SettingsSectionId, ReactNode[]>> = {};
+  for (const m of modules) {
+    if (!m.settings) continue;
+    (settingsParts[m.settings.section] ??= []).push(
+      <ShellServicesProvider key={m.id} value={servicesFor(m.id)}><m.settings.Section /></ShellServicesProvider>,
+    );
+  }
 
   // ---- The layout (§2.5): Sidebar | SessionStrip + Main + bar | Aside --------
   // The Aside is the reserved slot for the agent panel (§7.3): it renders
@@ -465,12 +492,13 @@ export function Shell({
         navigate={navigate}
         statuses={statuses}
         appVersion={appVersion}
-        account={<AccountLine view={login.view} site={arvidConnect.view?.site ?? null} connect={arvidConnect} t={t} onOpenSettings={openSettings} />}
-        notice={<><CalendarLine view={calendar.view} t={t} onOpenSettings={openSettings} /><UpdateLine state={updateState} busy={anyBusy} unsaved={anyUnsaved} t={t} onApply={applyUpdate} /></>}
+        account={<AccountLine view={login.view} site={arvidConnect.view?.site ?? null} connect={arvidConnect} t={t} onOpenSettings={openAccount} />}
+        notice={<><CalendarLine view={calendar.view} t={t} onOpenSettings={openCalendar} /><UpdateLine state={updateState} busy={anyBusy} unsaved={anyUnsaved} t={t} onApply={applyUpdate} /></>}
         t={t}
+        onOpenSettings={() => openSettings()}
       />
       <div className="flex min-w-0 flex-1 flex-col">
-        <SessionStrip modules={modules} statuses={statuses} t={t} />
+        <SessionStrip modules={modules} statuses={statuses} t={t} parts={stripParts} />
         <main className="min-h-0 flex-1">{main}</main>
         {/* The bar is a module's, on every route: Arvid Help's question field
             (MEE-236). Rendered INSIDE the layout so it sits inside every
@@ -541,12 +569,11 @@ export function Shell({
           arvidConnect={arvidConnect}
           meetingsFolder={meetingsFolder}
           assistants={assistants}
+          team={team}
           language={language}
-          sections={modules.map((m) => m.settings && (
-            <ShellServicesProvider key={m.id} value={servicesById.get(m.id)!}>
-              <m.settings.Section />
-            </ShellServicesProvider>
-          ))}
+          sections={settingsParts}
+          section={settingsSection}
+          onSection={setSettingsSection}
         />
       )}
       <QuitModal

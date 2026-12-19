@@ -11,5 +11,6 @@ tfplan
 plan.*
 .venv/
 ai.json
+team.json
 clip.*
 oauth-clients.json

@@ -218,21 +218,21 @@ describe("useAssistants", () => {
 });
 
 describe("in Settings", () => {
-  it("sits right after the meetings folder line and before the modules' sections; none without the prop", () => {
+  it("sits alone in the Assistants section, apart from the meetings folder and the modules' parts; none without the prop", () => {
     const assistants = { view: view({ copy_needed: true }), copy: vi.fn(async () => true), openHelp: vi.fn() };
     render(
       <SettingsModal
         {...modalProps()}
+        section="assistants"
         meetingsFolder={{ text: "~/Documents/Arvid", open: vi.fn() }}
         assistants={assistants}
-        sections={<p>A module's section</p>}
+        sections={{ meetings: <p>A module's section</p> }}
       />,
     );
-    const folder = screen.getByText("Meetings are saved in: ~/Documents/Arvid");
-    const title = screen.getByText(TITLE);
-    const module = screen.getByText("A module's section");
-    expect(folder.compareDocumentPosition(title) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(title.compareDocumentPosition(module) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const panel = screen.getByRole("tabpanel", { name: "Assistants" });
+    expect(panel.contains(screen.getByText(TITLE))).toBe(true);
+    expect(panel.contains(screen.getByText("Meetings are saved in: ~/Documents/Arvid"))).toBe(false);
+    expect(panel.contains(screen.getByText("A module's section"))).toBe(false);
     fireEvent.click(screen.getByRole("button", { name: "Copy for Codex" }));
     expect(assistants.copy).toHaveBeenCalledWith("codex");
     cleanup();

@@ -10,6 +10,9 @@ import type { MessageKey } from "./i18n";
  *  `home` is reserved for the shell's own Hjem route (navigation.ts). */
 export type ModuleId = string;
 
+/** One of the shell's Settings sections; their order and words live in `settings/sections.ts`. */
+export type SettingsSectionId = "account" | "team" | "meetings" | "calendar" | "assistants" | "language" | "advanced";
+
 /** What the shell hands a routed View: the route's params, if the navigation
  *  that landed here carried any (§3.4 — `params.view` lets Hjem's primary
  *  action or a later ⌘K deep-link into a module's own sub-navigation). */
@@ -69,10 +72,15 @@ export interface ModuleDefinition {
    *  with no prop from the shell (§7.3, `agent`'s sibling). At most ONE module
    *  may declare it (registry.test.ts). */
   bar?: { Component: ComponentType };
-  /** The module's part of Settings: one section, no window. Mounted only while
-   *  Settings is open, inside this module's services provider and not inside
-   *  its Activity, in registry order, as a Hjem card is. */
-  settings?: { Section: ComponentType };
+  /** A part the shell draws on the session strip's second line while the module
+   *  is busy, inside this module's services provider and inside every
+   *  Activity's subtree. At most ONE module may declare it (registry.test.ts). */
+  strip?: { Component: ComponentType };
+  /** The module's part of Settings: one part, in the section it names. Mounted
+   *  only while Settings is open, inside this module's services provider and not
+   *  inside its Activity, in registry order after the section's own parts, as a
+   *  Hjem card is. A module cannot add an entry to the list of sections. */
+  settings?: { Section: ComponentType; section: SettingsSectionId };
 }
 
 export interface ModuleStatus {
@@ -231,6 +239,11 @@ export interface MeetingService {
   /** Every completed folder. Returns the unsubscribe; a handler that throws is
    *  reported and skipped like the others. */
   subscribeFolderComplete(handler: (folderName: string) => void): () => void;
+  /** The meeting module's side: a pass that copies meetings to the company's storage has ended, whatever its result.
+   *  Any other caller is a bug. */
+  passEnded(): void;
+  /** Every ended pass. Returns the unsubscribe; a handler that throws is reported and skipped like the others. */
+  subscribePassEnded(handler: () => void): () => void;
 }
 
 // ---- Added sound files ----------------------------------------------------------

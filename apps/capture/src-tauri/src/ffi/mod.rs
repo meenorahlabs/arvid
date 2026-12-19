@@ -3,6 +3,8 @@
 //! calls; nothing here keeps state, logs, or decides anything.
 
 #[cfg(target_os = "macos")]
+pub(crate) mod app_name;
+#[cfg(target_os = "macos")]
 pub(crate) mod appkit;
 #[cfg(target_os = "macos")]
 pub(crate) mod avfoundation;
@@ -12,5 +14,9 @@ pub(crate) mod clipboard;
 #[cfg(target_os = "macos")]
 pub(crate) mod coregraphics;
 pub(crate) mod launched;
+#[cfg(target_os = "macos")]
+pub(crate) mod link_app;
+#[cfg(windows)]
+pub(crate) mod shell_assoc;
 #[cfg(windows)]
 pub(crate) mod winrt;

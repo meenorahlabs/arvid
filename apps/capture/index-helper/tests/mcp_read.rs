@@ -397,8 +397,8 @@ fn other_files_answer_their_own_sentence() {
     type Change = fn(&Path);
     let cases: [(&str, Change, &str, &str); 7] = [
         ("version 0", |p| set_pragma(p, "user_version", 0), "index_older", INDEX_OLDER),
-        ("version 2", |p| set_pragma(p, "user_version", 2), "index_older", INDEX_OLDER),
-        ("version 4", |p| set_pragma(p, "user_version", 4), "index_newer", INDEX_NEWER),
+        ("version 3", |p| set_pragma(p, "user_version", 3), "index_older", INDEX_OLDER),
+        ("version 5", |p| set_pragma(p, "user_version", 5), "index_newer", INDEX_NEWER),
         ("no application id", |p| set_pragma(p, "application_id", 0), "not_arvid_index", NOT_ARVID_INDEX),
         ("another application id", |p| set_pragma(p, "application_id", 0x4152_5650), "not_arvid_index", NOT_ARVID_INDEX),
         ("a text file", |p| replace_index(p, "only words, not a database\n".repeat(200).as_bytes()), "not_arvid_index", NOT_ARVID_INDEX),

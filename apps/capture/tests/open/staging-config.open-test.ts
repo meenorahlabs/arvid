@@ -23,7 +23,8 @@ const keys = (o: object) => Object.keys(o).sort();
 
 describe("Arvid Staging's Tauri config", () => {
   it("has exactly the parts it needs and nothing else", () => {
-    expect(keys(staging)).toEqual(["app", "bundle", "identifier", "mainBinaryName", "productName"]);
+    expect(keys(staging)).toEqual(["app", "bundle", "identifier", "mainBinaryName", "plugins", "productName"]);
+    expect(staging.plugins).toEqual({ "deep-link": { desktop: { schemes: ["arvid-staging"] } } });
     expect(keys(staging.app)).toEqual(["security", "windows"]);
     expect(keys(staging.app.security)).toEqual(["capabilities"]);
     expect(keys(staging.bundle)).toEqual(["icon"]);

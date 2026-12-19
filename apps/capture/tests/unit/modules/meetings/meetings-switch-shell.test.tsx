@@ -75,6 +75,7 @@ describe("the index switch in the shell", () => {
     await act(async () => { ipc.handlers.get("menu:settings")?.(); });
     await settle();
     const dialog = screen.getByRole("dialog", { name: "Settings" });
+    await act(async () => { fireEvent.click(within(dialog).getByRole("tab", { name: "Meetings" })); });
     expect(within(dialog).getByRole("switch", { name: "Index my meetings" }).getAttribute("aria-checked")).toBe("true");
     expect(indexCalls().map((c) => c[0])).toEqual(["index_settings_get", "index_assistants_get"]);
   });
@@ -89,6 +90,7 @@ describe("the index switch in the shell", () => {
     expect(scans()).toBe(0);
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Open Settings" })); });
     await settle();
+    expect(within(screen.getByRole("dialog", { name: "Settings" })).getByRole("tab", { name: "Meetings" }).getAttribute("aria-selected"), "Open Settings opens Meetings").toBe("true");
     const toggle = within(screen.getByRole("dialog", { name: "Settings" })).getByRole("switch", { name: "Index my meetings" });
     expect(toggle.getAttribute("aria-checked")).toBe("false");
     await act(async () => { fireEvent.click(toggle); });

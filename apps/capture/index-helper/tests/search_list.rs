@@ -106,7 +106,8 @@ fn the_list_is_newest_first_by_default_and_carries_every_field() {
             "id": NORWEGIAN, "title": "Kundemøte Fjordlys", "date": NORWEGIAN_STARTED_MS, "date_source": "meta",
             "length_s": 2880, "ended": true, "kind": "live", "account": false,
             "people": ["Kari Nordmann", "Per Sørensen", "Line Jacobsen", "Ola Nordmann", "anne@example.com"],
-            "photos": 1, "screenshots": 0, "meta_ok": true, "topic": "Pris for neste år"
+            "photos": 1, "screenshots": 0, "meta_ok": true, "topic": "Pris for neste år",
+            "mine": true, "recorded_by": null, "recorded_by_name": null
         })
     );
     assert_eq!(v["meetings"][1]["topic"], Value::Null, "a meeting without a topic has null");

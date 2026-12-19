@@ -31,6 +31,10 @@ pub(crate) const ACCOUNT_MICROSOFT: &str = "microsoft-cloud";
 /// `{ server, key }`. No sign-in item shares it, so switching never destroys another item.
 pub(crate) const ACCOUNT_ARVID: &str = "arvid-account";
 
+/// The team sign-in (Direct mode, team meetings): Entra's refresh token for the team's storage, in its own item so the
+/// AI sign-in and the team sign-in never overwrite or delete each other.
+pub(crate) const TEAM_ACCOUNT: &str = "microsoft-team";
+
 /// Server mode keeps `google` for Google and `microsoft` for a Microsoft-configured build; Direct mode keeps one account per provider.
 pub(crate) fn account_for(direct: bool, provider: LoginProvider) -> &'static str {
     match (direct, provider) {
@@ -99,6 +103,22 @@ pub(crate) fn write(provider: LoginProvider, s: &StoredLogin) -> Result<(), Stri
 /// Ok when there was nothing to delete.
 pub(crate) fn delete(provider: LoginProvider) -> Result<(), String> {
     keychain::delete_item(service(), account_for(direct_mode::on(), provider))
+}
+
+/// The team sign-in's item. `Ok(None)` only when there is no item; a locked keychain, a denied prompt or an unreadable
+/// item is an `Err`.
+pub(crate) fn read_team() -> Result<Option<StoredLogin>, String> {
+    read_at(service(), TEAM_ACCOUNT)
+}
+
+/// Creates or updates.
+pub(crate) fn write_team(s: &StoredLogin) -> Result<(), String> {
+    write_at(service(), TEAM_ACCOUNT, s)
+}
+
+/// Ok when there was nothing to delete.
+pub(crate) fn delete_team() -> Result<(), String> {
+    keychain::delete_item_status(service(), TEAM_ACCOUNT).map_err(|_| "keychain: the team sign-in cannot be removed".to_string())
 }
 
 /// The saved Arvid account. `Ok(None)` only when there is no item; a locked keychain, a denied prompt or an

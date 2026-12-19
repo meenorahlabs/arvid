@@ -11,6 +11,7 @@
           "to": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$", "description": "The last local day, YYYY-MM-DD; included."},
           "person": {"type": "string", "minLength": 1, "maxLength": 200, "description": "The start of a person's name."},
           "kind": {"type": "string", "enum": ["live", "upload", "link"], "description": "live: recorded in Arvid; upload: an uploaded recording; link: read from a link."},
+          "whose": {"type": "string", "enum": ["mine", "team", "all"], "default": "all", "description": "mine: the person's own meetings; team: colleagues' meetings that Arvid fetched from the company's storage; all: both."},
           "has_photos": {"type": "boolean", "description": "Only meetings with photos (true) or without (false)."},
           "has_screenshots": {"type": "boolean", "description": "Only meetings with screenshots (true) or without (false)."},
           "order": {"type": "string", "enum": ["newest", "oldest", "longest"], "default": "newest"},
@@ -33,6 +34,7 @@
           "to": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$", "description": "The last local day, YYYY-MM-DD; included."},
           "person": {"type": "string", "minLength": 1, "maxLength": 200, "description": "The start of a person's name."},
           "kind": {"type": "string", "enum": ["live", "upload", "link"], "description": "live: recorded in Arvid; upload: an uploaded recording; link: read from a link."},
+          "whose": {"type": "string", "enum": ["mine", "team", "all"], "default": "all", "description": "mine: the person's own meetings; team: colleagues' meetings that Arvid fetched from the company's storage; all: both."},
           "order": {"type": "string", "enum": ["relevance", "newest"], "default": "relevance"},
           "limit": {"type": "integer", "minimum": 1, "maximum": 20, "default": 8, "description": "The most meetings to answer, each with up to three hits."}
         },
@@ -90,7 +92,7 @@
     {
       "name": "get_running_meeting",
       "title": "Get the running meeting",
-      "description": "Says which meeting is running in Arvid now: its meeting_id, title, local start time and folder, with starting true while Arvid has not made its folder yet. When none runs, running is false and latest names the person's latest meeting. Call it before add_assistant_note.",
+      "description": "Says which meeting is running in Arvid now: its meeting_id, title, local start time and folder, with starting true while Arvid has not made its folder yet. A running meeting comes with notes, what the person has typed in it so far, read now: each line as its number, a tab and the text. Read them again for newer notes. notes_cut true means the notes are longer than shown and their end is missing: tell the person. When none runs, running is false and latest names the person's latest meeting. Call it before add_assistant_note.",
       "inputSchema": {
         "type": "object",
         "properties": {},

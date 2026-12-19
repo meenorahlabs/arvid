@@ -45,6 +45,25 @@ export function row(over: Record<string, unknown> = {}) {
 export const FJORDLYS = row();
 export const WEEKLY = row({ id: WEEKLY_ID, title: "Weekly with Acme", date: T1, length_s: 1860, people: ["Ann Berg"], photos: 0, screenshots: 0 });
 
+/** Rows with the team columns, as the index answers while the team's meetings show: the person's own meeting, and three
+ *  colleagues' (made-up people; the storage gave Ola's no name). A colleague's id is `<email>/<folder>`. */
+export const KARI_ID = "kari@example.com/budget-review_2026-12-18_150000";
+export const OLA_ID = "ola@example.com/standup_2026-12-17_090000";
+export const NINA_ID = "nina@example.com/roadmap_2026-12-16_130000";
+export const OWN_ROW = row({ mine: true, recorded_by: null, recorded_by_name: null });
+export const KARI_ROW = row({
+  id: KARI_ID, title: "Budget review", date: Date.UTC(2026, 11, 18, 14, 0), length_s: 1500, people: [], photos: 2, screenshots: 0,
+  mine: false, recorded_by: "kari@example.com", recorded_by_name: "Kari Nordmann",
+});
+export const OLA_ROW = row({
+  id: OLA_ID, title: "Standup", date: Date.UTC(2026, 11, 17, 8, 0), length_s: 900, people: [], photos: 0, screenshots: 0,
+  mine: false, recorded_by: "ola@example.com", recorded_by_name: null,
+});
+export const NINA_ROW = row({
+  id: NINA_ID, title: "Roadmap", date: Date.UTC(2026, 11, 16, 12, 0), length_s: 3600, people: [], photos: 0, screenshots: 0,
+  mine: false, recorded_by: "nina@example.com", recorded_by_name: "Nina",
+});
+
 export function status(over: Record<string, unknown> = {}) {
   return {
     state: "idle", version: "0.1.0", index_version: 1, sqlite: "3.54.1", meetings: 2, passages: 40, bytes: 40960,

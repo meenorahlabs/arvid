@@ -21,6 +21,9 @@ mod panel;
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
 #[path = "panel_stub.rs"]
 mod panel;
+// The floating panel's geometry and settle rule as plain numbers, for the two panel systems and the tests.
+#[cfg(any(target_os = "macos", target_os = "windows", test))]
+mod panel_geometry;
 // The meeting-detected card window (MEE-276): a non-key NSPanel, macOS only.
 #[cfg(target_os = "macos")]
 mod detect_card;
@@ -38,10 +41,18 @@ mod keychain;
 mod keychain_file;
 // The AI seam (Direct mode): summary and photo description from a vendor Arvid calls itself.
 mod ai;
-// Operating-system calls declared by hand (screen permission, hot key, clipboard, the Windows launcher, the window's AppKit messages), no extra crate.
+// Operating-system calls declared by hand (screen permission, hot key, clipboard, the Windows launcher, the window's AppKit messages, the check for an installed app), no extra crate.
 mod ffi;
+// "Open in…": whether an app opens claude: and codex: links.
+mod assistant_link;
 mod permissions;
 mod meeting_storage;
+// Team meetings: the rule that turns them on.
+mod team;
+// The team's meetings on this computer: the team area and the fetch that keeps it in step with the storage.
+mod team_area;
+// A colleague's photo: which one may be fetched, what its first bytes must say, its cache, the fetch and the door's connection.
+mod team_pictures;
 #[cfg(test)]
 mod meeting_stamp_tests;
 // Whether Arvid calls Google itself (Direct mode) instead of Arvid's server.
@@ -65,6 +76,9 @@ mod voice_files;
 // Renaming a meeting afterwards: the name in meeting.json, edited in place on its bytes.
 mod meeting_name;
 mod meeting_name_edit;
+// Who sees a meeting: team or private, written into meeting.json with the rename's byte edit and write.
+mod meeting_visibility;
+mod meeting_visibility_edit;
 #[cfg(test)]
 mod meeting_name_edit_tests;
 #[cfg(test)]
@@ -133,6 +147,20 @@ mod index_assistants_tests;
 // during a scan is made once when it ends.
 #[cfg(test)]
 mod index_fresh_tests;
+// The team's folder for the index helper: the switch rule per team state, the start with it, the restart and one
+// scan when the answer changes, the one place each way between the team state and the index. Its name starts with
+// `index_`, the Windows job's filter.
+#[cfg(test)]
+mod index_team_tests;
+// The floating panel's geometry and its wait after a move, as plain numbers, both systems' (`panel_geometry.rs`).
+#[cfg(test)]
+mod panel_geometry_tests;
+// The Windows panel's move: its window events, the one wait, `pin` and the rescue, read from `panel_win.rs`.
+#[cfg(test)]
+mod panel_moves_win_tests;
+// The Mac panel's move: its window events, the one wait, `pin` and the rescue, read from `panel.rs`.
+#[cfg(test)]
+mod panel_moves_mac_tests;
 // The app's settings files as Arvid's Rust reads them: both taken in, the build's own picked by the build, the
 // helper's rule, and the two readers agreeing per edition.
 #[cfg(test)]
@@ -145,6 +173,66 @@ mod index_running_tests;
 // read) and one fresh scan is asked when it changed.
 #[cfg(test)]
 mod index_running_look_tests;
+// The running meeting's assistant notes, read for the main window's tab: the window, the switch and the name first, the
+// door's folder rule, never a link, at most 512 KiB and one byte, cut at the last line break, no log line. Its name
+// starts with `index_`, the Windows job's filter.
+#[cfg(test)]
+mod index_live_notes_tests;
+// The rule that turns team meetings on: the build's line and, on a company's own cloud, its ai.json.
+#[cfg(test)]
+mod team_switch_tests;
+#[cfg(test)]
+mod team_file_tests;
+#[cfg(test)]
+mod team_sign_in_tests;
+#[cfg(test)]
+mod team_status_tests;
+// The team link: the reader, the link Copy link builds, and the check a pasted link goes through.
+#[cfg(test)]
+mod team_link_tests;
+#[cfg(test)]
+mod team_link_open_tests;
+// The storage's list answer, read by hand, and the rule for names that meet the storage.
+#[cfg(test)]
+mod meeting_storage_list_tests;
+#[cfg(test)]
+mod meeting_storage_names_tests;
+// Who sees a meeting, written into its meeting.json.
+#[cfg(test)]
+mod meeting_visibility_edit_tests;
+#[cfg(test)]
+mod meeting_visibility_tests;
+// Take back, and the pass that deletes again.
+#[cfg(test)]
+mod meeting_storage_take_back_tests;
+// The meeting page's line, and take back in the passes, the status and Disconnect.
+#[cfg(test)]
+mod meeting_storage_sharing_tests;
+// The team area: the fetch's rules, the disk, one pass over the storage, and the calls and removals around it.
+#[cfg(test)]
+mod team_area_rules_tests;
+#[cfg(test)]
+mod team_area_disk_tests;
+#[cfg(test)]
+mod team_area_fetch_tests;
+#[cfg(test)]
+mod team_area_wiring_tests;
+// The tests of a colleague's photo: its rules, cache, fetch and the door's connection.
+#[cfg(test)]
+mod team_pictures_tests;
+#[cfg(test)]
+mod team_pictures_cache_tests;
+#[cfg(test)]
+mod team_pictures_fetch_tests;
+#[cfg(test)]
+mod team_pictures_wiring_tests;
+// Arvid's side of the door's local connection for a colleague's photo. Its name holds `index_`, the Windows job's filter.
+#[cfg(test)]
+mod index_door_tests;
+// "Open in…": the check for an installed Claude or Codex app (the one test that asks the system), the link table, the
+// encoder, the two commands' checks and their log lines. Its name holds `assistant_link`, the Windows job's filter.
+#[cfg(test)]
+mod assistant_link_tests;
 // The sign-in: the person's Google or Microsoft work account (in the full build, the Google sign-in also reaches the design-spec service); status, keychain item, refresh, spec_fetch.
 mod login;
 // The Microsoft sign-in: Entra's particulars (Direct mode), chosen by the sign-in setup.
@@ -197,9 +285,12 @@ pub fn run() {
         .manage(ai::AiState::default())
         .manage(arvid_connect::ConnectState::default())
         .manage(meeting_storage::StorageState::default())
+        .manage(team::TeamState::default())
         .manage(screenshot::ScreenshotState::default())
         .manage(hotkey::HotkeyState::default())
+        .manage(team_area::AreaState::default())
         .manage(index::IndexState::default());
+    let builder = team::link_open::plugins(builder);
     #[cfg(target_os = "macos")]
     let builder = builder.plugin(tauri_nspanel::init());
     builder
@@ -332,11 +423,18 @@ pub fn run() {
             // The sign-in: the Google client; the keychain is read on its own thread → status.
             login::start(app.handle());
 
+            // The team sign-in's saved item, read once where team meetings are on.
+            team::start(app.handle());
+            team::link_open::listen(app.handle());
+
             // A crash can leave a half-written screenshot in the temp folder.
             screenshot::sweep_temp(app.handle());
 
             // The meetings index helper: started once; with the switch on it is asked for one scan at launch.
             index::start(app.handle());
+
+            // The door's local connection for a colleague's photo, only where team meetings are on at start.
+            team_pictures::door::start(app.handle());
 
             // The panel's two Rust-bound buttons. `listen_any` receives a
             // webview's global `emit`; the handler runs on the event plugin's
@@ -421,8 +519,25 @@ pub fn run() {
             ai::ai_live_audio,
             ai::ai_live_stop,
             meeting_storage::storage_sync_status,
+            team::commands::team_check,
+            team::commands::team_link_check,
+            team::commands::team_link_get,
+            team::commands::team_link_take,
+            team::commands::team_save,
+            team::commands::team_sign_in,
+            team::commands::team_cancel,
+            team::commands::team_status_get,
+            team::commands::team_disconnect,
             meeting_storage::storage_sync_folder,
             meeting_storage::storage_sync_sweep,
+            meeting_storage::storage_sync_retry,
+            team_area::team_fetch,
+            team_area::team_area_get,
+            team_pictures::team_picture_get,
+            meeting_storage::sharing::meeting_visibility_set,
+            meeting_storage::sharing::team_meeting_get,
+            meeting_storage::sharing::team_meetings_shared_get,
+            meeting_storage::sharing::team_take_back,
             index::index_status,
             index::index_scan,
             index::index_rebuild,
@@ -436,6 +551,9 @@ pub fn run() {
             index::index_fresh_scan,
             index::index_assistants_get,
             index::running_meeting_set,
+            index::assistant_notes_read,
+            assistant_link::assistant_links_get,
+            assistant_link::assistant_open,
             #[cfg(feature = "full")]
             login::spec_fetch,
             #[cfg(feature = "full")]

@@ -33,6 +33,11 @@ use crate::calendar::{self, CalendarState};
 use crate::detect_calendar::{self, CardSource, EventSummary};
 use crate::panel;
 use crate::shell::ShellState;
+use crate::{identity, index};
+
+// The app's own name for each microphone user, and the detection log: one file each under `detect/`.
+pub(crate) mod names;
+mod log;
 
 /// Rust → main: the card's [Start recording]. Payload-free; the shell invokes the
 /// registered primary action, telling it the card asked, and the setup box
@@ -141,6 +146,8 @@ fn mark_ready(card: &mut CardState) -> Option<CardPayload> {
 pub struct DetectState {
     detector: Mutex<Detector>,
     supported: AtomicBool,
+    /// The person's choice: true = Every app, false = Only calls. Every app until the file is read.
+    every_app: AtomicBool,
     card: Mutex<CardState>,
 }
 
@@ -149,6 +156,7 @@ impl DetectState {
         Self {
             detector: Mutex::new(Detector::new(DetectSettings::default())),
             supported: AtomicBool::new(cfg!(target_os = "macos")),
+            every_app: AtomicBool::new(true),
             card: Mutex::new(CardState::default()),
         }
     }
@@ -170,9 +178,11 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 /// Arvid from launching.
 pub fn start(app: &AppHandle) -> tauri::Result<()> {
     let state = app.state::<DetectState>();
+    let (settings, every_app) = load_settings(app);
     {
         let mut d = lock(&state.detector);
-        d.set_settings(load_settings(app));
+        d.set_settings(settings);
+        state.every_app.store(every_app, Ordering::Relaxed);
         d.exclude_pid(std::process::id());
     }
     #[cfg(target_os = "macos")]
@@ -216,6 +226,9 @@ fn spawn_poller(app: AppHandle) {
     std::thread::Builder::new()
         .name("meeting-detect".into())
         .spawn(move || {
+            let logs = app.path().document_dir().ok().map(|docs| index::logs_dir(&docs, identity::BUILD));
+            let home = app.path().home_dir().ok();
+            let mut known = names::AppNames::new();
             let mut first_read_done = false;
             loop {
                 std::thread::sleep(POLL_INTERVAL);
@@ -236,6 +249,13 @@ fn spawn_poller(app: AppHandle) {
                     // Any other refusal (coreaudiod restarting, a list that moved) is one skipped tick.
                     Err(_status) => continue,
                 };
+                let asking = names::asking(lock(&state.detector).settings().enabled, state.every_app.load(Ordering::Relaxed));
+                let (users, held) = known.rewrite(&users, asking, |pid| names::app_of(pid, home.as_deref()));
+                if let Some(dir) = logs.as_deref() {
+                    for h in &held {
+                        log::append(dir, chrono::Utc::now().timestamp_millis(), &log::Entry::Held(h));
+                    }
+                }
                 // Busy is read HERE, every tick — never cached: the registry is
                 // replaced on every status change, and the tap sidecar is the belt
                 // for a main-webview reload that emptied it.
@@ -254,6 +274,9 @@ fn spawn_poller(app: AppHandle) {
                     hide_card(&app);
                 }
                 if let Some(p) = detect_calendar::choose(&app.state::<CalendarState>(), prompt, shown.is_some(), busy, calendar::now_unix()) {
+                    if let (CardSource::Mic, Some(dir)) = (p.source, logs.as_deref()) {
+                        log::append(dir, chrono::Utc::now().timestamp_millis(), &log::Entry::Card(&p));
+                    }
                     present(&app, p, now);
                 }
             }
@@ -417,28 +440,26 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
 #[tauri::command]
 pub fn detect_settings_get(state: tauri::State<'_, DetectState>) -> DetectSettingsView {
     let d = lock(&state.detector);
-    DetectSettingsView { supported: state.supported.load(Ordering::Relaxed), settings: d.settings().clone() }
+    DetectSettingsView {
+        supported: state.supported.load(Ordering::Relaxed),
+        settings: stored(d.settings(), state.every_app.load(Ordering::Relaxed)),
+    }
 }
 
-/// The two switches — NOT the whole object: a "Don't ask for ‹app›" chosen on
-/// the card while Settings is open must not be written over by Settings'
-/// stale copy, so the muted list changes only through the card and
-/// `detect_unmute`. Switching detection off takes a visible card down.
+/// The switch and the person's choice (Every app or Only calls) — NOT the whole
+/// object: a "Don't ask for ‹app›" chosen on the card while Settings is open
+/// must not be written over by Settings' stale copy, so the muted list changes
+/// only through the card and `detect_unmute`. Switching detection off takes a
+/// visible card down.
 #[tauri::command]
-pub fn detect_settings_set(
-    app: AppHandle,
-    state: tauri::State<'_, DetectState>,
-    enabled: bool,
-    ask_other_apps: bool,
-) -> Result<(), String> {
+pub fn detect_settings_set(app: AppHandle, state: tauri::State<'_, DetectState>, enabled: bool, ask_other_apps: bool) -> Result<(), String> {
     let settings = {
         let mut d = lock(&state.detector);
-        let mut s = d.settings().clone();
-        s.enabled = enabled;
-        s.ask_other_apps = ask_other_apps;
+        let s = with_switch(d.settings(), enabled);
         d.set_settings(s.clone());
         s
     };
+    state.every_app.store(ask_other_apps, Ordering::Relaxed);
     if !enabled {
         hide_card(&app);
     }
@@ -458,17 +479,43 @@ pub fn detect_unmute(app: AppHandle, state: tauri::State<'_, DetectState>, key: 
     save_settings(&app, &settings)
 }
 
-fn load_settings(app: &AppHandle) -> DetectSettings {
-    app.store(STORE_FILE)
-        .ok()
-        .and_then(|s| s.get(SETTINGS_KEY))
-        .and_then(|v| serde_json::from_value(v).ok())
-        .unwrap_or_default()
+/// Arvid asks for any app: the same settings with the second switch on.
+fn any_app(settings: DetectSettings) -> DetectSettings {
+    DetectSettings { ask_other_apps: true, ..settings }
+}
+
+/// What a stored value reads as (the default when nothing is stored or it does
+/// not read), asking for any app.
+fn settings_from_store(value: Option<serde_json::Value>) -> DetectSettings {
+    any_app(value.and_then(|v| serde_json::from_value(v).ok()).unwrap_or_default())
+}
+
+/// `current` with the switch set, asking for any app; the muted list as it is.
+fn with_switch(current: &DetectSettings, enabled: bool) -> DetectSettings {
+    any_app(DetectSettings { enabled, ..current.clone() })
+}
+
+/// The person's choice, read from the stored value's own `askOtherApps`: only the boolean `false` is Only calls.
+/// Nothing stored, no field or any other value is Every app.
+fn every_app_from_store(value: Option<&serde_json::Value>) -> bool {
+    value.and_then(|v| v.get("askOtherApps")) != Some(&serde_json::Value::Bool(false))
+}
+
+/// What the file holds: `settings` with `askOtherApps` set to the person's choice (the detector's own copy always asks
+/// for every app).
+fn stored(settings: &DetectSettings, every_app: bool) -> DetectSettings {
+    DetectSettings { ask_other_apps: every_app, ..settings.clone() }
+}
+
+fn load_settings(app: &AppHandle) -> (DetectSettings, bool) {
+    let value = app.store(STORE_FILE).ok().and_then(|s| s.get(SETTINGS_KEY));
+    (settings_from_store(value.clone()), every_app_from_store(value.as_ref()))
 }
 
 fn save_settings(app: &AppHandle, settings: &DetectSettings) -> Result<(), String> {
     let store = app.store(STORE_FILE).map_err(|e| e.to_string())?;
-    store.set(SETTINGS_KEY, serde_json::to_value(settings).map_err(|e| e.to_string())?);
+    let choice = app.state::<DetectState>().every_app.load(Ordering::Relaxed);
+    store.set(SETTINGS_KEY, serde_json::to_value(stored(settings, choice)).map_err(|e| e.to_string())?);
     store.save().map_err(|e| e.to_string())
 }
 
@@ -552,5 +599,265 @@ mod tests {
         assert_eq!((e.key.as_str(), e.name.as_str(), e.event_id.as_deref()), ("k", "", Some("e1")));
         let e: CardEvent = serde_json::from_str(r#"{"key":"k"}"#).unwrap();
         assert_eq!(e.event_id, None, "a v1-shaped emit still parses");
+    }
+
+    fn muted(key: &str, name: &str) -> MutedApp {
+        MutedApp { key: key.into(), name: name.into() }
+    }
+
+    /// The person's choice is the file's `askOtherApps`: `false` is Only calls, `true` is Every app. The detector is
+    /// always handed every app, with the switch and the muted list as stored; Arvid's own layer leaves out what Only
+    /// calls does not ask for.
+    #[test]
+    fn a_stored_no_is_only_calls_and_a_stored_yes_every_app_while_the_detector_always_asks_for_every_app() {
+        let stored = serde_json::json!({ "enabled": true, "askOtherApps": false, "muted": [{ "key": "com.hnc.Discord", "name": "Discord" }] });
+        assert_eq!(
+            settings_from_store(Some(stored.clone())),
+            DetectSettings { enabled: true, ask_other_apps: true, muted: vec![muted("com.hnc.Discord", "Discord")] }
+        );
+        assert!(!every_app_from_store(Some(&stored)), "a stored no is Only calls");
+        let yes = serde_json::json!({ "enabled": false, "askOtherApps": true, "muted": [] });
+        assert_eq!(
+            settings_from_store(Some(yes.clone())),
+            DetectSettings { enabled: false, ask_other_apps: true, muted: vec![] },
+            "switched off stays off"
+        );
+        assert!(every_app_from_store(Some(&yes)), "a stored yes is Every app");
+    }
+
+    /// Nothing stored, no field, or a value that is not true or false: Every app. Missing is read on the raw value,
+    /// because the detector's own settings read a missing `askOtherApps` as false. The settings themselves keep today's
+    /// rule (the default when they do not read), asking for every app.
+    #[test]
+    fn no_stored_settings_no_field_or_a_wrong_word_is_every_app_and_the_detector_gets_the_default_asking_for_every_app() {
+        let default = DetectSettings { ask_other_apps: true, ..DetectSettings::default() };
+        assert_eq!(settings_from_store(None), default, "nothing stored");
+        assert_eq!(settings_from_store(Some(serde_json::json!({}))), default, "an empty object");
+        assert_eq!(
+            settings_from_store(Some(serde_json::json!({ "enabled": "yes", "askOtherApps": false }))),
+            default,
+            "a wrong word for the switch"
+        );
+        assert_eq!(settings_from_store(Some(serde_json::json!("on"))), default, "not an object at all");
+        assert!(every_app_from_store(None), "nothing stored");
+        for value in [
+            serde_json::json!({}),
+            serde_json::json!({ "enabled": true, "muted": [] }),
+            serde_json::json!({ "askOtherApps": null }),
+            serde_json::json!({ "askOtherApps": "false" }),
+            serde_json::json!({ "askOtherApps": 0 }),
+            serde_json::json!({ "askOtherApps": [false] }),
+            serde_json::json!("on"),
+            serde_json::json!(false),
+        ] {
+            assert!(every_app_from_store(Some(&value)), "{value}: Every app");
+        }
+        assert!(
+            !every_app_from_store(Some(&serde_json::json!({ "enabled": "yes", "askOtherApps": false }))),
+            "the choice is read from its own field, whatever the switch's word"
+        );
+        assert!(DetectState::new().every_app.load(Ordering::Relaxed), "Every app until the file is read");
+    }
+
+    #[test]
+    fn switching_detection_on_or_off_keeps_any_app_and_the_muted_list() {
+        let now = DetectSettings { enabled: true, ask_other_apps: false, muted: vec![muted("com.hnc.Discord", "Discord")] };
+        assert_eq!(
+            with_switch(&now, false),
+            DetectSettings { enabled: false, ask_other_apps: true, muted: vec![muted("com.hnc.Discord", "Discord")] }
+        );
+        assert_eq!(
+            with_switch(&now, true),
+            DetectSettings { enabled: true, ask_other_apps: true, muted: vec![muted("com.hnc.Discord", "Discord")] }
+        );
+    }
+
+    /// The webview sends the switch and the choice together; the command takes nothing else (never the muted list),
+    /// hands the detector every app through the one rule, keeps the choice in Arvid's own layer before it saves, and
+    /// switching off still takes a card on screen down.
+    #[test]
+    fn the_settings_command_takes_the_switch_and_the_choice_never_the_muted_list_and_a_switch_off_takes_the_card_down() {
+        let _: for<'a> fn(AppHandle, tauri::State<'a, DetectState>, bool, bool) -> Result<(), String> = detect_settings_set;
+        let src = include_str!("detect.rs");
+        let start = src.find("pub fn detect_settings_set(").expect("the command");
+        let body = &src[start..start + src[start..].find("\n}\n").expect("its end")];
+        assert!(body.contains("with_switch(d.settings(), enabled)"), "the detector's settings come from the one rule, asking for every app: {body}");
+        assert!(body.contains("if !enabled {") && body.contains("hide_card(&app);"), "switching off takes a shown card down: {body}");
+        let kept = body.find("state.every_app.store(ask_other_apps, Ordering::Relaxed);").expect("the choice is kept in Arvid's own layer");
+        assert!(kept < body.find("save_settings(&app, &settings)").expect("then saved"), "kept before the save, so the file gets the new choice: {body}");
+        assert_eq!(body.matches("ask_other_apps").count(), 2, "the argument and where it is kept, never the detector's settings: {body}");
+        assert!(!body.contains("muted"), "the muted list is never written from Settings: {body}");
+    }
+
+    /// Each tick the poller reads the switch in a short statement of its own, then names the tick's microphone users on
+    /// its own thread with no lock held (nothing is looked up while the switch is off), never looks up or writes the log
+    /// inside the detector's block, and logs into this build's meetings folder (Arvid Staging's own, never production's).
+    #[test]
+    fn the_poller_reads_the_switch_and_names_its_apps_outside_the_detector_s_lock_and_logs_into_the_build_s_own_folder() {
+        let src = include_str!("detect.rs");
+        let start = src.find("fn spawn_poller(").expect("the poller");
+        let poller = &src[start..start + src[start..].find("fn present(").expect("the poller ends where present begins")];
+        let switch = poller
+            .find("let asking = names::asking(lock(&state.detector).settings().enabled, state.every_app.load(Ordering::Relaxed));")
+            .expect("the switch and the person's choice, read in a statement of its own so the lock is released at once");
+        let rewrite = poller.find(".rewrite(").expect("the poller rewrites the tick's microphone users");
+        assert!(
+            poller[rewrite..].starts_with(".rewrite(&users, asking, |pid| names::app_of(pid, home.as_deref()))"),
+            "the Mac's real lookup, over the tick's users, only while the switch is on"
+        );
+        let block = poller.find("let mut d = lock(&state.detector);").expect("the detector's block");
+        let card = poller.find("lock(&state.card)").expect("the card's lock");
+        assert!(switch < rewrite && rewrite < block && rewrite < card, "the switch first, then the lookup, before either lock is held");
+        let held = &poller[block..block + poller[block..].find("(prompt, stale)").expect("the block ends with its answer")];
+        assert!(!held.contains(".rewrite(") && !held.contains("log::"), "no lookup and no log write while the detector's lock is held: {held}");
+        assert_eq!(poller.matches("lock(&state.detector)").count(), 2, "the switch's short read and the detector's block, nothing else");
+        assert_eq!(poller.matches(".observe(").count(), 1, "one tick, one observe");
+        assert!(poller.contains("let home = app.path().home_dir().ok();"), "the home folder, for the places the Mac guards");
+        assert!(poller.contains("index::logs_dir(&docs, identity::BUILD)"), "the log goes into this build's meetings folder");
+    }
+
+    /// What the file gets: the detector's copy with `askOtherApps` set to the person's choice. Every save goes through
+    /// it, so Only calls survives the switch, a mute on the card and "Ask again", and reads back as Only calls while the
+    /// detector still asks for every app.
+    #[test]
+    fn every_save_writes_the_person_s_choice_so_only_calls_survives_the_switch_a_mute_and_ask_again() {
+        let mut d = Detector::new(settings_from_store(Some(serde_json::json!({ "enabled": true, "askOtherApps": false, "muted": [] }))));
+        assert!(d.settings().ask_other_apps, "the detector asks for every app");
+        let read_back = |s: &DetectSettings| {
+            let v = serde_json::to_value(s).unwrap();
+            (every_app_from_store(Some(&v)), settings_from_store(Some(v)))
+        };
+        let file = stored(d.settings(), false);
+        assert!(!file.ask_other_apps, "the choice, not the detector's copy");
+        assert!(!read_back(&file).0, "Only calls reads back as Only calls");
+        d.set_settings(with_switch(d.settings(), false));
+        d.set_settings(with_switch(d.settings(), true));
+        assert!(!stored(d.settings(), false).ask_other_apps, "after the switch off and on");
+        d.mute("com.hnc.Discord", "Discord");
+        let file = stored(d.settings(), false);
+        assert_eq!(file, DetectSettings { enabled: true, ask_other_apps: false, muted: vec![muted("com.hnc.Discord", "Discord")] }, "after a mute on the card");
+        let (every, settings) = read_back(&file);
+        assert!(!every, "Only calls survives the mute");
+        assert_eq!(
+            settings,
+            DetectSettings { enabled: true, ask_other_apps: true, muted: vec![muted("com.hnc.Discord", "Discord")] },
+            "and the detector still asks for every app"
+        );
+        let mut again = d.settings().clone();
+        again.muted.retain(|m| m.key != "com.hnc.Discord");
+        assert_eq!(stored(&again, false), DetectSettings { enabled: true, ask_other_apps: false, muted: vec![] }, "after Ask again");
+        assert!(stored(d.settings(), true).ask_other_apps, "Every app is written as true");
+        let view = DetectSettingsView { supported: true, settings: stored(d.settings(), false) };
+        assert!(serde_json::to_string(&view).unwrap().contains(r#""askOtherApps":false"#), "Settings is shown the person's choice");
+    }
+
+    /// Launch keeps exactly the choice the file holds: `load_settings` reads it from the one stored value, and `start`
+    /// keeps what it read, so Only calls survives a restart.
+    #[test]
+    fn launch_keeps_the_choice_the_stored_value_holds() {
+        let src = include_str!("detect.rs");
+        let code = &src[..src.find("#[cfg(test)]\nmod tests {").expect("the code ends where its tests begin")];
+        let body = |name: &str| {
+            let at = code.find(name).unwrap_or_else(|| panic!("{name}"));
+            &code[at..at + code[at..].find("\n}\n").expect("its end")]
+        };
+        let load = body("fn load_settings(");
+        assert!(load.contains("every_app_from_store(value.as_ref())"), "the choice is read from the stored value: {load}");
+        let launch = body("pub fn start(");
+        assert!(launch.contains("let (settings, every_app) = load_settings(app);"), "launch reads both: {launch}");
+        assert!(launch.contains("state.every_app.store(every_app, Ordering::Relaxed);"), "and keeps the choice it read: {launch}");
+    }
+
+    /// The file is written in one place, which writes the person's choice; launch keeps the choice the file holds; and
+    /// Settings is shown it.
+    #[test]
+    fn the_file_is_written_in_one_place_with_the_person_s_choice_and_settings_is_shown_it() {
+        let src = include_str!("detect.rs");
+        let code = &src[..src.find("#[cfg(test)]\nmod tests {").expect("the code ends where its tests begin")];
+        let body = |name: &str| {
+            let at = code.find(name).unwrap_or_else(|| panic!("{name}"));
+            &code[at..at + code[at..].find("\n}\n").expect("its end")]
+        };
+        assert_eq!(code.matches("store.set(").count(), 1, "one place writes the file");
+        let save = body("fn save_settings(");
+        assert!(
+            save.contains("store.set(") && save.contains("stored(settings, ") && save.contains("every_app.load(Ordering::Relaxed)"),
+            "it writes the person's choice: {save}"
+        );
+        assert!(code.matches("save_settings(&").count() >= 3, "the switch and the choice, a mute and Ask again all save through it");
+        let load = body("fn load_settings(");
+        assert!(load.contains("settings_from_store(") && load.contains("every_app_from_store("), "both read from the one stored value: {load}");
+        let launch = body("pub fn start(");
+        assert!(launch.contains("every_app.store("), "launch keeps the choice the file holds: {launch}");
+        assert!(launch.contains("d.set_settings(settings)"), "launch hands the detector the settings as read, asking for every app: {launch}");
+        let get = body("pub fn detect_settings_get(");
+        assert!(get.contains("stored(") && get.contains("every_app.load(Ordering::Relaxed)"), "Settings is shown the person's choice: {get}");
+    }
+
+    /// The whole rule as the poller runs it: the stored choice, the rewrite with the app's own name, then the detector.
+    /// Only calls: Claude's voice mode (its helper) and Zoom's helper bring a card, a dictation app does not and writes
+    /// no line. Every app (a stored yes, or no field): the dictation app brings one too.
+    #[test]
+    fn only_calls_asks_for_claude_and_zoom_s_helper_and_not_a_dictation_app_and_every_app_asks_for_all_three() {
+        use capture_core::meeting_detect::MicUser;
+        let claude = MicUser { pid: 501, bundle_id: Some("com.anthropic.claudefordesktop.helper".into()), name: Some("Claude Helper (".into()) };
+        let zoom = MicUser { pid: 700, bundle_id: Some("us.zoom.ZoomCefHelper.renderer".into()), name: Some("ZoomCefHelper (".into()) };
+        let dictate = MicUser { pid: 601, bundle_id: Some("com.example.dictate.helper".into()), name: Some("Dictate Helper".into()) };
+        let lookup = |pid: u32| match pid {
+            501 => names::Lookup::App { id: "com.anthropic.claudefordesktop".into(), name: "Claude".into() },
+            700 => names::Lookup::App { id: "us.zoom.xos".into(), name: "zoom.us".into() },
+            _ => names::Lookup::App { id: "com.example.dictate".into(), name: "Dictate".into() },
+        };
+        let first_card = |stored: serde_json::Value, user: &MicUser| {
+            let every_app = every_app_from_store(Some(&stored));
+            let mut d = Detector::new(settings_from_store(Some(stored)));
+            let asking = names::asking(d.settings().enabled, every_app);
+            let mut known = names::AppNames::new();
+            let b = Instant::now();
+            assert_eq!(d.observe(&[], b, false, true), None);
+            let mut prompt = None;
+            for s in [1, 6] {
+                let (users, held) = known.rewrite(std::slice::from_ref(user), asking, lookup);
+                assert!(held.is_empty(), "no line for any of these apps");
+                prompt = d.observe(&users, b + Duration::from_secs(s), false, true);
+            }
+            prompt.map(|p| (p.kind, p.key))
+        };
+        let only_calls = serde_json::json!({ "enabled": true, "askOtherApps": false, "muted": [] });
+        assert_eq!(first_card(only_calls.clone(), &claude), Some((AppKind::Other, "com.anthropic.claudefordesktop".to_string())), "Only calls: Claude");
+        assert_eq!(first_card(only_calls.clone(), &zoom), Some((AppKind::Meeting, "us.zoom.xos".to_string())), "Only calls: Zoom, through its helper");
+        assert_eq!(first_card(only_calls, &dictate), None, "Only calls: no card for a dictation app");
+        for every in [serde_json::json!({ "enabled": true, "askOtherApps": true, "muted": [] }), serde_json::json!({ "enabled": true, "muted": [] })] {
+            assert_eq!(first_card(every.clone(), &dictate), Some((AppKind::Other, "com.example.dictate".to_string())), "Every app: {every}");
+            assert_eq!(first_card(every, &claude), Some((AppKind::Other, "com.anthropic.claudefordesktop".to_string())));
+        }
+    }
+
+    /// A card on screen for an app the new choice leaves out stays for a device switch's three seconds and then goes, as
+    /// when the app lets go of the microphone (the next ticks leave it out); no new card comes for it.
+    #[test]
+    fn a_card_for_an_app_only_calls_leaves_out_goes_as_when_the_app_lets_go() {
+        use capture_core::meeting_detect::MicUser;
+        let dictate = MicUser { pid: 601, bundle_id: Some("com.example.dictate.helper".into()), name: Some("Dictate Helper".into()) };
+        let lookup = |_: u32| names::Lookup::App { id: "com.example.dictate".into(), name: "Dictate".into() };
+        let mut d = Detector::new(settings_from_store(Some(serde_json::json!({ "enabled": true, "askOtherApps": true, "muted": [] }))));
+        let mut known = names::AppNames::new();
+        let b = Instant::now();
+        let at = |s: u64| b + Duration::from_secs(s);
+        assert_eq!(d.observe(&[], at(0), false, true), None);
+        let every = names::asking(true, true);
+        let (users, _) = known.rewrite(std::slice::from_ref(&dictate), every, lookup);
+        assert_eq!(d.observe(&users, at(1), false, true), None);
+        let (users, _) = known.rewrite(std::slice::from_ref(&dictate), every, lookup);
+        let card = d.observe(&users, at(6), false, true).expect("Every app: the dictation app's card");
+        assert_eq!(card.key, "com.example.dictate");
+        let only = names::asking(true, false);
+        for s in [7, 8, 9, 10] {
+            let (users, held) = known.rewrite(std::slice::from_ref(&dictate), only, lookup);
+            assert!(users.is_empty() && held.is_empty(), "left out, with no line");
+            assert_eq!(d.observe(&users, at(s), false, true), None, "no new card");
+        }
+        assert!(!card_is_stale(d.absent_for(&card.key, at(9)), false, Duration::from_secs(3)), "within three seconds the card stays");
+        assert!(card_is_stale(d.absent_for(&card.key, at(10)), false, Duration::from_secs(4)), "then it goes, as when the app lets go");
     }
 }

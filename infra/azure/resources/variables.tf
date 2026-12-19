@@ -21,6 +21,26 @@ variable "group_object_id" {
   }
 }
 
+variable "app_client_id" {
+  description = "The client id of the Arvid sign-in app (the admin part's output app_client_id). It goes into team.json."
+  type        = string
+  validation {
+    condition     = can(regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$", var.app_client_id))
+    error_message = "app_client_id must be a GUID."
+  }
+}
+
+variable "new_meetings" {
+  description = "What a new meeting is in the team file: \"team\" (shared with the team) or \"private\"."
+  type        = string
+  default     = "team"
+  nullable    = false
+  validation {
+    condition     = contains(["team", "private"], var.new_meetings)
+    error_message = "new_meetings must be \"team\" or \"private\"."
+  }
+}
+
 variable "org_domain" {
   description = "A domain of the Microsoft Entra tenant, for example example.com. It goes into ai.json as the sign-in domain."
   type        = string
@@ -156,7 +176,14 @@ variable "budget_emails" {
 }
 
 variable "lock_resource_group" {
-  description = "Put a CanNotDelete lock on the resource group, so nobody deletes the AI by accident. Default true. See the README, \"Switching off\", for how to remove it."
+  description = "Put a CanNotDelete lock on the resource group, so nobody deletes it by accident. Default true. See the README, \"Switching off\", for how to remove it."
   type        = bool
   default     = true
+}
+
+variable "ai" {
+  description = "true: the AI resource, its chat model, its role and its usage log are made, and ai.json is printed. false: none of that is made or printed; the meeting storage is. Set the same value in the admin part. Default true."
+  type        = bool
+  default     = true
+  nullable    = false
 }

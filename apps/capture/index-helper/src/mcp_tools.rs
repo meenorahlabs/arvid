@@ -9,8 +9,9 @@ use rusqlite::Connection;
 use serde_json::{json, Map, Value};
 
 use crate::list::{list_meetings, ListQuery};
+use crate::mcp::team_meetings;
 use crate::mcp_pictures::photo_line;
-use crate::{folder, mcp_index, mcp_meeting, mcp_notes, mcp_pictures, mcp_running};
+use crate::{folder, mcp_arvid, mcp_index, mcp_meeting, mcp_notes, mcp_pictures, mcp_running, mcp_team};
 use crate::search::{search, SearchQuery, MARK_END, MARK_START};
 
 /// The most bytes the one text block of an answer has.
@@ -28,18 +29,31 @@ macro_rules! reading_text {
 }
 
 /// Said to the client at `initialize` and `server/discover` by an Arvid whose `ASSISTANT_NOTES` is off.
-const INSTRUCTIONS_OFF: &str = concat!(reading_text!(), " Arvid tools version 2.");
+const INSTRUCTIONS_OFF: &str = concat!(reading_text!(), " Arvid tools version 4.");
 
 /// The same, with the note sentences, for an Arvid whose `ASSISTANT_NOTES` is on.
 const INSTRUCTIONS_ON: &str = concat!(
     reading_text!(),
     " Save a note in a meeting only when the person asks, never on your own. Call get_running_meeting first and save it in the running meeting; when none runs, name the latest meeting and ask before saving there. Give a heading and the most important points only, at most 800 characters and up to 3 sources, never a whole answer; when the answer is too_long, shorten it and try again. Then tell the person where it was saved.",
-    " Arvid tools version 2."
+    " Arvid tools version 4."
 );
+
+/// The ending of both instruction texts.
+const VERSION_SENTENCE: &str = " Arvid tools version 4.";
 
 /// What the door says at `initialize` and `server/discover`; the note sentences only when `notes` is on.
 pub fn instructions(notes: bool) -> &'static str {
     if notes { INSTRUCTIONS_ON } else { INSTRUCTIONS_OFF }
+}
+
+/// `instructions(notes)`, with the team's rules before the version when `team` (the door's team mode) is on.
+pub fn instructions_for(notes: bool, team: bool) -> String {
+    let base = instructions(notes);
+    if !team {
+        return base.to_string();
+    }
+    let head = base.strip_suffix(VERSION_SENTENCE).unwrap_or(base);
+    format!("{head}{}{VERSION_SENTENCE}", mcp_team::TEAM_TEXT)
 }
 
 const NO_INDEX: &str = "Arvid has not built its meeting index on this computer, or this Arvid keeps it elsewhere. Open Arvid once, or use the line in Arvid's Settings.";
@@ -48,7 +62,7 @@ const INDEX_DAMAGED: &str = "Arvid's index could not be read. Open Arvid; it rep
 
 const INDEX_OLDER: &str = "Arvid's index is from an older Arvid. Open Arvid once so it updates the index.";
 
-const INDEX_NEWER: &str = "Arvid was updated after this session started. Start a new session.";
+const INDEX_NEWER: &str = "Arvid was updated after this app started Arvid's tools. Quit the app completely (not just this chat) and open it again.";
 
 const NOT_ARVID_INDEX: &str = "This file is not Arvid's meeting index. Open Arvid once, or use the line in Arvid's Settings.";
 
@@ -59,15 +73,29 @@ const TOOLS_JSON: &str = include_str!("mcp_tools.json");
 /// The two tools only an Arvid whose `ASSISTANT_NOTES` is on lists.
 const NOTE_TOOLS: [&str; 2] = ["get_running_meeting", "add_assistant_note"];
 
-/// The tools as `tools/list` answers: `{"tools": [...]}`; without the note tools when `notes` is off.
-pub fn tools(notes: bool) -> Value {
+/// The tools as `tools/list` answers: `{"tools": [...]}`; without the note tools when `notes` is off and without the
+/// `whose` input when `team` (the door's team mode) is off.
+pub fn tools_for(notes: bool, team: bool) -> Value {
     let mut all: Value = serde_json::from_str(TOOLS_JSON).expect("mcp_tools.json is JSON");
-    if !notes {
-        if let Some(list) = all["tools"].as_array_mut() {
+    if let Some(list) = all["tools"].as_array_mut() {
+        if !notes {
             list.retain(|t| !NOTE_TOOLS.iter().any(|n| t["name"] == *n));
+        }
+        if !team {
+            for t in list {
+                if let Some(p) = t["inputSchema"]["properties"].as_object_mut() {
+                    p.remove("whose");
+                }
+            }
         }
     }
     all
+}
+
+/// Every tool of the build with every input any edition takes, used only for the names `is_tool` knows.
+/// `tools/list` answers `tools_for` with the door's team mode.
+pub fn tools(notes: bool) -> Value {
+    tools_for(notes, true)
 }
 
 pub fn is_tool(name: &str, notes: bool) -> bool {
@@ -130,6 +158,8 @@ struct Args {
     limit: usize,
     offset: i64,
     query: String,
+    /// `mine`, `team` or `all`, as the person asked (`all` when they did not).
+    whose: String,
 }
 
 /// A local day `YYYY-MM-DD` that is a real day, as SQLite reads it (`date(?1) = ?1`), and its start in ms in the
@@ -147,9 +177,16 @@ fn day(name: &str, v: &Value, end: bool) -> Result<(String, i64), String> {
 }
 
 /// The arguments of one of the two tools, checked before the index is looked for; `Err` is the whole sentence
-/// `"<input>: <rule>"`.
-fn check(list: bool, args: &Value) -> Result<Args, String> {
-    let mut a = Args { filters: Map::new(), order: String::new(), limit: if list { 25 } else { 8 }, offset: 0, query: String::new() };
+/// `"<input>: <rule>"`. `whose` is an input only where `team` (the build's team line) is on.
+fn check(list: bool, args: &Value, team: bool) -> Result<Args, String> {
+    let mut a = Args {
+        filters: Map::new(),
+        order: String::new(),
+        limit: if list { 25 } else { 8 },
+        offset: 0,
+        query: String::new(),
+        whose: "all".to_string(),
+    };
     let (orders, max): (&[&str], i64) = if list { (&["newest", "oldest", "longest"], 100) } else { (&["relevance", "newest"], 20) };
     a.order = orders[0].to_string();
     let (mut from, mut to, mut has_query) = (None, None, false);
@@ -165,6 +202,10 @@ fn check(list: bool, args: &Value) -> Result<Args, String> {
             "kind" => match v.as_str().filter(|s| ["live", "upload", "link"].contains(s)) {
                 Some(s) => drop(a.filters.insert(name.into(), json!(s))),
                 None => return Err("kind: one of live, upload, link".into()),
+            },
+            "whose" if team => match v.as_str().filter(|s| ["mine", "team", "all"].contains(s)) {
+                Some(s) => a.whose = s.to_string(),
+                None => return Err("whose: one of mine, team, all".into()),
             },
             "has_photos" | "has_screenshots" if list => match v.as_bool() {
                 Some(b) => drop(a.filters.insert(name.into(), json!(b))),
@@ -244,15 +285,16 @@ pub(crate) fn meta(conn: &Connection, key: &str) -> Option<String> {
 
 /// The number of meeting folders the index could not read; 0 when the table cannot be asked.
 pub(crate) fn unreadable_meetings(conn: &Connection) -> Value {
-    json!(conn.query_row("SELECT count(*) FROM unreadable", [], |r| r.get::<_, i64>(0)).unwrap_or(0))
+    json!(conn.query_row("SELECT count(*) FROM unreadable WHERE instr(id, '/') = 0", [], |r| r.get::<_, i64>(0)).unwrap_or(0))
 }
 
 /// `index_updated`, `events_folder` and `unreadable_meetings`, which every list and search answer starts with.
-fn head(conn: &Connection) -> Map<String, Value> {
+fn head(conn: &Connection, root: Option<&Path>) -> Map<String, Value> {
     let mut m = Map::new();
     m.insert("index_updated".into(), local(conn, meta(conn, "last_read_at").and_then(|s| s.parse().ok())));
     m.insert("events_folder".into(), meta(conn, "events").map_or(Value::Null, Value::String));
     m.insert("unreadable_meetings".into(), unreadable_meetings(conn));
+    mcp_team::stamp(conn, root, &mut m);
     m
 }
 
@@ -268,27 +310,40 @@ pub(crate) fn meeting(conn: &Connection, row: &Value) -> Map<String, Value> {
 
 /// A list or search row: `meeting()` plus the meeting's `topic`, only when it has one, at most its first 300 characters
 /// (`get_meeting` has the whole topic).
-fn listed_row(conn: &Connection, row: &Value) -> Map<String, Value> {
+fn listed_row(conn: &Connection, row: &Value, root: Option<&Path>) -> Map<String, Value> {
     let mut m = meeting(conn, row);
     if let Some(topic) = row["topic"].as_str() {
         m.insert("topic".into(), json!(topic.chars().take(300).collect::<String>()));
     }
+    mcp_team::mark(root, row, &mut m);
     m
 }
 
-fn list_answer(conn: &Connection, a: &Args) -> Answer {
-    let q = json!({
-        "sort": if a.order == "longest" { "length" } else { "date" }, "order": if a.order == "oldest" { "asc" } else { "desc" },
-        "filters": a.filters, "limit": a.limit, "offset": a.offset
-    });
-    let r = list_meetings(conn, &db(ListQuery::from_params(&q))?)?;
+/// The filters of a list or search with `whose` as the index is asked, or `None` when no meeting can be there.
+fn filters_for(a: &Args, root: Option<&Path>) -> Option<Map<String, Value>> {
+    let mut f = a.filters.clone();
+    f.insert("whose".into(), json!(mcp_team::whose_for(root, &a.whose)?));
+    Some(f)
+}
+
+fn list_answer(conn: &Connection, a: &Args, root: Option<&Path>) -> Answer {
+    let r = match filters_for(a, root) {
+        Some(filters) => {
+            let q = json!({
+                "sort": if a.order == "longest" { "length" } else { "date" }, "order": if a.order == "oldest" { "asc" } else { "desc" },
+                "filters": filters, "limit": a.limit, "offset": a.offset
+            });
+            list_meetings(conn, &db(ListQuery::from_params(&q))?)?
+        }
+        None => json!({"meetings": [], "total": 0}),
+    };
     let total = r["total"].as_i64().unwrap_or(0);
     let items: Vec<Value> = r["meetings"]
         .as_array()
         .into_iter()
         .flatten()
         .map(|row| {
-            let mut m = listed_row(conn, row);
+            let mut m = listed_row(conn, row, root);
             for (key, from) in [("kind", "kind"), ("people", "people"), ("photos", "photos"), ("screenshots", "screenshots")] {
                 m.insert(key.into(), row[from].clone());
             }
@@ -296,7 +351,7 @@ fn list_answer(conn: &Connection, a: &Args) -> Answer {
         })
         .collect();
     let build = |n: usize, cut: bool| {
-        let mut b = head(conn);
+        let mut b = head(conn, root);
         b.insert("total".into(), json!(total));
         b.insert("meetings".into(), json!(&items[..n]));
         if a.offset + (n as i64) < total {
@@ -328,15 +383,20 @@ fn hit(p: &Value) -> Value {
     json!({"source": p["source"], "file": p["file"], "lines": lines, "at": p["at"], "speaker": p["speaker"], "text": text})
 }
 
-fn search_answer(conn: &Connection, a: &Args) -> Answer {
-    let q = json!({"q": a.query, "filters": a.filters, "sort": if a.order == "newest" { "date" } else { "relevance" }, "limit": a.limit});
-    let r = search(conn, &db(SearchQuery::from_params(&q))?)?;
+fn search_answer(conn: &Connection, a: &Args, root: Option<&Path>) -> Answer {
+    let r = match filters_for(a, root) {
+        Some(filters) => {
+            let q = json!({"q": a.query, "filters": filters, "sort": if a.order == "newest" { "date" } else { "relevance" }, "limit": a.limit});
+            search(conn, &db(SearchQuery::from_params(&q))?)?
+        }
+        None => json!({"hits": [], "near": [], "meeting_count": 0, "dropped": []}),
+    };
     let meetings: Vec<Value> = r["hits"]
         .as_array()
         .into_iter()
         .flatten()
         .map(|g| {
-            let mut m = listed_row(conn, &g["meeting"]);
+            let mut m = listed_row(conn, &g["meeting"], root);
             m.insert("people".into(), g["meeting"]["people"].clone());
             m.insert("hits".into(), json!(g["passages"].as_array().into_iter().flatten().map(hit).collect::<Vec<_>>()));
             m.insert("more_hits".into(), g["more"].clone());
@@ -348,14 +408,14 @@ fn search_answer(conn: &Connection, a: &Args) -> Answer {
         .into_iter()
         .flatten()
         .map(|n| {
-            let mut m = listed_row(conn, &n["meeting"]);
+            let mut m = listed_row(conn, &n["meeting"], root);
             m.remove("length_min");
             m.insert("hit".into(), hit(&n["passage"]));
             Value::Object(m)
         })
         .collect();
     let build = |n: usize, c: usize, cut: bool| {
-        let mut b = head(conn);
+        let mut b = head(conn, root);
         b.insert("meetings".into(), json!(&meetings[..n]));
         b.insert("close_spellings".into(), json!(&close[..c]));
         b.insert("meetings_with_hits".into(), r["meeting_count"].clone());
@@ -382,6 +442,8 @@ fn search_answer(conn: &Connection, a: &Args) -> Answer {
 /// when the request has one, the time in ms and the resolver of a meeting's folder.
 pub struct Ctx<'a> {
     pub notes: bool,
+    /// The build's `TEAM_MEETINGS` line: `whose` is an input. Team mode itself also needs the index's team folder.
+    pub team: bool,
     pub client: Option<&'a str>,
     pub now_ms: i64,
     pub resolve: &'a dyn Fn(&Path, &str) -> Option<PathBuf>,
@@ -391,7 +453,7 @@ pub struct Ctx<'a> {
 
 impl<'a> Ctx<'a> {
     pub fn new(notes: bool, client: Option<&'a str>, now_ms: i64) -> Ctx<'a> {
-        Ctx { notes, client, now_ms, resolve: &folder::resolve, append: &crate::note_file::append }
+        Ctx { notes, team: team_meetings(), client, now_ms, resolve: &folder::resolve, append: &crate::note_file::append }
     }
 }
 
@@ -400,24 +462,34 @@ impl<'a> Ctx<'a> {
 pub fn call(name: &str, args: &Value, index: Option<&Path>, ctx: &Ctx) -> Outcome {
     type Run<'r> = Box<dyn FnOnce(&Connection) -> Result<Sent, Fail> + 'r>;
     let moved = Cell::new(false);
+    let team = ctx.team;
     let run: Run = match name {
         "list_meetings" | "search_meetings" => {
             let list = name == "list_meetings";
-            match check(list, args) {
-                Ok(a) => Box::new(move |c| plain(if list { list_answer(c, &a) } else { search_answer(c, &a) })),
+            match check(list, args, team) {
+                Ok(a) => Box::new(move |c| {
+                    let root = mcp_team::team_root(c, team);
+                    plain(if list { list_answer(c, &a, root.as_deref()) } else { search_answer(c, &a, root.as_deref()) })
+                }),
                 Err(sentence) => return failure("invalid_arguments", &sentence),
             }
         }
         "get_meeting" => match mcp_meeting::check_get(args) {
-            Ok(id) => Box::new(move |c| plain(mcp_meeting::get_meeting(c, &id))),
+            Ok(id) => Box::new(move |c| plain(mcp_meeting::get_meeting(c, &id, mcp_team::team_root(c, team).as_deref()))),
             Err(sentence) => return failure("invalid_arguments", &sentence),
         },
         "read_meeting" => match mcp_meeting::check_read(args) {
-            Ok(r) => Box::new(move |c| plain(mcp_meeting::read_meeting(c, &r))),
+            Ok(r) => Box::new(move |c| plain(mcp_meeting::read_meeting(c, &r, mcp_team::team_root(c, team).as_deref()))),
             Err(sentence) => return failure("invalid_arguments", &sentence),
         },
         "get_picture" => match mcp_pictures::check(args) {
-            Ok((id, file)) => Box::new(move |c| mcp_pictures::get_picture(c, &id, &file)),
+            Ok((id, file)) => {
+                let (index, now_ms) = (index, ctx.now_ms);
+                Box::new(move |c| {
+                    let root = mcp_team::team_root(c, team);
+                    mcp_pictures::get_picture(c, &id, &file, root.as_deref(), &|id, file| mcp_arvid::ask(index, id, file, now_ms))
+                })
+            }
             Err(sentence) => return failure("invalid_arguments", &sentence),
         },
         "get_running_meeting" if ctx.notes => {
@@ -426,7 +498,7 @@ pub fn call(name: &str, args: &Value, index: Option<&Path>, ctx: &Ctx) -> Outcom
             }
             let (now_ms, path) = (ctx.now_ms, index.map(Path::to_path_buf));
             Box::new(move |c| match &path {
-                Some(p) => plain(mcp_running::answer(c, p, now_ms)),
+                Some(p) => plain(mcp_running::answer(c, p, now_ms, ctx.resolve)),
                 None => Err(Fail::Index("no_index")),
             })
         }

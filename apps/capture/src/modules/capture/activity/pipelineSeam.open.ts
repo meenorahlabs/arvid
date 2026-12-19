@@ -4,6 +4,7 @@
 // account's server), as the setup file says; each Start decides. Every name the
 // full twin exports, taken from direct/.
 import { useEffect, useRef, useState } from "react";
+import type { SettingsSectionId } from "@/shell/contract";
 import type { AddedFiles, AddedFilesArgs } from "@/modules/capture/lib/addedTypes";
 import { createAddedFiles } from "./direct/addFile/addedFiles";
 import { tauriDeps } from "./direct/addFile/tauriDeps";
@@ -22,6 +23,9 @@ export { useAccountStart } from "./direct/accountStart";
 /** An account's meeting server and own-cloud Arvid Open both read a screenshot
  *  with the extract prompt, so a waiting screenshot says "reading…". */
 export const SCREENSHOTS_READ = true;
+
+/** The section Settings opens on when a meeting cannot start: no sign-in or setup files yet, so Account. */
+export const SETTINGS_SECTION: SettingsSectionId = "account";
 
 export const useRelayConnection = useAccountConnection;
 export const useEventStream = useAccountStream;

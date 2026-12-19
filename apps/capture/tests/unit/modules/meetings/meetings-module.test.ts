@@ -66,8 +66,9 @@ describe("the Meetings module", () => {
   it("is a View, a Home card and a Settings section, nothing else: no Activity, no bar, no storage, no window", () => {
     expect(Object.keys(meetings).sort()).toEqual(["View", "home", "icon", "id", "settings", "title"]);
     expect(Object.keys(meetings.home ?? {})).toEqual(["cards"]);
-    expect(Object.keys(meetings.settings ?? {})).toEqual(["Section"]);
+    expect(Object.keys(meetings.settings ?? {})).toEqual(["Section", "section"]);
     expect(typeof meetings.settings?.Section).toBe("function");
+    expect(meetings.settings?.section).toBe("meetings");
     expect(meetings.id).toBe("meetings");
     expect(meetings.title).toBe("meetings.title");
     expect(meetings.icon).toBeTruthy();
@@ -126,7 +127,7 @@ describe("the Meetings module", () => {
   describe("the boundary", () => {
     const files = sources(MODULE_DIR);
 
-    it("reaches Tauri only through lib/tauriIndex.ts, lib/tauriName.ts (the rename's two commands), lib/folder.ts and lib/pictures.ts, whose one reader of the disk is readFile with BaseDirectory", () => {
+    it("reaches Tauri only through lib/tauriIndex.ts, lib/tauriName.ts (the rename's two commands), lib/tauriSharing.ts (who sees a meeting), lib/tauriTeam.ts (the fetch the screen asks), lib/teamPictures.ts (a colleague's photo), lib/folder.ts and lib/pictures.ts, whose one reader of the disk is readFile with BaseDirectory", () => {
       expect(files.length).toBeGreaterThanOrEqual(6);
       const seen: Record<string, string[]> = {};
       for (const file of files) {
@@ -137,6 +138,9 @@ describe("the Meetings module", () => {
         "lib/folder.ts": ["@tauri-apps/api/path", "@tauri-apps/plugin-opener"],
         "lib/pictures.ts": ["@tauri-apps/plugin-fs"],
         "lib/tauriName.ts": ["@tauri-apps/api/core"],
+        "lib/tauriSharing.ts": ["@tauri-apps/api/core"],
+        "lib/tauriTeam.ts": ["@tauri-apps/api/core"],
+        "lib/teamPictures.ts": ["@tauri-apps/api/core"],
         "lib/tauriIndex.ts": ["@tauri-apps/api/core", "@tauri-apps/api/event"],
       });
       // The fs plugin is reached by plain named imports alone (no namespace, default, type-only or dynamic import, no

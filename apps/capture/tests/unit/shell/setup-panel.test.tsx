@@ -155,7 +155,7 @@ describe("Home", () => {
 
   it("Shell builds the step from the sign-in and the connect state it already has, and hands it to Home", () => {
     const shell = src("shell/Shell.tsx");
-    expect(shell).toContain("useHomeSetup({ view: login.view, signIn: login.signIn, cancelSignIn: login.cancel, connect: arvidConnect, busy: anyBusy, t, openSettings })");
+    expect(shell).toContain("useHomeSetup({ view: login.view, signIn: login.signIn, cancelSignIn: login.cancel, connect: arvidConnect, busy: anyBusy, t, openSettings: openAccount })");
     expect(shell).toContain("setup={homeSetup}");
     expect(src("shell/home/useHomeSetup.tsx")).toContain("accountConnectState(connect)");
   });

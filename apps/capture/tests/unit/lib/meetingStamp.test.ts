@@ -69,6 +69,17 @@ describe("stampOf", () => {
     expect(stampOf({}, "", { made: false })).toEqual({ visibility: "private" });
   });
 
+  it("takes the live meeting's choice and nothing else; without one every writer stamps private", () => {
+    expect(stampOf(ACCOUNT, "0.1.7", { start: START, made: true, visibility: "team" }).visibility).toBe("team");
+    expect(stampOf(OLA, "0.1.7", { made: true, visibility: "private" }).visibility).toBe("private");
+    expect(stampOf(OLA, "0.1.7", { made: false }).visibility).toBe("private");
+    for (const odd of ["Team", " team", "", "public", null, undefined]) {
+      expect(stampOf(OLA, "0.1.7", { made: true, visibility: odd as never }).visibility, String(odd)).toBe("private");
+    }
+    const meta = JSON.parse(metadataToJson({ name: "Kundemøte Fjordlys", ...stampOf(ACCOUNT, "0.1.7", { start: START, made: true, visibility: "team" }) }));
+    expect(meta.visibility).toBe("team");
+  });
+
   it("reaches meeting.json through the serializer as the account example", () => {
     const meta = JSON.parse(metadataToJson({ name: "Kundemøte Fjordlys", ...stampOf(ACCOUNT, "0.1.7", { start: START, made: true }) }));
     expect(meta).toEqual({

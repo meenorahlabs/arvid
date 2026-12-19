@@ -184,6 +184,40 @@ describe("useStorageSync", () => {
     expect(result.current.status).toBe("idle");
   });
 
+  it("a_meeting_end_runs_the_whole_sweep_while_the_team_state_holds_a_refusal", async () => {
+    Object.assign(h.status, { retry: true });
+    const { rerender } = mount();
+    rerender({ ...base, meetingOver: true });
+    await settle();
+    expect(uploads()).toEqual([{ cmd: "storage_sync_sweep", args: { exclude: null } }]);
+    rerender({ ...base, meetingOver: true, summariesCount: 1 });
+    await settle();
+    expect(uploads().map((c) => c.cmd)).toEqual(["storage_sync_sweep", "storage_sync_folder"]);
+    Object.assign(h.status, { retry: false });
+    const b = mount();
+    b.rerender({ ...base, meetingOver: true });
+    await settle();
+    expect(uploads().map((c) => c.cmd)).toEqual(["storage_sync_sweep", "storage_sync_folder", "storage_sync_folder"]);
+  });
+
+  it("tells the team fetch once its launch sweep has settled, and also when sync is not ready", async () => {
+    let release!: () => void;
+    h.hold = new Promise<void>((r) => { release = r; });
+    const afterLaunchSweep = vi.fn();
+    renderHook(() => useStorageSync({ baseUrl: "", token: "", rootDir: "events", ...base, afterLaunchSweep }));
+    await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
+    expect(uploads()).toEqual([{ cmd: "storage_sync_sweep", args: { exclude: "kari_2026-11-20_100000" } }]);
+    expect(afterLaunchSweep).not.toHaveBeenCalled();
+    release();
+    await settle();
+    expect(afterLaunchSweep).toHaveBeenCalledTimes(1);
+    h.status = { ...h.status, configured: false };
+    const notReady = vi.fn();
+    renderHook(() => useStorageSync({ baseUrl: "", token: "", rootDir: "events", ...base, afterLaunchSweep: notReady }));
+    await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
+    expect(notReady).toHaveBeenCalledTimes(1);
+  });
+
   it("the_hook_never_names_the_closed_marker", () => {
     const text = readFileSync(resolve(process.cwd(), "src/modules/capture/hooks/useStorageSync.ts"), "utf8");
     expect(text).not.toContain("sync" + ".json");

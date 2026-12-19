@@ -59,7 +59,7 @@ fn the_usage_line_names_all_three_forms() {
     assert_eq!(run.code, Some(2));
     assert_eq!(
         run.stderr,
-        "arvid-index: usage: arvid-index --events <folder> --index <folder>/<index file> [--logs <folder> --arvid-version <version>], or arvid-index mcp [--index <folder>/<index file>], or arvid-index check <folder>\n"
+        "arvid-index: usage: arvid-index --events <folder> --index <folder>/<index file> [--logs <folder> --arvid-version <version>] [--team <folder>], or arvid-index mcp [--index <folder>/<index file>], or arvid-index check <folder>\n"
     );
 }
 

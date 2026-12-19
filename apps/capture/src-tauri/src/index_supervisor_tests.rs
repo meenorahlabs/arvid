@@ -433,7 +433,7 @@ fn the_real_helper_answers_through_the_real_spawner_and_stops_at_once() {
     eventually("the real helper runs", || sup.state() == SupState::Running);
     let status = sup.request("status", None, QUERY_WAIT).unwrap();
     assert_eq!(status["events_read"], json!(false));
-    assert_eq!(status["index_version"], json!(3));
+    assert_eq!(status["index_version"], json!(4));
     // The helper took the log arguments and could not write its start line: it makes `logs` only inside a meetings
     // folder that is there, and says so once, with the kind and no path.
     let unwritable = || lines.lock().unwrap().iter().filter(|l| l.contains("log unwritable")).cloned().collect::<Vec<_>>();

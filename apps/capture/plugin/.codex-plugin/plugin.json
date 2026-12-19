@@ -1,6 +1,6 @@
 {
   "name": "arvid",
-  "version": "1.2.0",
+  "version": "1.4.1",
   "description": "Search and read your Arvid meetings on this computer, and save short notes in them. Works in Cowork tasks that run on your computer; tasks that run in the cloud are not promised to reach Arvid.",
   "skills": "./skills/",
   "mcpServers": "./.mcp.json"

@@ -11,10 +11,12 @@
 // aria-label and the resting colour is the app's `muted-foreground` token
 // (comfortably past 4.5:1 on the white page) rather than a ghost grey.
 
-import { useEffect, useLayoutEffect, useRef } from "react";
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
 import { cn } from "@arvid/core/lib/utils";
 import { useShell, type MessageKey } from "@/shell/services";
 import type { NoteEntry } from "../activity/context";
+import { weave, type SheetEntry } from "../lib/noteSheet";
+import { SheetEntryView, entryName, useArrivals } from "./sheet-entry";
 
 /** Meeting metadata, rendered as the page's title + byline. Lives here because
  *  the notes page is now its only consumer. */
@@ -45,6 +47,8 @@ export function NotesSection({
   onNotes,
   onFlush,
   statusLine,
+  barEnd,
+  sheet,
 }: {
   details: MeetingDetailsValue;
   onDetails: (patch: Partial<MeetingDetailsValue>) => void;
@@ -57,8 +61,51 @@ export function NotesSection({
   onNotes: (updater: (prev: NoteEntry[]) => NoteEntry[]) => void;
   onFlush: () => void;
   statusLine: string;
+  /** What sits at the right end of the bottom bar (the Open in… button and its words). */
+  barEnd?: ReactNode;
+  /** What other writers saved for this meeting, shown between the lines as boxes: an array (an empty one too) turns
+   *  the boxes on; null or absent, the card as it was. */
+  sheet?: SheetEntry[] | null;
 }) {
   const { t } = useShell();
+  const areaRef = useRef<HTMLDivElement>(null);
+  const on = sheet !== null && sheet !== undefined;
+  const arrivals = useArrivals(sheet);
+  const woven = useMemo(() => weave(notes, sheet ?? []), [notes, sheet]);
+  const fresh = on ? sheet.filter((e) => arrivals.has(e.key)) : [];
+  const polite = fresh.length === 0 ? "" : fresh.length === 1 ? t("capture.sheet.arrived", { name: entryName(fresh[0], t) }) : t("capture.sheet.arrivedMany");
+
+  // When the boxes change, read before they are drawn where the page stands: at its bottom (within 4 px), else the
+  // element to hold (the focused line when it is in view, else the first line or box in view) and its top. After the
+  // draw, keep the bottom in sight or move the scroll by what that element moved.
+  const keysNow = on ? sheet.map((e) => e.key).join("|") : "";
+  const keysSeen = useRef(keysNow);
+  const hold = useRef<{ bottom: boolean; el: Element | null; top: number } | null>(null);
+  if (keysNow !== keysSeen.current) {
+    keysSeen.current = keysNow;
+    const area = areaRef.current;
+    if (area) {
+      if (area.scrollHeight - area.clientHeight - area.scrollTop <= 4) hold.current = { bottom: true, el: null, top: 0 };
+      else {
+        const box = area.getBoundingClientRect();
+        const inView = (el: Element) => { const r = el.getBoundingClientRect(); return r.bottom > box.top && r.top < box.bottom; };
+        const focused = document.activeElement;
+        const el = focused instanceof HTMLTextAreaElement && area.contains(focused) && inView(focused)
+          ? focused
+          : Array.from(area.querySelectorAll("textarea, [role='note']")).find(inView) ?? null;
+        hold.current = el ? { bottom: false, el, top: el.getBoundingClientRect().top } : null;
+      }
+    }
+  }
+  useLayoutEffect(() => {
+    const h = hold.current;
+    hold.current = null;
+    const area = areaRef.current;
+    if (!h || !area) return;
+    if (h.bottom) area.scrollTop = area.scrollHeight;
+    else if (h.el && h.el.isConnected) area.scrollTop += h.el.getBoundingClientRect().top - h.top;
+  }, [keysNow]);
+
   // id of a block to focus once it has rendered (after Enter / Backspace-merge).
   const focusRef = useRef<string | null>(null);
   const blockRefs = useRef(new Map<string, HTMLTextAreaElement>());
@@ -110,9 +157,13 @@ export function NotesSection({
     // leaves anything the user was typing in.
     <section
       onBlur={onFlush}
-      className="flex min-h-0 flex-col overflow-hidden rounded-lg border border-border bg-card shadow-sm"
+      className="relative flex min-h-0 flex-col overflow-hidden rounded-lg border border-border bg-card shadow-sm"
     >
-      <div className="min-h-0 flex-1 overflow-y-auto px-9 pt-8 pb-6">
+      <div
+        ref={areaRef}
+        style={on ? { overflowAnchor: "none" } : undefined}
+        className="min-h-0 flex-1 overflow-y-auto px-9 pb-6 pt-8"
+      >
         {/* ── document header ─────────────────────────────────── */}
         <input
           aria-label={t("capture.notes.title")}
@@ -143,6 +194,9 @@ export function NotesSection({
         <div className="mt-5 mb-4 h-px bg-border" />
 
         {/* ── body ────────────────────────────────────────────── */}
+        {woven.head.map((e) => (
+          <SheetEntryView key={e.key} entry={e} size="page" arrived={arrivals.get(e.key) ?? null} t={t} />
+        ))}
         {notes.length === 0 ? (
           <div className="flex">
             <span className="w-12 shrink-0" aria-hidden="true" />
@@ -158,24 +212,30 @@ export function NotesSection({
           </div>
         ) : (
           notes.map((n) => (
-            <NoteBlock
-              key={n.id}
-              entry={n}
-              register={(el) => {
-                if (el) blockRefs.current.set(n.id, el);
-                else blockRefs.current.delete(n.id);
-              }}
-              onText={(t) => setText(n.id, t)}
-              onSplit={() => splitAfter(n.id)}
-              onRemove={() => removeBlock(n.id)}
-            />
+            <Fragment key={n.id}>
+              <NoteBlock
+                entry={n}
+                register={(el) => {
+                  if (el) blockRefs.current.set(n.id, el);
+                  else blockRefs.current.delete(n.id);
+                }}
+                onText={(t) => setText(n.id, t)}
+                onSplit={() => splitAfter(n.id)}
+                onRemove={() => removeBlock(n.id)}
+              />
+              {(woven.after[n.id] ?? []).map((e) => (
+                <SheetEntryView key={e.key} entry={e} size="page" arrived={arrivals.get(e.key) ?? null} t={t} />
+              ))}
+            </Fragment>
           ))
         )}
       </div>
 
-      <div className="flex shrink-0 items-center justify-between border-t border-border px-9 py-2
-                      text-xs text-muted-foreground">
-        <span>{statusLine}</span>
+      {on && <p aria-live="polite" className="sr-only">{polite}</p>}
+
+      <div className="flex h-[33px] shrink-0 items-center justify-between gap-3 border-t border-border px-9 text-xs text-muted-foreground">
+        <span className="shrink-0 whitespace-nowrap">{statusLine}</span>
+        {barEnd && <div className="flex min-w-0 flex-1 items-center justify-end gap-3">{barEnd}</div>}
       </div>
     </section>
   );
@@ -231,6 +291,18 @@ function NoteBlock({
     el.style.height = "auto";
     el.style.height = `${el.scrollHeight}px`;
   }, [entry.text]);
+
+  // The height follows the width too: a narrower column wraps the text into more rows.
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => {
+      el.style.height = "auto";
+      el.style.height = `${el.scrollHeight}px`;
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
 
   const stamp = `${pad(entry.at.getHours())}:${pad(entry.at.getMinutes())}`;
 

@@ -23,7 +23,7 @@ use arvid_index::scan::{ScanObserver, MAX_TEXT_BYTES};
 use fixtures::*;
 use process::run_closed;
 
-const USAGE: &str = "arvid-index: usage: arvid-index --events <folder> --index <folder>/<index file> [--logs <folder> --arvid-version <version>], or arvid-index mcp [--index <folder>/<index file>], or arvid-index check <folder>\n";
+const USAGE: &str = "arvid-index: usage: arvid-index --events <folder> --index <folder>/<index file> [--logs <folder> --arvid-version <version>] [--team <folder>], or arvid-index mcp [--index <folder>/<index file>], or arvid-index check <folder>\n";
 const MAC_NOTE: &str = "On a Mac, \"isn't allowed\" here can be about Terminal: allow Terminal to open this folder under System Settings > Privacy & Security > Files & Folders (or Full Disk Access), then check again.\n";
 const NOT_MEETINGS: &str = "2 are not meetings:\n  ask_2026-11-01_120000: This is one of Arvid's own Help questions, not a meeting. (help_question)\n  lydfil_2026-06-01_100000: There is no transcript and no meeting details in this folder. (no_meeting_files)\n";
 const IN_PART: &str = "1 was read only in part:\n  budsjett_2026-08-01_090000: The meeting details file couldn't be read, so the meeting is listed by its folder name. (details_unreadable)\n";

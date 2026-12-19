@@ -103,7 +103,7 @@ describe("LoginSection", () => {
 
   it("renders the seven rows", () => {
     const { rerender } = render(<LoginSection view={view({ supported: false })} {...cbs()} />);
-    expect(screen.getByText("Account")).not.toBeNull();
+    expect(screen.queryByText("Account"), "no title of its own: the section's heading names it").toBeNull();
     expect(screen.getByText("Not available on this computer.")).not.toBeNull();
     rerender(<LoginSection view={view({ configured: false, status: "unavailable" })} {...cbs()} />);
     expect(screen.getByText("Not available in this build.")).not.toBeNull();
@@ -155,14 +155,16 @@ describe("SettingsModal → Account section", () => {
     calendar: null, onCalendarConnect: vi.fn(), onCalendarCancel: vi.fn(), onCalendarDisconnect: vi.fn(), onCalendar: vi.fn(),
     onLoginSignIn: vi.fn(), onLoginCancel: vi.fn(), onLoginSignOut: vi.fn(),
   };
-  it("renders the section once the view is read, above Calendar, and relays Sign out", () => {
-    const { rerender, container } = render(<SettingsModal {...base} login={null} />);
-    expect(screen.queryByText("Account")).toBeNull();
+  it("renders the part once the view is read, in Account, listed above Calendar, and relays Sign out", () => {
+    const { rerender } = render(<SettingsModal {...base} login={null} />);
+    expect(screen.getByRole("tabpanel", { name: "Account" }).textContent, "only the section's heading").toBe("Account");
     const calendar = { supported: true, promptEnabled: true, attachAttendees: false, providers: [] };
     rerender(<SettingsModal {...base} login={signedIn} calendar={calendar} />);
-    const text = container.textContent ?? "";
-    expect(text.indexOf("Account")).toBeGreaterThan(-1);
-    expect(text.indexOf("Account")).toBeLessThan(text.indexOf("Calendar"));
+    const names = screen.getAllByRole("tab").map((el) => el.textContent);
+    expect(names.indexOf("Account")).toBe(0);
+    expect(names.indexOf("Account")).toBeLessThan(names.indexOf("Calendar"));
+    const account = screen.getByRole("tabpanel", { name: "Account" });
+    expect(account.contains(screen.getByRole("button", { name: "Sign out" }))).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
     expect(base.onLoginSignOut).toHaveBeenCalledTimes(1);
   });

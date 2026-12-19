@@ -16,11 +16,13 @@ mod paths;
 // `CREATE_NO_WINDOW` is read by the Windows spawn only and the tests pin it everywhere.
 #[allow(dead_code)]
 mod process;
+mod live_notes;
 mod reader;
 mod running;
 mod settings;
 mod stop;
 mod supervisor;
+mod team_root;
 // `delete_index_files` is the tests' door onto the deletion the switch runs.
 #[allow(dead_code)]
 mod types;
@@ -37,6 +39,7 @@ use crate::identity;
 pub use assistants::*;
 pub use commands::*;
 pub use fresh::*;
+pub use live_notes::*;
 pub use running::*;
 pub use settings::*;
 // Several of these names are used by the tests only.
@@ -47,6 +50,9 @@ pub(crate) use paths::{events_dir, helper_file, helper_path, index_file, logs_di
 #[allow(unused_imports)]
 pub(crate) use process::{ProcessSpawner, CREATE_NO_WINDOW};
 pub(crate) use supervisor::Supervisor;
+// `leave_out`, `team_root_for` and the two types are used by the tests only.
+#[allow(unused_imports)]
+pub(crate) use team_root::{leave_out, team_follow, team_root_for, LeaveOut, TeamRoot};
 #[allow(unused_imports)]
 pub(crate) use types::{
     delete_index_files, IndexError, Launch, Log, OnNotice, SupState, DELETE_FAILED, GONE_WAIT, INDEX_FILES, INTERNAL,
@@ -95,6 +101,8 @@ pub fn start(app: &AppHandle) {
     });
     let sup = Supervisor::new(launch, Arc::new(ProcessSpawner), Arc::new(SystemClock::new()), log, commands::notice_to_main(app.clone()));
     sup.running_clear_left();
+    sup.set_team_root(team_root::team_root_here(app));
+    sup.set_leave_out(team_root::leave_out_here());
     match failure {
         Some(why) => {
             let _ = writeln!(std::io::stderr(), "index: {why}");

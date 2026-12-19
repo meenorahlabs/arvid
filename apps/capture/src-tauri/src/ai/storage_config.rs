@@ -21,11 +21,11 @@ impl MeetingStorage {
     }
 }
 
-fn account_ok(a: &str) -> bool {
+pub(crate) fn account_ok(a: &str) -> bool {
     (3..=24).contains(&a.len()) && a.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
 }
 
-fn container_ok(c: &str) -> bool {
+pub(crate) fn container_ok(c: &str) -> bool {
     let edge = |ch: Option<char>| ch.is_some_and(|ch| ch.is_ascii_lowercase() || ch.is_ascii_digit());
     (3..=63).contains(&c.len())
         && c.chars().all(|ch| ch.is_ascii_lowercase() || ch.is_ascii_digit() || ch == '-')

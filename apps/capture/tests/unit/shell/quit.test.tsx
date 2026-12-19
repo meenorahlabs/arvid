@@ -358,23 +358,32 @@ describe("set_busy (spec §4.4)", () => {
 describe("menu:settings", () => {
   const gateway = () => screen.getByLabelText(/gateway/i) as HTMLInputElement;
 
-  it("opens the shell's Settings; the gateway lock is an OR over the modules; Escape closes", async () => {
+  it("opens the shell's Settings; the gateway lock under Advanced is an OR over the modules; Escape closes", async () => {
     localStorage.setItem("arvid-capture.serverUrl", "https://gw.example");
-    await mount(a.def, b.def);
-    expect(screen.queryByRole("dialog", { name: /settings/i })).toBeNull();
+    // Advanced is listed once the sign-in is read: the team build's answer.
+    const signedOut = { supported: true, configured: true, status: "signedOut", name: null, email: null, reason: null, lastError: null };
+    vi.mocked(invoke).mockImplementation(async (cmd) => (cmd === "login_status_get" ? signedOut : undefined));
+    try {
+      await mount(a.def, b.def);
+      expect(screen.queryByRole("dialog", { name: /settings/i })).toBeNull();
 
-    await fire("menu:settings");
-    expect(screen.getByRole("dialog", { name: /settings/i })).toBeTruthy();
-    expect(gateway().value).toBe("https://gw.example");
-    expect(gateway().disabled).toBe(false);
+      await fire("menu:settings");
+      expect(screen.getByRole("dialog", { name: /settings/i })).toBeTruthy();
+      await act(async () => { fireEvent.click(screen.getByRole("tab", { name: "Advanced" })); });
+      expect(screen.getByRole("tabpanel", { name: "Advanced" }).contains(gateway())).toBe(true);
+      expect(gateway().value).toBe("https://gw.example");
+      expect(gateway().disabled).toBe(false);
 
-    await act(async () => { b.ctl.setLocked(true); });     // only Beta locks it
-    expect(gateway().disabled).toBe(true);
+      await act(async () => { b.ctl.setLocked(true); });     // only Beta locks it
+      expect(gateway().disabled).toBe(true);
 
-    await act(async () => { b.ctl.setLocked(false); });
-    expect(gateway().disabled).toBe(false);
+      await act(async () => { b.ctl.setLocked(false); });
+      expect(gateway().disabled).toBe(false);
 
-    await act(async () => { fireEvent.keyDown(window, { key: "Escape" }); });
-    expect(screen.queryByRole("dialog", { name: /settings/i })).toBeNull();
+      await act(async () => { fireEvent.keyDown(window, { key: "Escape" }); });
+      expect(screen.queryByRole("dialog", { name: /settings/i })).toBeNull();
+    } finally {
+      vi.mocked(invoke).mockImplementation(async () => {});
+    }
   });
 });

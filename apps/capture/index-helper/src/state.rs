@@ -35,6 +35,7 @@ pub fn opened_word(o: Opened) -> &'static str {
         Opened::Rebuilt(RebuildReason::WrongVersion) => "wrong_version",
         Opened::Rebuilt(RebuildReason::Damaged) => "damaged",
         Opened::Rebuilt(RebuildReason::NotADatabase) => "not_a_database",
+        Opened::Rebuilt(RebuildReason::TeamLeft) => "team_left",
     }
 }
 
@@ -152,11 +153,11 @@ impl Shared {
         let last_read_at = conn
             .and_then(|c| c.query_row("SELECT value FROM meta WHERE key = 'last_read_at'", [], |r| r.get::<_, String>(0)).ok())
             .and_then(|s| s.parse::<i64>().ok());
-        let (meetings, passages) = (count("SELECT count(*) FROM meetings"), count("SELECT count(*) FROM passages"));
-        let unreadable_count = count("SELECT count(*) FROM unreadable");
+        let (meetings, passages) = (count("SELECT count(*) FROM meetings WHERE mine = 1"), count("SELECT count(*) FROM passages"));
+        let unreadable_count = count("SELECT count(*) FROM unreadable WHERE instr(id, '/') = 0");
         let unreadable: Vec<Value> = conn
             .and_then(|c| {
-                let mut stmt = c.prepare("SELECT id, code, since FROM unreadable ORDER BY id").ok()?;
+                let mut stmt = c.prepare("SELECT id, code, since FROM unreadable WHERE instr(id, '/') = 0 ORDER BY id").ok()?;
                 let rows = stmt
                     .query_map([], |r| {
                         Ok(json!({ "folder": r.get::<_, String>(0)?, "code": r.get::<_, String>(1)?, "since": r.get::<_, i64>(2)? }))

@@ -10,6 +10,8 @@ pub(crate) const STAGING: &str = include_str!("../../settings/staging.settings")
 pub(crate) const PRODUCTION: &str = include_str!("../../settings/production.settings");
 
 pub(crate) const ASSISTANT_NOTES: &str = "ASSISTANT_NOTES";
+pub(crate) const OPEN_IN_ASSISTANT: &str = "OPEN_IN_ASSISTANT";
+pub(crate) const TEAM_MEETINGS: &str = "TEAM_MEETINGS";
 
 /// The settings text the build reads.
 pub(crate) fn settings_for(build: identity::Build) -> &'static str {
@@ -56,4 +58,14 @@ pub(crate) fn switch(text: &str, key: &str) -> Result<bool, String> {
 /// Whether the build has assistant notes. An error in the file reads as off, never as on.
 pub(crate) fn assistant_notes(build: identity::Build) -> bool {
     switch(settings_for(build), ASSISTANT_NOTES) == Ok(true)
+}
+
+/// Whether the build has "Open in…". An error in the file reads as off, never as on.
+pub(crate) fn open_in_assistant(build: identity::Build) -> bool {
+    switch(settings_for(build), OPEN_IN_ASSISTANT) == Ok(true)
+}
+
+/// Whether the build has team meetings. An error in the file reads as off, never as on.
+pub(crate) fn team_meetings(build: identity::Build) -> bool {
+    switch(settings_for(build), TEAM_MEETINGS) == Ok(true)
 }

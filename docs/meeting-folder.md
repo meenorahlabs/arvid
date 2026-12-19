@@ -22,7 +22,7 @@ Not every folder has every file. A file is there only when something made it.
 - `assist.txt`: the questions asked to Arvid Help and its answers.
 - `assistant-notes.txt`: short notes an AI assistant (such as Claude or Codex) saved at the person's request through Arvid's plugin. Each starts with a line `HH:MM · <assistant> · <heading>` (with the day first, `YYYY-MM-DD HH:MM`, when it was saved in a meeting that was not running, and without the assistant when its program gave no name); entries are apart by one blank line. Arvid itself never writes it, and it stays on this computer.
 - `arvid-account.json`: written only for a meeting on an Arvid account; it is not part of the meeting's own record and no writer of `meeting.json` reads it. For an added sound file it may also hold how far the file has come, and `soundGone: true` once Arvid has removed its copy of the sound.
-- `storage-sync.json`: Arvid's own bookkeeping for keeping the folder in step with the storage it syncs to. A reader can ignore it.
+- `storage-sync.json`: Arvid's own record of what it sent to a company's storage and when. For a meeting shared with the team it also holds `by` (`email`, and `name` when the sign-in gives one) and `where` (`account`, `container`, and `sentUnder`, the name the meeting was sent under). A reader can ignore it.
 - `.thumbnails/`: small copies of the pictures for display. A reader can ignore it.
 
 ## meeting.json
@@ -94,7 +94,7 @@ A random id made once for each computer and each Arvid edition, the first time a
 
 ### `visibility` (text)
 
-Always `private` from this version. The meeting belongs to its owner until the owner shares it.
+Either `team` or `private`. `team` means the owner shared the meeting with their team's storage; `private` means it stays with the owner. A reader takes nothing else as either.
 
 ### `madeWith` (object)
 

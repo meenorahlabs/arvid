@@ -8,9 +8,10 @@ use std::time::Instant;
 
 use serde_json::{json, Map, Value};
 
-use crate::mcp_tools::{call, instructions, is_tool, tools, Ctx, Outcome};
+use crate::mcp_team::team_mode;
+use crate::mcp_tools::{call, instructions_for, is_tool, tools_for, Ctx, Outcome};
 use crate::protocol::{parse, read_line, ErrorCode, Line, Parsed};
-use crate::settings::{settings_for, switch, ASSISTANT_NOTES};
+use crate::settings::{settings_for, switch, ASSISTANT_NOTES, TEAM_MEETINGS};
 
 /// The app id for an edition value: unset or empty is open Arvid, `staging` is Arvid Staging, any other value stops the
 /// build (this runs at compile time for `APP_ID`). A byte compare, as `identity.rs::same`: `==` on `str` is not `const`.
@@ -50,6 +51,17 @@ pub const SETTINGS: &str = settings_for(EDITION);
 /// Whether the door has the assistant's notes: this edition's `ASSISTANT_NOTES` line. An error in the file reads as off.
 pub fn assistant_notes() -> bool {
     switch(SETTINGS, ASSISTANT_NOTES) == Ok(true)
+}
+
+/// Whether the door has team meetings: this edition's `TEAM_MEETINGS` line. An error in the file reads as off.
+pub fn team_meetings() -> bool {
+    switch(SETTINGS, TEAM_MEETINGS) == Ok(true)
+}
+
+/// `private` where the build's team line is on, since the list and the instructions then follow this computer's
+/// index; `public` where it is off, since they are then the same for every person with this build.
+pub fn cache_scope() -> &'static str {
+    if team_meetings() { "private" } else { "public" }
 }
 
 /// Where Arvid keeps its index: `HOME` (absolute, not empty) on a Mac, `LOCALAPPDATA` (absolute, not empty) on
@@ -155,14 +167,14 @@ fn answer(method: &str, params: &Value, modern: bool, index: Option<&Path>, clie
             r.insert("protocolVersion".into(), json!(negotiated(params)));
             r.insert("capabilities".into(), capabilities());
             r.insert("serverInfo".into(), server_info());
-            r.insert("instructions".into(), json!(instructions(assistant_notes())));
+            r.insert("instructions".into(), json!(instructions_for(assistant_notes(), team_mode(index))));
         }
         "ping" => {}
         "tools/list" => {
-            r.extend(tools(assistant_notes()).as_object().cloned().unwrap_or_default());
+            r.extend(tools_for(assistant_notes(), team_mode(index)).as_object().cloned().unwrap_or_default());
             if modern {
                 r.insert("ttlMs".into(), json!(LIST_TTL_MS));
-                r.insert("cacheScope".into(), json!("public"));
+                r.insert("cacheScope".into(), json!(cache_scope()));
             }
         }
         "server/discover" => {
@@ -171,9 +183,9 @@ fn answer(method: &str, params: &Value, modern: bool, index: Option<&Path>, clie
             }
             r.insert("supportedVersions".into(), json!([MODERN]));
             r.insert("capabilities".into(), capabilities());
-            r.insert("instructions".into(), json!(instructions(assistant_notes())));
+            r.insert("instructions".into(), json!(instructions_for(assistant_notes(), team_mode(index))));
             r.insert("ttlMs".into(), json!(LIST_TTL_MS));
-            r.insert("cacheScope".into(), json!("public"));
+            r.insert("cacheScope".into(), json!(cache_scope()));
         }
         "tools/call" => {
             let name = params.get("name").and_then(Value::as_str).filter(|n| is_tool(n, assistant_notes())).ok_or(ErrorCode::InvalidParams)?;

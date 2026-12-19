@@ -115,7 +115,7 @@ fn a_long_entry_is_never_cut_by_speaker_or_word_count() {
 
 #[test]
 fn a_folder_without_the_file_keeps_its_fingerprint_and_the_file_changes_it() {
-    assert_eq!(arvid_index::INDEX_VERSION, 3, "the index's format stays: a new file name needs no rebuild");
+    assert_eq!(arvid_index::INDEX_VERSION, 4, "the team columns raised the format once; a new file name needs no rebuild");
     let dir = tempfile::tempdir().unwrap();
     let d = dir.path();
     let secs = 1_797_500_000u64;

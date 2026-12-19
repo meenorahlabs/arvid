@@ -35,6 +35,11 @@ tauri-plugin-clipboard-manager = "2"
 # and restarts (shell.rs); the webview never imports the JS half, and no window
 # is granted `updater:*` — the two commands there are the whole surface.
 tauri-plugin-updater = "2.11.0"
+# The team link (src/team/link_open.rs): the system hands an `arvid://connect-team?…` link to Arvid, and a second
+# launch hands its link to the Arvid already running. Registered only in a build whose TEAM_MEETINGS line is on.
+# The 2.4 lines are the newest that run on this lock's tauri (2.11); 2.5 and later need tauri 2.12.
+tauri-plugin-deep-link = "~2.4.10"
+tauri-plugin-single-instance = { version = "~2.4.5", features = ["deep-link"] }
 # OAuth for calendar providers (MEE-275): PKCE S256 (src/oauth/); versions already in Cargo.lock.
 sha2 = "0.10"
 base64 = "0.22"

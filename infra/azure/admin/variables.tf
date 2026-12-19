@@ -61,6 +61,13 @@ variable "app_display_name" {
   default     = "Arvid"
 }
 
+variable "ai" {
+  description = "true: the app also asks for permission to use the AI. false: nothing of the AI is asked for; the app asks for the storage and the sign-in only. Set the same value in the resource-group part. Default true."
+  type        = bool
+  default     = true
+  nullable    = false
+}
+
 variable "enforce_app_assignment" {
   description = "true: only members of the group can sign in to the Arvid app at all (needs Microsoft Entra ID P1 or P2). false: anyone in the tenant can sign in, but only group members can use the AI and the meeting storage. Default false."
   type        = bool

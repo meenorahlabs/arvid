@@ -97,7 +97,7 @@ describe("CalendarSection", () => {
   it("one row per provider: disconnected → Connect; connecting → Cancel; connected → the account, Disconnect and the two switches", () => {
     const c = cbs();
     const { rerender } = render(<CalendarSection view={withRow({ status: "disconnected", account: null })} {...c} />);
-    expect(screen.getByText("Calendar")).toBeTruthy();
+    expect(screen.queryByText("Calendar"), "no title of its own: the section's heading names it").toBeNull();
     expect(screen.getByText("Google Calendar")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Connect Google Calendar" }));
     expect(c.onConnect).toHaveBeenCalledWith("google");
@@ -112,7 +112,7 @@ describe("CalendarSection", () => {
     fireEvent.click(screen.getByRole("button", { name: "Disconnect" }));
     expect(c.onDisconnect).toHaveBeenCalledWith("google");
   });
-  it("needs reconnecting: the reason and a Connect again button; no client: the build line; unsupported: the computer line and no rows", () => {
+  it("needs reconnecting: the reason and a Connect again button; no client: the build line", () => {
     const c = cbs();
     const { rerender } = render(<CalendarSection view={dead} {...c} />);
     expect(screen.getByText(/Needs reconnecting — invalid_grant/)).toBeTruthy();
@@ -120,9 +120,6 @@ describe("CalendarSection", () => {
     expect(c.onConnect).toHaveBeenCalledWith("google");
     rerender(<CalendarSection view={withRow({ configured: false, status: "unavailable" })} {...c} />);
     expect(screen.getByText("Not available in this build.")).toBeTruthy();
-    rerender(<CalendarSection view={{ ...connected, supported: false }} {...c} />);
-    expect(screen.getByText("Not available on this computer.")).toBeTruthy();
-    expect(screen.queryByText("Google Calendar")).toBeNull();
   });
   it("renders every provider Rust lists, not a fixed row", () => {
     const other: ProviderView = { ...google, provider: "other", label: "Other Calendar", status: "disconnected", account: null };
@@ -163,9 +160,18 @@ describe("SettingsModal → Calendar section", () => {
   it("renders nothing for the calendar without a view, and the section with one", () => {
     const { rerender } = render(<SettingsModal {...base} calendar={null} />);
     expect(screen.queryByText("Calendar")).toBeNull();
-    rerender(<SettingsModal {...base} calendar={connected} />);
-    expect(screen.getByText("Google Calendar")).toBeTruthy();
+    rerender(<SettingsModal {...base} section="calendar" calendar={connected} />);
+    const panel = screen.getByRole("tabpanel", { name: "Calendar" });
+    expect(panel.contains(screen.getByText("Google Calendar"))).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: "Disconnect" }));
     expect(base.onCalendarDisconnect).toHaveBeenCalledWith("google");
+  });
+
+  it("on a computer without the calendar (Windows): no Calendar entry, no rows, and nothing says it is missing", () => {
+    render(<SettingsModal {...base} section="calendar" calendar={{ ...connected, supported: false }} />);
+    expect(screen.queryByRole("tab", { name: "Calendar" })).toBeNull();
+    expect(screen.queryByText("Google Calendar")).toBeNull();
+    expect(screen.queryByText("Not available on this computer.")).toBeNull();
+    expect(screen.getByRole("tab", { name: "Account" }).getAttribute("aria-selected")).toBe("true");
   });
 });

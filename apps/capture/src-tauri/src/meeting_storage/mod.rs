@@ -1,45 +1,54 @@
-//! Copies finished meeting folders to the company's Blob container (open Arvid), with the person's own Microsoft
-//! sign-in. Rust only: no token reaches a webview. The decisions are pure and live in `plan.rs`, `put.rs` and `run.rs`;
-//! this file is the part that touches the app: the folder, the disk, the request and the three commands.
+//! Copies the team's finished meeting folders to the team's storage (open Arvid), with the team sign-in. Rust only:
+//! no token reaches a webview. The decisions are pure and live in `plan.rs`, `put.rs` and `run.rs`; `http.rs` holds the
+//! requests, `folder.rs` the disk and `app_io.rs` the glue to the team connection. This file holds the shared state,
+//! the status and the four commands.
 //!
-//! Server mode (the full build) never gets here: the status says `configured: false` before `ai.json` is read, and
-//! the folder and sweep commands answer `off` and do nothing.
+//! Server mode (the full build) never gets here: the team connection answers off before any file is read, so the
+//! status says `configured: false` and the other commands do nothing.
 
-mod plan;
-mod put;
-mod run;
+mod app_io;
+mod folder;
+pub(crate) mod http;
+pub(crate) mod list;
+mod list_lex;
+pub(crate) mod names;
+mod own;
+pub(crate) mod page_line;
+pub(crate) mod plan;
+pub(crate) mod put;
+pub(crate) mod request;
+pub(crate) mod run;
+pub(crate) mod sharing;
+pub(crate) mod take_back;
 
-use std::path::{Path, PathBuf};
-use std::sync::Mutex;
-use std::time::Duration;
-
-use base64::engine::general_purpose::STANDARD;
-use base64::Engine;
-use md5::{Digest, Md5};
 use serde::Serialize;
-use tauri::{AppHandle, Manager, Url};
-use tauri_plugin_http::reqwest;
+use tauri::{AppHandle, Manager};
 
 pub use run::FolderResult;
-use run::{Latch, StorageIo};
+use request::Requests;
+use run::StorageIo;
 
-use crate::ai::storage_config::MeetingStorage;
-use crate::ai::AiState;
-use crate::calendar::{lock, now_unix};
-use crate::direct_mode;
-use crate::identity;
-use crate::login::access::{storage_token, Issued, StorageDenied};
-use crate::login::setup::LoginProvider;
-use crate::login::{LoginState, Status};
+pub(crate) use folder::{resolve_folder, restart_since};
+pub(crate) use own::own_names_here;
+pub(crate) use run::safe_code;
+#[cfg(test)]
+pub(crate) use folder::{ensure_since, read_since};
 
-/// `{ "since": <unix> }` in the app-data folder: when sync was first configured on this computer.
-const SINCE_FILE: &str = "meeting-storage.json";
+use app_io::{ready, since_of, status_for};
+use crate::shell::ShellState;
+use crate::team::connection;
 
-/// The managed state: the latch (off until the next sign-in) and a lock so only one pass runs at a time.
+/// The managed state: a lock so only one pass runs at a time.
 #[derive(Default)]
 pub struct StorageState {
-    latch: Mutex<Option<Latch>>,
     pass: tauri::async_runtime::Mutex<()>,
+}
+
+impl StorageState {
+    /// The lock every pass holds, so only one runs at a time.
+    pub(crate) async fn one_pass(&self) -> tokio::sync::MutexGuard<'_, ()> {
+        self.pass.lock().await
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
@@ -47,218 +56,19 @@ pub struct StorageState {
 pub struct StorageStatus {
     pub configured: bool,
     pub signed_in: bool,
-    /// The code the uploader was switched off with, for this sign-in.
+    /// Always empty: a refusal is kept in the team state, not as a latch.
     pub latched: Option<String>,
+    /// The team state holds a refusal: a meeting's end makes the whole sweep.
+    pub retry: bool,
     pub account: Option<String>,
     pub container: Option<String>,
 }
 
-/// The `meetingStorage` block, or nothing. Server mode answers `None` without calling `read`.
-pub(crate) fn config_for(direct: bool, read: impl FnOnce() -> Option<MeetingStorage>) -> Option<MeetingStorage> {
-    if direct { read() } else { None }
-}
-
-pub(crate) fn status_for(direct: bool, read: impl FnOnce() -> Option<MeetingStorage>, signed_in: bool, latched: Option<String>) -> StorageStatus {
-    match config_for(direct, read) {
-        Some(c) => StorageStatus { configured: true, signed_in, latched, account: Some(c.account), container: Some(c.container) },
-        None => StorageStatus::default(),
-    }
-}
-
-/// Signed in for sync: only a Microsoft (Entra) sign-in can get a Storage token. A Google sign-in is a sign-in, but not
-/// one this uploader can use, so the webview must not start passes for it.
-pub(crate) fn signed_in_for(direct: bool, status: &Status, provider: Option<LoginProvider>) -> bool {
-    direct && matches!(status, Status::SignedIn { .. }) && provider == Some(LoginProvider::Microsoft)
-}
-
-/// The folder a name under the events folder stands for: a plain name, and after `canonicalize` a directory that sits
-/// directly in the events folder under that very name. A symlink or a junction that leads elsewhere fails here.
-pub(crate) fn resolve_folder(events: &Path, name: &str) -> Result<PathBuf, String> {
-    if !plan::folder_ok(name) {
-        return Err("not a plain folder name".into());
-    }
-    let events = events.canonicalize().map_err(|_| "no events folder".to_string())?;
-    let folder = events.join(name).canonicalize().map_err(|_| "no such folder".to_string())?;
-    if folder.parent() != Some(events.as_path()) || folder.file_name().and_then(|n| n.to_str()) != Some(name) {
-        return Err("outside the events folder".into());
-    }
-    Ok(folder)
-}
-
-pub(crate) fn read_since(dir: &Path) -> Option<i64> {
-    let text = std::fs::read_to_string(dir.join(SINCE_FILE)).ok()?;
-    serde_json::from_str::<serde_json::Value>(&text).ok()?["since"].as_i64()
-}
-
-/// `since`, written the first time it is asked for.
-pub(crate) fn ensure_since(dir: &Path, now: i64) -> i64 {
-    if let Some(s) = read_since(dir) {
-        return s;
-    }
-    let _ = std::fs::create_dir_all(dir);
-    let tmp = dir.join(format!("{SINCE_FILE}.tmp"));
-    if std::fs::write(&tmp, format!("{{ \"since\": {now} }}\n")).and_then(|_| std::fs::rename(&tmp, dir.join(SINCE_FILE))).is_err() {
-        eprintln!("storage sync: the first-configured time could not be saved");
-    }
-    now
-}
-
-/// The md5 (base64) and the length of a file, read in chunks.
-fn md5_and_len(path: &Path) -> std::io::Result<(String, u64)> {
-    use std::io::Read;
-    let mut f = std::fs::File::open(path)?;
-    let (mut h, mut buf, mut len) = (Md5::new(), vec![0u8; 64 * 1024], 0u64);
-    loop {
-        let n = f.read(&mut buf)?;
-        if n == 0 {
-            break;
-        }
-        h.update(&buf[..n]);
-        len += n as u64;
-    }
-    Ok((STANDARD.encode(h.finalize()), len))
-}
-
-/// The files of a folder that may go up, each with its md5. Only regular files: a link inside the folder is not followed.
-fn list_dir(folder: &Path) -> Result<Vec<(String, String)>, String> {
-    let mut out = Vec::new();
-    for entry in std::fs::read_dir(folder).map_err(|e| e.kind().to_string())? {
-        let entry = entry.map_err(|e| e.kind().to_string())?;
-        let Some(name) = entry.file_name().to_str().map(String::from) else { continue };
-        if !plan::allowed(&name) || !entry.file_type().map_or(false, |t| t.is_file()) {
-            continue;
-        }
-        if let Ok((md5, _)) = md5_and_len(&entry.path()) {
-            out.push((name, md5));
-        }
-    }
-    Ok(out)
-}
-
-fn read_marker_file(folder: &Path) -> plan::Marker {
-    std::fs::read_to_string(folder.join(plan::MARKER)).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
-}
-
-fn write_marker_file(folder: &Path, marker: &plan::Marker) -> Result<(), String> {
-    let tmp = folder.join(format!("{}.tmp", plan::MARKER));
-    // Temp file, then rename: a crash mid-write must never leave half a marker.
-    let text = serde_json::to_string_pretty(marker).map_err(|e| e.to_string())? + "\n";
-    std::fs::write(&tmp, text).and_then(|_| std::fs::rename(&tmp, folder.join(plan::MARKER))).map_err(|e| e.kind().to_string())
-}
-
-/// One Put Blob: the md5 first (a chunked read on the blocking pool), then the file streamed from disk as the body.
-/// `(None, _)` is a network error. An unreadable file answers `(Some(0), FileUnreadable)`, which fails that file only.
-/// The service's body is never read: only the status and `x-ms-error-code` leave this function.
-async fn send_put(url: &Url, file: &Path, token: &str) -> (Option<u16>, Option<String>) {
-    let path = file.to_path_buf();
-    let Ok(Ok((md5, len))) = tauri::async_runtime::spawn_blocking(move || md5_and_len(&path)).await else {
-        return (Some(0), Some("FileUnreadable".into()));
-    };
-    let Ok(f) = tokio::fs::File::open(file).await else { return (Some(0), Some("FileUnreadable".into())) };
-    let name = file.file_name().and_then(|n| n.to_str()).unwrap_or_default();
-    let Ok(client) = reqwest::Client::builder().timeout(put::timeout_for(len)).build() else { return (None, None) };
-    let mut req = client.put(url.clone()).bearer_auth(token).body(reqwest::Body::wrap_stream(tokio_util::io::ReaderStream::new(f)));
-    for (k, v) in put::headers(&md5, len, name, &put::http_date(now_unix())) {
-        req = req.header(k, v);
-    }
-    match req.send().await {
-        Ok(r) => (Some(r.status().as_u16()), r.headers().get("x-ms-error-code").and_then(|v| v.to_str().ok()).map(String::from)),
-        Err(_) => (None, None),
-    }
-}
-
-/// `meeting.json` as text with its modification time (unix seconds). A regular file only: a link to some other file is
-/// not this meeting's record, so it cannot carry the mark.
-fn read_meeting_json(folder: &Path) -> Option<(String, i64)> {
-    let path = folder.join("meeting.json");
-    if !std::fs::symlink_metadata(&path).ok()?.is_file() {
-        return None;
-    }
-    let text = std::fs::read_to_string(&path).ok()?;
-    let mtime = std::fs::metadata(&path).and_then(|m| m.modified()).ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_secs() as i64;
-    Some((text, mtime))
-}
-
-/// The app's side of `StorageIo`.
-struct AppIo {
-    app: AppHandle,
-    events: PathBuf,
-}
-
-impl StorageIo for AppIo {
-    fn session(&self) -> u64 {
-        lock(&self.app.state::<LoginState>().inner).session
-    }
-    fn latch(&self) -> Option<Latch> {
-        lock(&self.app.state::<StorageState>().latch).clone()
-    }
-    fn set_latch(&self, latch: Latch) {
-        *lock(&self.app.state::<StorageState>().latch) = Some(latch);
-    }
-    fn clear_latch(&self) {
-        *lock(&self.app.state::<StorageState>().latch) = None;
-    }
-    async fn token(&self, force: bool) -> Result<Issued, StorageDenied> {
-        storage_token(&self.app, force).await
-    }
-    async fn put(&self, url: &Url, file: &Path, token: &str) -> (Option<u16>, Option<String>) {
-        send_put(url, file, token).await
-    }
-    fn resolve(&self, name: &str) -> Result<PathBuf, String> {
-        resolve_folder(&self.events, name)
-    }
-    fn meeting_json(&self, folder: &Path) -> Option<(String, i64)> {
-        read_meeting_json(folder)
-    }
-    async fn list(&self, folder: &Path) -> Result<Vec<(String, String)>, String> {
-        let folder = folder.to_path_buf();
-        tauri::async_runtime::spawn_blocking(move || list_dir(&folder)).await.map_err(|e| e.to_string())?
-    }
-    fn read_marker(&self, folder: &Path) -> plan::Marker {
-        read_marker_file(folder)
-    }
-    fn write_marker(&self, folder: &Path, marker: &plan::Marker) -> Result<(), String> {
-        write_marker_file(folder, marker)
-    }
-    fn now(&self) -> String {
-        chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
-    }
-    async fn sleep(&self, d: Duration) {
-        tokio::time::sleep(d).await;
-    }
-    fn trace(&self, line: &str) {
-        eprintln!("{line}");
-    }
-}
-
-/// The block and the events folder, or nothing: server mode, no block, a bad `ai.json`, or no Documents folder.
-fn ready(app: &AppHandle) -> Option<(MeetingStorage, AppIo)> {
-    let cfg = config_for(direct_mode::on(), || app.state::<AiState>().file(app).ok().and_then(|f| f.meeting_storage))?;
-    let events = app.path().document_dir().ok()?.join(identity::meetings_root(identity::BUILD)).join("events");
-    Some((cfg, AppIo { app: app.clone(), events }))
-}
-
-fn since_of(app: &AppHandle) -> i64 {
-    match app.path().app_data_dir() {
-        Ok(dir) => ensure_since(&dir, now_unix()),
-        Err(_) => now_unix(),
-    }
-}
-
-/// Whether sync is configured and signed in, and what the latch says. The first look at a valid block records `since`.
+/// Whether sync is configured and signed in, and whether a refusal is recorded. The first look at a connected team
+/// records `since`.
 #[tauri::command]
 pub async fn storage_sync_status(app: AppHandle) -> StorageStatus {
-    let direct = direct_mode::on();
-    let signed_in = {
-        let state = app.state::<LoginState>();
-        let inner = lock(&state.inner);
-        signed_in_for(direct, &inner.status, inner.provider())
-    };
-    let latched = {
-        let (latch, session) = (lock(&app.state::<StorageState>().latch).clone(), lock(&app.state::<LoginState>().inner).session);
-        latch.filter(|l| l.session == session).map(|l| l.code)
-    };
-    let status = status_for(direct, || ready(&app).map(|(c, _)| c), signed_in, latched);
+    let status = status_for(&connection::now(&app), connection::refused_before(&app) || sharing::waiting_now(&app) > 0);
     if status.configured {
         since_of(&app);
     }
@@ -286,44 +96,75 @@ pub async fn storage_sync_sweep(app: AppHandle, exclude: Option<String>) -> Fold
     let Some((cfg, io)) = ready(&app) else { return FolderResult::off(None) };
     let state = app.state::<StorageState>();
     let _one_at_a_time = state.pass.lock().await;
-    let names: Vec<String> = std::fs::read_dir(&io.events)
-        .map(|rd| rd.filter_map(|e| e.ok()).filter(|e| e.file_type().map_or(false, |t| t.is_dir())).filter_map(|e| e.file_name().to_str().map(String::from)).collect())
-        .unwrap_or_default();
-    run::sweep(&io, &cfg.base_url(), names, since_of(&app), exclude.as_deref()).await
+    let names = folder::folder_names(&io.events);
+    let result = run::sweep(&io, &cfg.base_url(), names.clone(), since_of(&app), exclude.as_deref()).await;
+    take_back::finish_waiting(&io, &cfg.base_url(), names.clone()).await;
+    take_back::delete_again(&io, &cfg.base_url(), names).await;
+    result
+}
+
+/// Settings opened on a storage refusal asks the storage once more: only while a refusal is recorded and no meeting
+/// runs, and then as the whole sweep, which starts with a fresh token and reports its answer like any pass.
+#[tauri::command]
+pub async fn storage_sync_retry(app: AppHandle) -> FolderResult {
+    if !connection::refused_before(&app) || app.state::<ShellState>().any_busy() {
+        return FolderResult::off(None);
+    }
+    storage_sync_sweep(app, None).await
 }
 
 #[cfg(test)]
 mod tests {
     use std::io::{Read, Write};
     use std::net::TcpListener;
+    use std::time::Duration;
 
+    use tauri::Url;
+
+    use super::app_io::status_for;
+    use super::folder::{list_dir, read_marker_file, read_meeting_json, write_marker_file};
+    use super::http::{client_for, send_delete, send_get, send_put};
     use super::*;
+    use crate::team::connection::{Conn, Here};
 
-    fn storage() -> MeetingStorage {
-        MeetingStorage { account: "acmearvidmeetings".into(), container: "meetings".into() }
+    /// A file's own code, without its tests.
+    fn prod(src: &'static str) -> &'static str {
+        src.split_once(concat!("#[cfg(test)]\n", "mod tests {")).map_or(src, |(p, _)| p)
     }
 
+    /// The team connection's where, and as whom while the team sign-in is signed in.
+    fn here(email: Option<&str>) -> Here {
+        Here { account: "acmearvidmeetings".into(), container: "meetings".into(), name: email.map(|_| "Kari Nordmann".to_string()), email: email.map(String::from) }
+    }
+
+    /// Server mode, team meetings off and no team connection are all `Conn::Off` or `NotConnected`: no pass at all.
     #[test]
-    fn server_mode_status_is_not_configured_and_reads_nothing() {
-        let s = status_for(false, || panic!("server mode never reads ai.json"), true, Some("X".into()));
-        assert_eq!(s, StorageStatus { configured: false, signed_in: false, latched: None, account: None, container: None });
-        assert_eq!(config_for(false, || panic!("never")), None);
-        let s = status_for(true, || Some(storage()), true, None);
-        assert_eq!(s, StorageStatus { configured: true, signed_in: true, latched: None, account: Some("acmearvidmeetings".into()), container: Some("meetings".into()) });
-        assert!(!status_for(true, || None, true, None).configured, "direct mode without a block: off");
+    fn the_status_follows_the_team_connection_and_off_is_not_configured() {
+        let off = StorageStatus { configured: false, signed_in: false, latched: None, retry: false, account: None, container: None };
+        for c in [Conn::Off, Conn::NotConnected] {
+            assert_eq!(status_for(&c, true), off, "{c:?}: no pass at all");
+        }
+        let kari = here(Some("kari@example.com"));
+        let s = status_for(&Conn::Connected(kari.clone()), false);
+        assert_eq!(s, StorageStatus { configured: true, signed_in: true, latched: None, retry: false, account: Some("acmearvidmeetings".into()), container: Some("meetings".into()) });
+        // A refusal in the team state: the window's pass at a meeting's end is the whole sweep.
+        let lost = status_for(&Conn::Lost(kari), true);
+        assert!(lost.configured && lost.signed_in && lost.retry);
+        let out = status_for(&Conn::Lost(here(None)), true);
+        assert!(out.configured && !out.signed_in && !out.retry, "signed out of team storage: no pass at all");
+        assert_eq!(serde_json::to_value(&lost).unwrap()["retry"], true);
         let json = serde_json::to_value(&s).unwrap();
         assert!(json.get("signedIn").is_some() && json.get("signed_in").is_none(), "camelCase for the webview");
     }
 
     #[test]
-    fn only_a_microsoft_sign_in_counts_as_signed_in_for_sync() {
-        let me = || Status::SignedIn { name: "Kari".into(), email: "kari@example.com".into() };
-        assert!(signed_in_for(true, &me(), Some(LoginProvider::Microsoft)));
-        assert!(!signed_in_for(true, &me(), Some(LoginProvider::Google)), "a Google sign-in cannot get a Storage token");
-        assert!(!signed_in_for(true, &me(), None));
-        assert!(!signed_in_for(false, &me(), Some(LoginProvider::Microsoft)), "server mode never");
-        assert!(!signed_in_for(true, &Status::SignedOut, Some(LoginProvider::Microsoft)));
-        assert!(!signed_in_for(true, &Status::NeedsSignIn { email: "kari@example.com".into(), reason: "x".into() }, Some(LoginProvider::Microsoft)));
+    fn only_the_team_sign_in_counts_as_signed_in_for_sync() {
+        assert!(status_for(&Conn::Connected(here(Some("kari@example.com"))), false).signed_in);
+        assert!(!status_for(&Conn::Lost(here(None)), false).signed_in, "signed out of team storage, or its sign-in ran out");
+        assert!(!status_for(&Conn::NotConnected, false).signed_in, "after Continue, before the team sign-in");
+        for src in [include_str!("mod.rs"), include_str!("app_io.rs")] {
+            assert!(!prod(src).contains(concat!("LoginState", ">()")), "the AI sign-in plays no part in the uploader");
+        }
     }
 
     #[test]
@@ -399,6 +240,9 @@ mod tests {
     fn meeting_json_must_be_a_regular_file() {
         let dir = tempfile::tempdir().unwrap();
         assert_eq!(read_meeting_json(dir.path()), None, "none yet");
+        std::fs::create_dir(dir.path().join("meeting.json")).unwrap();
+        assert_eq!(read_meeting_json(dir.path()), None, "a folder named meeting.json carries no mark");
+        std::fs::remove_dir(dir.path().join("meeting.json")).unwrap();
         std::fs::write(dir.path().join("meeting.json"), r#"{"recordedBy":"arvid-open"}"#).unwrap();
         assert!(read_meeting_json(dir.path()).is_some());
         #[cfg(unix)]
@@ -412,12 +256,30 @@ mod tests {
     }
 
     #[test]
-    fn the_direct_mode_check_is_how_ready_reads_the_block() {
-        let src = include_str!("mod.rs");
-        let prod = src.split_once(concat!("#[cfg(test)]\n", "mod tests {")).expect("the test module").0;
-        assert!(prod.contains(concat!("config_for(", "direct_mode::on(), ||")), "ready() asks direct mode, never `true`");
-        assert!(prod.contains(concat!("status_for(", "direct,")), "the status asks the same flag");
-        assert!(prod.contains(concat!("signed_in_for(", "direct, &inner.status, inner.provider())")), "the status asks signed_in_for with the real provider");
+    fn the_uploader_reads_the_team_connection_and_never_the_setup_files_block() {
+        let glue = prod(include_str!("app_io.rs"));
+        for call in ["connection::now(", "connection::token(", "connection::refused_before(", "connection::report("] {
+            assert!(glue.contains(call), "the uploader asks the team connection: {call}");
+        }
+        let commands = prod(include_str!("mod.rs"));
+        assert!(commands.contains(concat!("status_for(&", "connection::now(")), "the status is the team connection's");
+        assert!(commands.contains(concat!("connection::", "refused_before(")), "the status reads the team state for retry");
+        for src in [commands, glue] {
+            assert!(!src.contains(concat!("meeting_", "storage)")) && !src.contains(concat!("AiState", ">()")), "the setup file's meetingStorage block has no effect");
+        }
+        let access = include_str!("../login/access.rs");
+        assert!(!access.contains(concat!("pub(crate) async fn ", "storage_token(")), "the AI sign-in asks no Storage token");
+        // mod.rs holds the four commands and no other logic: the requests, the disk and the glue have their own files.
+        let fns: Vec<&str> = commands.lines().filter(|l| ["fn ", "async fn ", "pub fn ", "pub async fn ", "pub(crate) fn ", "pub(crate) async fn ", "pub(super) fn "].iter().any(|s| l.starts_with(s))).collect();
+        assert_eq!(fns.len(), 4, "{fns:?}");
+        for c in ["fn storage_sync_status(", "fn storage_sync_folder(", "fn storage_sync_sweep(", "fn storage_sync_retry("] {
+            assert!(fns.iter().any(|f| f.contains(c)), "mod.rs lacks {c}");
+        }
+        // Settings opened on a storage refusal asks the storage once more: only while a refusal is recorded and no
+        // meeting runs, and then as the whole sweep under the one-pass lock.
+        let retry = commands.split_once("fn storage_sync_retry(").unwrap().1.split_once("\n}\n").expect("its body ends at its closing brace").0;
+        let at = |w: &str| retry.find(w).unwrap_or_else(|| panic!("storage_sync_retry does not call {w}"));
+        assert!(at("refused_before(") < at("storage_sync_sweep(") && at("any_busy()") < at("storage_sync_sweep("), "it asks first, then sweeps");
     }
 
     #[test]
@@ -468,5 +330,91 @@ mod tests {
         let gone = tauri::async_runtime::block_on(send_put(&url, &dir.path().join("gone.txt"), "tok"));
         assert_eq!(gone, (Some(0), Some("FileUnreadable".into())));
         assert_eq!(put::classify(gone.0, gone.1.as_deref(), false), put::Answer::FailFile("FileUnreadable".into()));
+    }
+
+    /// No sound file goes up, whatever a setup asks: an old block with `"audio": true` loads, `keepSound` keeps the
+    /// files on this computer, and the listing still has no sound name.
+    #[test]
+    fn a_setup_that_asks_for_sound_still_sends_none() {
+        let dir = tempfile::tempdir().unwrap();
+        let f = dir.path();
+        std::fs::write(f.join("meeting.json"), r#"{"recordedBy":"arvid-open","visibility":"team"}"#).unwrap();
+        std::fs::write(f.join("transcript.txt"), "t").unwrap();
+        for n in ["audio_source.mp3", "audio_you.mp3", "audio_them.mp3", "audio_source.m4a", "AUDIO_you.mp3"] {
+            std::fs::write(f.join(n), "a").unwrap();
+        }
+        let mut names: Vec<String> = list_dir(f).unwrap().into_iter().map(|(n, _)| n).collect();
+        names.sort();
+        assert_eq!(names, ["meeting.json", "transcript.txt"]);
+        let block = serde_json::json!({ "vendor": "azure", "account": "acmearvidmeetings", "container": "meetings", "audio": true });
+        assert!(crate::ai::storage_config::parse_value(&block).is_ok(), "an old block that asks for sound still loads");
+        assert!(crate::ai::config::parse_keep_sound(r#"{"keepSound":true}"#) == Some(true), "keepSound keeps the files here, and is not read by the uploader");
+        for src in [include_str!("mod.rs"), include_str!("app_io.rs"), include_str!("folder.rs"), include_str!("http.rs")] {
+            assert!(!prod(src).contains("keep_sound") && !prod(src).contains("audio"), "the uploader reads no sound setting");
+        }
+    }
+
+    /// A request to a loopback address never goes through a system proxy, so a test against a local listener is the
+    /// same on every computer; the real storage keeps the computer's proxy. No request follows a redirect: the team
+    /// token goes only to the address built from the checked team file.
+    #[test]
+    fn the_storage_client_takes_no_proxy_on_loopback_and_follows_no_redirect() {
+        for local in ["http://127.0.0.1:9/meetings/x", "http://localhost:9/meetings/x"] {
+            let c = format!("{:?}", client_for(&Url::parse(local).unwrap(), 5));
+            assert!(!c.contains("proxies"), "{local}");
+            assert!(c.contains("Policy(None)"), "{local}: a redirect is never followed");
+        }
+        let real = format!("{:?}", client_for(&Url::parse("https://acmearvidmeetings.blob.core.windows.net/meetings/x").unwrap(), 5));
+        assert!(real.contains("proxies"), "the check can see a proxy where there is one");
+        assert!(real.contains("Policy(None)"), "a redirect is never followed");
+        assert!(prod(include_str!("http.rs")).contains(concat!("client_for(", "url, len)")), "the put builds its client here");
+    }
+
+    /// The real list and delete requests: the given headers, the bearer and the date, nothing else of ours; the list
+    /// body read whole up to the caller's bound and one byte over it (so the reader sees a body that is too large);
+    /// both on the one client builder, so loopback skips the proxy and no redirect is followed.
+    #[test]
+    fn the_real_list_and_delete_send_the_given_headers_with_the_bearer() {
+        const LIST: &str = "HTTP/1.1 200 OK\r\ncontent-type: application/xml\r\ncontent-length: 102\r\nconnection: close\r\n\r\n<?xml version=\"1.0\" encoding=\"utf-8\"?><EnumerationResults><Blobs /><NextMarker /></EnumerationResults>";
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = std::thread::spawn(move || {
+            let mut seen = Vec::new();
+            for answer in [LIST, "HTTP/1.1 202 Accepted\r\ncontent-length: 0\r\nconnection: close\r\n\r\n", LIST] {
+                let (mut s, _) = listener.accept().unwrap();
+                s.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+                let mut got = Vec::new();
+                let mut buf = [0u8; 4096];
+                while !String::from_utf8_lossy(&got).contains("\r\n\r\n") {
+                    let n = s.read(&mut buf).unwrap();
+                    assert!(n > 0, "the request ended before its headers");
+                    got.extend_from_slice(&buf[..n]);
+                }
+                s.write_all(answer.as_bytes()).unwrap();
+                seen.push(String::from_utf8_lossy(&got).to_lowercase());
+            }
+            seen
+        });
+        let base = format!("http://127.0.0.1:{port}/meetings/");
+        let list = put::list_url(&base, "kari@example.com/f/", None);
+        let (status, _, body) = tauri::async_runtime::block_on(send_get(&list, "tok-123", &put::list_headers(), list::MAX_PAGE_BYTES));
+        assert_eq!(status, Some(200));
+        assert_eq!(list::read_page(&body).unwrap().blobs.len(), 0);
+        let gone = tauri::async_runtime::block_on(send_delete(&put::name_url(&base, "kari@example.com/f/notes.txt"), "tok-123", &put::delete_headers()));
+        assert_eq!(gone.0, Some(202));
+        let (_, _, cut) = tauri::async_runtime::block_on(send_get(&list, "tok-123", &put::list_headers(), 10));
+        assert_eq!(cut.len(), 11, "a body over the bound is read only one byte past it");
+        let seen = server.join().unwrap();
+        assert!(seen[0].starts_with("get /meetings?restype=container&comp=list&prefix=kari%40example.com%2ff%2f http/1.1"), "{}", seen[0]);
+        assert!(seen[1].starts_with("delete /meetings/kari@example.com/f/notes.txt http/1.1"), "{}", seen[1]);
+        for (i, h) in [(0, "x-ms-version: 2021-12-02"), (1, "x-ms-version: 2021-12-02"), (1, "x-ms-delete-snapshots: include"), (0, "authorization: bearer tok-123"), (1, "authorization: bearer tok-123"), (0, "x-ms-date: "), (1, "x-ms-date: ")] {
+            assert!(seen[i].contains(h), "missing {h}: {}", seen[i]);
+        }
+        assert!(!seen[0].contains("x-ms-delete-snapshots"), "a list asks for no delete");
+        let http = prod(include_str!("http.rs"));
+        for send in ["fn send_get(", "fn send_delete("] {
+            let body = http.split_once(send).unwrap_or_else(|| panic!("http.rs lacks {send}")).1.split_once("\n}\n").expect("its body ends").0;
+            assert!(body.contains("client_for("), "{send} builds its client with client_for");
+        }
     }
 }

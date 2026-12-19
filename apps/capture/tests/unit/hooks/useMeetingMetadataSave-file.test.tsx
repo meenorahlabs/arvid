@@ -14,7 +14,7 @@ vi.mock("@tauri-apps/plugin-fs", () => ({
 import { writeTextFile } from "@tauri-apps/plugin-fs";
 import { eventFolderName } from "@arvid/core/lib/transcript";
 import { useMeetingMetadataSave } from "@/modules/capture/hooks/useMeetingMetadataSave";
-import { inTurn, isHeld, renamedTo, setRenamed } from "@/lib/meetingFile";
+import { inTurn, isHeld, renamedTo, setRenamed, setVisibility } from "@/lib/meetingFile";
 
 const wM = vi.mocked(writeTextFile);
 beforeEach(() => { wM.mockReset(); wM.mockImplementation(async () => {}); vi.useFakeTimers(); });
@@ -168,5 +168,20 @@ describe("amend and a rename made afterwards", () => {
     setRenamed(idOf("AmendSame"), "Renamed");
     await save.amend({ visuals: described });
     expect(wM.mock.calls.length).toBe(calls);
+  });
+
+  it("keeps a visibility set afterwards over an older body, at write time, after the job that was ahead of it", async () => {
+    const id = idOf("AmendVisibility");
+    const save = await ended("AmendVisibility", { name: "Old", visibility: "team" });
+    expect(JSON.parse(wM.mock.calls.at(-1)![1] as string)).toMatchObject({ visibility: "team" });
+    let open!: () => void;
+    void inTurn(id, () => new Promise<void>((r) => { open = r; }));
+    const done = save.amend({ visuals: described });
+    await vi.advanceTimersByTimeAsync(0);
+    setVisibility(id, "private");
+    open();
+    await vi.advanceTimersByTimeAsync(0);
+    await done;
+    expect(JSON.parse(wM.mock.calls.at(-1)![1] as string)).toMatchObject({ name: "Old", visibility: "private", visuals: described });
   });
 });

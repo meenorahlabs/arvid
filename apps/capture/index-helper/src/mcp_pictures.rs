@@ -14,6 +14,9 @@ use serde_json::{json, Value};
 use crate::folder;
 use crate::list;
 use crate::mcp_meeting;
+use crate::mcp_arvid::Asked;
+use crate::mcp_team;
+use crate::mcp_team_picture;
 use crate::mcp_tools::{meeting, meta, Fail, Image, Sent};
 
 /// Arvid's rule for meeting photos: the lead, then the people rule of Arvid's own photo description, the very file the
@@ -52,7 +55,7 @@ const _: () = assert!(
 );
 
 /// The rule that goes with a picture of this kind: a screenshot's, otherwise a photo's.
-fn rule_for(kind: &str) -> &'static str {
+pub(crate) fn rule_for(kind: &str) -> &'static str {
     if kind == "screenshot" { SCREENSHOT_LINE } else { photo_line!() }
 }
 
@@ -63,7 +66,7 @@ pub const PICTURE_MAX_BYTES: usize = 1_048_576;
 pub const PICTURE_UNREADABLE: &str =
     "This picture could not be opened from the meeting's folder on this computer. Open it from the folder: ";
 
-fn not_found_picture(file: &str) -> String {
+pub(crate) fn not_found_picture(file: &str) -> String {
     format!("The meeting has no picture {file}. Use get_meeting to see its pictures.")
 }
 
@@ -125,7 +128,7 @@ fn listing(conn: &Connection, id: &str) -> Listing {
 }
 
 /// The index's kind and description of each picture: the first `visual` passage (by line) naming the file.
-fn index_pictures(conn: &Connection, id: &str) -> rusqlite::Result<BTreeMap<String, (String, Option<String>)>> {
+pub(crate) fn index_pictures(conn: &Connection, id: &str) -> rusqlite::Result<BTreeMap<String, (String, Option<String>)>> {
     let mut stmt = conn.prepare(
         "SELECT photo, visual_kind, body FROM passages WHERE meeting_id = ?1 AND source = 'visual' AND photo IS NOT NULL ORDER BY line_start",
     )?;
@@ -145,10 +148,18 @@ fn entry(file: &str, known: &BTreeMap<String, (String, Option<String>)>, bytes: 
     json!({"file": file, "kind": kind, "description": description, "bytes": bytes})
 }
 
+/// Whether the meeting is a colleague's: its pictures are in the company's storage, never in a folder here.
+fn colleague(row: &Value) -> bool {
+    row["mine"].as_bool() == Some(false)
+}
+
 /// `get_meeting`'s pictures: the folder's files now, or, when the folder cannot be listed, the index's names without
-/// sizes.
+/// sizes. A colleague's meeting lists only the pictures the index describes, with no size and no folder read.
 pub fn for_meeting(conn: &Connection, id: &str) -> rusqlite::Result<Vec<Value>> {
     let known = index_pictures(conn, id)?;
+    if list::meeting_row(conn, id).is_ok_and(|r| colleague(&r)) {
+        return Ok(known.keys().map(|n| entry(n, &known, None)).collect());
+    }
     Ok(match listing(conn, id) {
         Listing::Files(_, files) => files.iter().map(|(n, b)| entry(n, &known, Some(*b))).collect(),
         _ => known.keys().map(|n| entry(n, &known, None)).collect(),
@@ -156,7 +167,7 @@ pub fn for_meeting(conn: &Connection, id: &str) -> rusqlite::Result<Vec<Value>> 
 }
 
 /// The standard base64 alphabet, with padding.
-fn base64(bytes: &[u8]) -> String {
+pub(crate) fn base64(bytes: &[u8]) -> String {
     const A: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
     for c in bytes.chunks(3) {
@@ -201,8 +212,26 @@ fn smaller_copy(dir: &Path, name: &str) -> Option<Vec<u8>> {
     (data.len() <= PICTURE_MAX_BYTES).then_some(data)
 }
 
-pub fn get_picture(conn: &Connection, id: &str, file: &str) -> Result<Sent, Fail> {
+/// `get_picture`; in team mode (`root`) its answer says who recorded the meeting and when the team's meetings were
+/// last fetched. A colleague's id outside team mode is no meeting. `ask` fetches a colleague's picture by the
+/// meeting's id and the picture's name.
+pub fn get_picture(conn: &Connection, id: &str, file: &str, root: Option<&Path>, ask: &dyn Fn(&str, &str) -> Asked) -> Result<Sent, Fail> {
+    if mcp_team::hidden(root, id) {
+        return Err(Fail::NotFound(mcp_meeting::not_found_meeting(id)));
+    }
+    let (mut body, items, image, rule) = picture(conn, id, file, ask)?;
+    if let (Some(row), Some(m)) = (root.and_then(|_| list::meeting_row(conn, id).ok()), body.as_object_mut()) {
+        mcp_team::mark(root, &row, m);
+        mcp_team::stamp(conn, root, m);
+    }
+    Ok((body, items, image, rule))
+}
+
+fn picture(conn: &Connection, id: &str, file: &str, ask: &dyn Fn(&str, &str) -> Asked) -> Result<Sent, Fail> {
     let Some(found) = list::get_meeting(conn, id)? else { return Err(Fail::NotFound(mcp_meeting::not_found_meeting(id))) };
+    if colleague(&found["meeting"]) {
+        return mcp_team_picture::team_picture(conn, id, file, ask);
+    }
     let Some(events) = meta(conn, "events") else { return Err(Fail::NotFound(not_found_picture(file))) };
     let path = Path::new(&events).join(id).join(file).to_string_lossy().into_owned();
     let (dir, files) = match listing(conn, id) {

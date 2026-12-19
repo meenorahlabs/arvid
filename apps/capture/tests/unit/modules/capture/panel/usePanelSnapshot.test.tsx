@@ -222,6 +222,25 @@ describe("usePanelSnapshot", () => {
     expect(emitM).not.toHaveBeenCalled();
   });
 
+  it("asks main — and only main — to make the running meeting Team or Private, only while main shows the choice", async () => {
+    const { result } = renderHook(() => usePanelSnapshot());
+    await flush();
+    emitToM.mockClear();
+    emitM.mockClear();
+    act(() => { result.current.pickTeam("private"); });
+    expect(emitToM, "no choice before main sends one").not.toHaveBeenCalled();
+    deliver(snap({ team: "team" }));
+    act(() => { result.current.pickTeam("private"); });
+    expect(emitToM).toHaveBeenCalledTimes(1);
+    expect(emitToM).toHaveBeenCalledWith("main", "panel:visibility", { visibility: "private" });
+    act(() => { result.current.pickTeam("Team" as never); });
+    expect(emitToM, "only the two words").toHaveBeenCalledTimes(1);
+    deliver(snap({ team: null }));
+    act(() => { result.current.pickTeam("team"); });
+    expect(emitToM, "no choice once main stops showing it").toHaveBeenCalledTimes(1);
+    expect(emitM).not.toHaveBeenCalled();
+  });
+
   // Both TARGETED at main: the ask is main's to forward to the server (the
   // panel never touches audio — a span is two clocks), and the answer lives
   // in main's window, so opening Help there is a request to main, not to Rust.

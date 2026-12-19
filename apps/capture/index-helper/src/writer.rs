@@ -60,12 +60,12 @@ fn record(r: &ScanReport, at: i64, error: Option<&str>, reason: Option<&str>) ->
 }
 
 /// Runs the jobs in order until the program ends.
-pub fn run(mut store: Store, events: PathBuf, shared: &Shared, jobs: Receiver<Job>, to_query: &Sender<Query>, kept: Option<&IndexLog>) {
+pub fn run(mut store: Store, events: PathBuf, team: Option<PathBuf>, shared: &Shared, jobs: Receiver<Job>, to_query: &Sender<Query>, kept: Option<&IndexLog>) {
     let mut events_missing = false;
     for job in jobs {
         let mut notices = Notices { shared, sent: false, kept };
         let (what, id, result) = match job {
-            Job::Scan(id) => ("scan", Some(id), scan::scan(&mut store, &events, scan::MAX_TEXT_BYTES, &mut notices)),
+            Job::Scan(id) => ("scan", Some(id), scan::scan_with(&mut store, &events, team.as_deref(), scan::MAX_TEXT_BYTES, &mut notices)),
             Job::Rebuild(id) => {
                 if let Err(e) = folder::list_folders(&events) {
                     finish(&mut store, shared, to_query, kept, &mut events_missing, Some(&id), "rebuild", Err(ScanError::EventsUnreadable(reason_of(&e))));
@@ -75,7 +75,7 @@ pub fn run(mut store: Store, events: PathBuf, shared: &Shared, jobs: Receiver<Jo
                     l.write("index_remade", json!({ "reason": "asked" }));
                 }
                 shared.answer(&id, json!({ "started": true }));
-                let r = scan::rebuild(&mut store, &events, scan::MAX_TEXT_BYTES, &mut notices);
+                let r = scan::rebuild_with(&mut store, &events, team.as_deref(), scan::MAX_TEXT_BYTES, &mut notices);
                 if r.is_ok() && !notices.sent {
                     notices.progress(0, 0);
                 }

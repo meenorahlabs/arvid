@@ -22,19 +22,20 @@ import { useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { Popover } from "radix-ui";
 import { CircleAlertIcon } from "lucide-react";
-import { cn } from "@arvid/core/lib/utils";
 import { Button } from "@/components/ui/button";
-import { CaptionsSection } from "@/modules/capture/views/captions";
+import { WorkArea } from "@/modules/capture/views/transcript-sheet";
+import { StripPartView, stripSync } from "@/modules/capture/views/strip-part";
 import { NotesSection } from "@/modules/capture/views/notes";
 import { VisualsSection } from "@/modules/capture/views/visuals";
 import { IMAGE_ROW_LINES } from "@/modules/capture/lib/panelBridge";
-import { BalanceLine } from "@/modules/capture/views/balance";
+import { TeamLine } from "@/modules/capture/views/team-line";
 import { SetupBox, SetupSummary } from "@/modules/capture/views/setup-box";
 import { setupHint, taken } from "@/modules/capture/lib/setupPlan";
 import { UploadView } from "@/modules/capture/views/UploadView";
 import { AddFileView } from "@/modules/capture/views/AddFileView";
 import { PanelHiddenLine, PanelKeyRefusedLine } from "@/modules/capture/views/panel-hidden";
 import { AddFileButton } from "@/modules/capture/views/add-button";
+import { OpenInMenu, PluginWords } from "@/components/blocks/open-in-menu";
 import { meetingHasPage } from "@/modules/capture/hooks/useAddDraft";
 import { APP_LANGUAGES } from "@/modules/capture/lib/languages";
 import { shownButtons } from "@/modules/capture/lib/myLanguages";
@@ -61,17 +62,21 @@ export function CaptureView({ params }: ViewProps) {
     translateTo, setTranslateTo, devices, deviceId, setDeviceId,
     serverUrl, token, ready, readyKnown, notReadyHintKey, arvidAccount, openSettings, meetingOver, onClearAll, onStart,
     // the live bar
-    error, warning, accountBalance, buyPhotos, noCreditsToStart,
+    error, warning, buyPhotos, noCreditsToStart,
     startPayer, onStartOwn, ownCreditsNext, notConnectedToStart,
     // work area
     details, patchDetails, prefillFromCalendar, startedAt, notes, setNotes, notesSave, visuals, addImage, openCamera,
     takeScreenshot, screenshotNotice, openScreenSettings, shortcutRefusedKey, shortcutKey, panelHidden, showPanel, panelKey, panelKeyRefused, screenshotsRead, openImages,
+    assistants, assistantChosen, openInAssistant, openPluginPage, noteSheet,
+    team,
     // upload / from-a-link tabs
     uploadJobs, uploadSubmit, uploadAppendJob, syncLibraryFolder,
     // sync state + Open folder (header)
     syncStatus, folderName, transcriptPath, openFolder,
     // added sound files
     addedFiles, addDraft,
+    // the transcript sheet
+    sheet, setSheetOpen, setSheetWidth,
   } = useCaptureSession();
 
   // Visual context (MEE-214) is offered exactly while the hook accepts: in
@@ -168,6 +173,8 @@ export function CaptureView({ params }: ViewProps) {
     );
   }
 
+  // The tab group is a choice, so it is drawn with two tabs or more; during a meeting the header row is drawn only with it.
+  const showTabs = (!arvidAccount && !addOffered ? 1 : 0) + (LINK_IMPORT ? 1 : 0) >= 1;
   return (
     <div className="flex h-full flex-col bg-background text-foreground">
       {/* The module's own tabs — Capture's sub-navigation, always available.
@@ -181,7 +188,9 @@ export function CaptureView({ params }: ViewProps) {
           names. The row WRAPS: only when less than the actions' least width
           (560px) is left beside the tabs and the sync words do the actions
           drop to a second row, rather than off-screen. */}
-      <header className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-border/70 px-6 py-3">
+      {(!inSession || showTabs) && (
+      <header data-slot="capture-header" className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-border/70 px-6 py-3">
+        {showTabs && (
         <div className="flex gap-1">
           <Button variant={view === "live" ? "secondary" : "ghost"} size="sm" onClick={() => setView("live")}>{t("capture.header.tabLive")}</Button>
           {!arvidAccount && !addOffered && (
@@ -191,36 +200,17 @@ export function CaptureView({ params }: ViewProps) {
             <Button variant={view === "link" ? "secondary" : "ghost"} size="sm" onClick={() => setView("link")}>{t("capture.header.tabLink")}</Button>
           )}
         </div>
+        )}
+        {!inSession && (
         <div className="flex items-center gap-3">
-          {/* "off" is the MEE-84 latch: a 401/403/503 killed sync for this run.
-              Deliberately NOT gated on folderName — the launch sweep can latch it
-              seconds after start-up, before any meeting exists in this run, which
-              is exactly how a two-day upload outage went unnoticed (2026-08-06). It
-              cannot fire from being unconfigured: with no server/token no run
-              happens, so status stays "idle". A button, because the cause is nearly
-              always the credentials that now live behind ⌘,. */}
-          {syncStatus === "off" && (
-            <button
-              type="button"
-              title={t("capture.footer.syncOffTitle")}
-              aria-label={t("capture.footer.syncOffLabel")}
-              onClick={openSettings}
-              className="rounded-md border border-amber-700/40 bg-amber-500/15 px-2 py-0.5 text-xs text-amber-700 transition-colors hover:border-amber-700"
-            >
-              {t("capture.footer.syncOff")}
-            </button>
-          )}
-          {folderName !== null && syncStatus !== "idle" && syncStatus !== "off" && (
-            <span className="text-xs text-muted-foreground">
-              {syncStatus === "syncing" ? t("capture.footer.syncing") : syncStatus === "synced" ? t("capture.footer.synced") : t("capture.footer.syncPartial")}
-            </span>
-          )}
-          {startedAt != null && transcriptPath && (
-            <button onClick={openFolder} className="rounded-md border border-border/60 px-2 py-0.5 text-xs text-muted-foreground transition-colors hover:text-foreground">
-              {t("capture.footer.openFolder")}
-            </button>
-          )}
+          <StripPartView
+            balance={null}
+            sync={stripSync(syncStatus, folderName)}
+            onSyncSettings={openSettings}
+            onOpenFolder={startedAt != null && transcriptPath ? openFolder : null}
+          />
         </div>
+        )}
 
         {view === "live" && !inSession && (
           /* MEE-138: the actions are their own right-anchored container, LAST,
@@ -310,11 +300,13 @@ export function CaptureView({ params }: ViewProps) {
             devices={devices} deviceId={deviceId} setDeviceId={setDeviceId}
             canStart={canStart && setupReady}
             hint={hint}
+            team={{ value: team.shown, onChange: team.pick }}
             onStart={() => { setSetupOpen(false); onStart(); }}
           />
           </Popover.Root>
         )}
       </header>
+      )}
 
       {/* The full-width meeting-details bar is gone. Name, participants, topic
           and references now live as the notes page's title + byline — see
@@ -327,9 +319,9 @@ export function CaptureView({ params }: ViewProps) {
               Idle, the setup is a summary line in the header. Live, how the sound is doing is the session strip's
               (the recording line, on every page), so this row only carries what is left to act on: the
               balance, errors and warnings. */}
-          {(inSession || error || warning || ownCreditsNext) && (
-          <div className="shrink-0 border-b border-border/70 px-6 py-3 empty:hidden">
-            {inSession && <BalanceLine balance={accountBalance} onBuyPhotos={buyPhotos} />}
+          {(error || warning || ownCreditsNext || team.during !== null) && (
+          <div data-slot="live-bar" className="shrink-0 border-b border-border/70 px-6 py-3 empty:hidden">
+            <TeamLine value={team.during} onChange={team.change} />
             {error && (startPayer !== null ? (
               <p className="pt-2 font-mono text-xs text-destructive">
                 {t("capture.balance.startPayer", { name: startPayer })}{" "}
@@ -362,16 +354,22 @@ export function CaptureView({ params }: ViewProps) {
               shortcutRefused={shortcutRefusedKey} shortcutKey={shortcutKey} />
           )}
 
-          {/* ── WORK AREA — notes left, captions right ───────────────── */}
-          {/* Captions take a column only once there is something to read in
-              it; idle, the notes page has the full width. */}
-          <div className={cn(
-            "grid min-h-0 flex-1 gap-5 px-6 py-5",
-            showCaptions ? "grid-cols-[1.45fr_1fr]" : "grid-cols-1",
-          )}>
-            {/* The notes page renders from launch, not from Start, so the
+          {/* ── WORK AREA — the notes card at full width ─────────────── */}
+          {/* The captions are a sheet beside the notes (over them in a narrow
+              window), opened from a tab on the card's edge; the tab shows
+              only once there is something to read. */}
+          <WorkArea
+            captions={captions}
+            isLive={isLiveOrFinalizing}
+            recording={inSession && !meetingOver}
+            showTab={showCaptions}
+            sheet={sheet}
+            onOpen={setSheetOpen}
+            onWidth={setSheetWidth}
+            notes={
+            /* The notes page renders from launch, not from Start, so the
                 agenda can be written before the meeting exists (it persists to
-                the holding file and is adopted into the event folder at Start). */}
+                the holding file and is adopted into the event folder at Start). */
             <NotesSection
               details={details}
               onDetails={patchDetails}
@@ -379,19 +377,21 @@ export function CaptureView({ params }: ViewProps) {
               notes={notes}
               onNotes={setNotes}
               onFlush={() => void notesSave.flush()}
+              sheet={noteSheet}
+              barEnd={assistants.length > 0 ? (
+                <>
+                  {assistantChosen === null && <PluginWords t={t} onHowTo={openPluginPage} />}
+                  <OpenInMenu t={t} assistants={assistants} chosen={assistantChosen} onOpen={openInAssistant} onHowTo={openPluginPage} />
+                </>
+              ) : undefined}
               statusLine={
                 startedAt == null
                   ? t("capture.notes.statusNotStarted")
                   : notesSave.savedPath ? t("capture.notes.statusSaved") : t("capture.notes.statusUnsaved")
               }
             />
-
-            {showCaptions && (
-              <div className="flex min-h-0 flex-col">
-                <CaptionsSection captions={captions} isLive={isLiveOrFinalizing} />
-              </div>
-            )}
-          </div>
+            }
+          />
         </>
       ) : view === "upload" ? (
         <div className="min-h-0 flex-1 overflow-y-auto">

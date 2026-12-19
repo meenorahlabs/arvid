@@ -137,24 +137,33 @@ describe("shell i18n", () => {
       expect(moduleIds.length).toBeGreaterThanOrEqual(1);
     });
 
+    // The code the modules share (src/lib, src/components) may draw a module's words: "Open in…" is drawn by
+    // components/blocks/open-in-menu.tsx and its messages built by lib/assistantLink.ts, for Capture's notes bar and
+    // Meetings' page alike. A key literal there counts as referenced for its module, and must be in en as well.
+    const SHARED_DIRS = [path.resolve(SHELL_DIR, "../lib"), path.resolve(SHELL_DIR, "../components")];
     for (const id of moduleIds) {
       const referenced = keyLiterals(path.join(MODULES_DIR, id), id);
+      for (const dir of SHARED_DIRS) {
+        for (const [key, files] of keyLiterals(dir, id)) {
+          referenced.set(key, [...(referenced.get(key) ?? []), ...files.map((f) => `../../${path.basename(dir)}/${f}`)]);
+        }
+      }
       const declared = Object.keys(en).filter((k) => k.startsWith(`${id}.`) && !absentOwners.some((re) => re.test(k)));
 
       it(`${id}: references at least one of its keys (else the checks below are vacuous)`, () => {
         expect(referenced.size).toBeGreaterThanOrEqual(1);
       });
 
-      it(`${id}: every key literal under src/modules/${id} is in en`, () => {
+      it(`${id}: every key literal under src/modules/${id}, src/lib and src/components is in en`, () => {
         for (const [key, files] of referenced) {
           expect(key in en, `src/modules/${id}/${files[0]} references "${key}", which is not in i18n/en.ts`).toBe(true);
         }
       });
 
-      it(`${id}: every "${id}." key in en is referenced under src/modules/${id} (a key nothing renders is a string lost from the UI)`, () => {
+      it(`${id}: every "${id}." key in en is referenced under src/modules/${id}, src/lib or src/components (a key nothing renders is a string lost from the UI)`, () => {
         expect(declared.length).toBeGreaterThanOrEqual(1);
         for (const key of declared) {
-          expect(referenced.has(key), `i18n/en.ts has "${key}" but nothing under src/modules/${id} references it`).toBe(true);
+          expect(referenced.has(key), `i18n/en.ts has "${key}" but nothing under src/modules/${id}, src/lib or src/components references it`).toBe(true);
         }
       });
     }

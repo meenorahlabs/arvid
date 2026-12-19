@@ -47,6 +47,11 @@ describe("module registry", () => {
     expect(declaring.length, declaring.map((m) => m.id).join(", ")).toBeLessThanOrEqual(1);
   });
 
+  it("rule 7: at most one module declares `strip`, and it is Capture's (the credits and archive words on the strip's second line)", () => {
+    const declaring = MODULES.filter((m) => m.strip !== undefined);
+    expect(declaring.map((m) => m.id)).toEqual(["capture"]);
+  });
+
   it("D3: a module declaring home.primaryAction has a View (it is a navigation target)", () => {
     for (const m of MODULES) {
       if (m.home?.primaryAction) expect(m.View, `module "${m.id}"`).toBeDefined();
@@ -128,5 +133,13 @@ describe("module registry", () => {
       const cap = JSON.parse(fs.readFileSync(file, "utf-8"));
       expect(cap.windows, `${w.label}.json windows`).toEqual([w.label]);
     }
+  });
+
+  it("every module's Settings part names one of the shell's sections; Capture's and Meetings' are under Meetings", () => {
+    const SECTIONS = ["account", "team", "meetings", "calendar", "assistants", "language", "advanced"];
+    const parts = MODULES.filter((m) => m.settings !== undefined).map((m) => [m.id, m.settings?.section]);
+    expect(parts.length).toBeGreaterThanOrEqual(2);
+    for (const [id, section] of parts) expect(SECTIONS, `module "${id}"`).toContain(section);
+    expect(parts.filter(([id]) => id === "capture" || id === "meetings")).toEqual([["capture", "meetings"], ["meetings", "meetings"]]);
   });
 });

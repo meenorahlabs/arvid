@@ -13,7 +13,7 @@ import type { useRelayConnection } from "@arvid/core/hooks/useRelayConnection";
 import type { useCaptions } from "@arvid/core/hooks/useCaptions";
 import type { NoteEntry, NotesSave } from "@arvid/core/hooks/useNotesSave";
 import type { MessageKey } from "@/shell/services";
-import type { CalendarEventRecord } from "@/lib/meeting-metadata";
+import type { CalendarEventRecord, Visibility } from "@/lib/meeting-metadata";
 import type { MeetingSync, SyncStatus } from "./syncSeam";
 import type { ScreenshotNotice } from "@/modules/capture/lib/screenshot";
 import type { AssistFrame } from "@/modules/capture/lib/assistFrame";
@@ -24,6 +24,9 @@ import type { BalanceFigures } from "@/modules/capture/views/balance";
 import type { AddedFiles } from "@/modules/capture/lib/addedTypes";
 import type { AddDraft } from "@/modules/capture/hooks/useAddDraft";
 import type { MyLanguagesApi } from "@/modules/capture/hooks/useMyLanguages";
+import type { AssistantKey } from "@/lib/assistantLink";
+import type { SheetEntry } from "@/modules/capture/lib/noteSheet";
+import type { SheetState } from "@/modules/capture/hooks/useSheetState";
 
 // The engine types a View's props name. Re-exported from here — the one file
 // under views/ may not be — so a section's `import type` never spells a hook
@@ -40,11 +43,18 @@ type Setter<T> = Dispatch<SetStateAction<T>>;
  *  they are rendered by the Activity itself (CaptureSession.tsx), so a meeting
  *  that ends while the user is on Hjem still raises a visible dialog (MEE-219). */
 export interface CaptureContextValue {
+  /** Who sees the meeting: the line beside Start (`shown`, `pick`) and the running meeting's line (`during`, `change`);
+   *  a value of null means no line (team meetings are not connected). */
+  team: { shown: Visibility | null; pick: (v: Visibility) => void; during: Visibility | null; change: (v: Visibility) => void };
   // header (the tabs) and the Hjem current-meeting card
   isLiveOrFinalizing: boolean;
   starting: boolean;
   view: "live" | "upload" | "link";
   setView: Setter<"live" | "upload" | "link">;
+  /** The transcript sheet: open, closed or as the Settings choice, and the width dragged in this meeting. Held here so Home and back keeps it. */
+  sheet: SheetState;
+  setSheetOpen: (open: boolean) => void;
+  setSheetWidth: (width: number | null) => void;
   stop: Relay["stop"];
   captions: Captions;
   state: Relay["state"];
@@ -130,6 +140,16 @@ export interface CaptureContextValue {
   panelKey: string | null;
   /** The panel key's label when the system refused it, for a line naming it. */
   panelKeyRefused: string | null;
+  /** The assistant apps main offers for the running meeting, in the order shown; empty when none is offered. */
+  assistants: AssistantKey[];
+  /** The assistant main remembers as the person's choice, only while it is offered; null when none. */
+  assistantChosen: AssistantKey | null;
+  /** Opens one of those assistants with the meeting's first message. */
+  openInAssistant: (app: AssistantKey) => void;
+  /** Opens the plugin's page, for "How to add it". */
+  openPluginPage: () => void;
+  /** The entries of every writer for the notes sheet, built once per read; null before go-live, after Clear, when the read answered off and until the meeting's first read answers. */
+  noteSheet: SheetEntry[] | null;
   /** This build's meeting server reads a screenshot: a waiting one says "reading…". */
   screenshotsRead: boolean;
   /** Opens the larger view of every image, which the Activity renders. */

@@ -3,7 +3,7 @@
 // meeting can start (`ai_status_get`) at launch and after each sign-in event; until the answer has come the line says
 // nothing, so it never flashes at launch. Run only by vitest.open.config.ts.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen, within } from "@testing-library/react";
 import { settle } from "../helpers/languages";
 import { SilentEventSource, noMicrophone, tauri } from "../helpers/openTauri";
 
@@ -52,5 +52,20 @@ describe("the not-ready line (open build)", () => {
     service.answer = { ready: true, reason: null, account: true, languages: null };
     await open();
     expect(line()).toBeNull();
+  });
+
+  it("Open Settings opens Settings on Account, also after another section was shown last", async () => {
+    service.answer = NOT_READY;
+    await open();
+    tauri.emit("menu:settings");
+    await settle();
+    const settings = screen.getByRole("dialog", { name: "Settings" });
+    await act(async () => { within(settings).getByRole("tab", { name: "Language" }).click(); });
+    await act(async () => { within(settings).getByRole("button", { name: "Done" }).click(); });
+    await settle();
+    await act(async () => { screen.getByRole("button", { name: "Open Settings" }).click(); });
+    await settle();
+    const tab = within(screen.getByRole("dialog", { name: "Settings" })).getByRole("tab", { name: "Account" });
+    expect(tab.getAttribute("aria-selected")).toBe("true");
   });
 });
