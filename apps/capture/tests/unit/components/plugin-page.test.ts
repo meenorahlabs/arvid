@@ -20,15 +20,16 @@ afterEach(() => {
 });
 
 describe("the plugin's page and name", () => {
-  it("are production's under the test configs", () => {
-    expect({ ...PLUGIN }).toStrictEqual({ page: "https://arvid.help/plugin", name: "Arvid" });
+  it("are production's under the test configs, with no marketplace name", () => {
+    expect({ ...PLUGIN }).toStrictEqual({ page: "https://arvid.help/plugin", name: "Arvid", marketplace: "" });
   });
 
   it.skipIf(!fs.existsSync(CLOSED))("the closed build's file holds production's values only, nothing of Staging", () => {
     const text = fs.readFileSync(CLOSED, "utf8");
     expect(text).toContain('page: "https://arvid.help/plugin"');
     expect(text).toContain('name: "Arvid"');
-    expect(text).not.toMatch(/staging|__ARVID_PLUGIN__/i);
+    expect(text).toContain('marketplace: ""');
+    expect(text).not.toMatch(/staging|__ARVID_PLUGIN__|ARVID_PLUGIN_OWNER/i);
   });
 });
 

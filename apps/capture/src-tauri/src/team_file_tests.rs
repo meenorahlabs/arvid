@@ -85,21 +85,44 @@ fn the_confirm_screen_gets_the_storage_name_and_never_the_directory_id() {
 }
 
 /// The check takes text and the AI sign-in's directory, and no folder: what the confirm screen shows can never have
-/// saved anything. The command answers exactly the check and holds no write.
+/// saved anything. A pasted or clicked link reaches it through `team_link_check`, which holds no write.
 #[test]
-fn the_check_answers_the_confirm_screen_and_saves_nothing() {
+fn the_check_answers_the_confirm_screen_and_the_link_check_writes_nothing() {
     let text = good(r#","newMeetings":"team""#);
     let shown = serde_json::to_value(check(&text, Some(ZERO)).ok().expect("a good file passes the check")).unwrap();
     assert_eq!(shown, serde_json::to_value(preview(&parse(&text).unwrap(), Some(ZERO))).unwrap());
     let why = check("not json", None).err().expect("a refused file");
     assert!(why.starts_with("team.json: "), "{why}");
     let src = include_str!("team/commands.rs");
-    let body = src.split_once("fn team_check(").expect("team_check lives in team/commands.rs").1;
+    let body = src.split_once("fn team_link_check(").expect("team_link_check lives in team/commands.rs").1;
     let body = body.split_once("\n}\n").expect("the command's body ends at its closing brace").0;
-    assert!(body.contains("check("), "the command answers the check");
     for write in ["save_in(", "write_one(", "fs::write", "File::create", "OpenOptions"] {
-        assert!(!body.contains(write), "team_check writes with {write}");
+        assert!(!body.contains(write), "team_link_check writes with {write}");
     }
+}
+
+/// The window's team commands, in the handler list and in `team/commands.rs`: a link is the one way to connect, so no
+/// command reads a team file's text from the window; every other team command stays.
+#[test]
+fn the_team_commands_are_the_link_s_and_the_connection_s_and_none_reads_a_file_from_the_window() {
+    let want = ["team_cancel", "team_disconnect", "team_link_check", "team_link_get", "team_link_take", "team_save", "team_sign_in", "team_status_get"];
+    let mut listed: Vec<&str> = include_str!("lib.rs")
+        .lines()
+        .filter_map(|l| l.trim().strip_prefix("team::commands::"))
+        .map(|l| l.trim_end_matches(','))
+        .collect();
+    listed.sort_unstable();
+    assert_eq!(listed, want, "the handler list in lib.rs");
+    let mut made: Vec<&str> = include_str!("team/commands.rs")
+        .split(concat!("#[tauri::", "command]"))
+        .skip(1)
+        .map(|c| {
+            let f = &c[c.find("fn ").expect("a command is a fn") + 3..];
+            &f[..f.find('(').expect("its arguments")]
+        })
+        .collect();
+    made.sort_unstable();
+    assert_eq!(made, want, "the commands in team/commands.rs");
 }
 
 #[test]

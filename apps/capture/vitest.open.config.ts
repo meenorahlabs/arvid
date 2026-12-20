@@ -13,7 +13,7 @@ export default mergeConfig(base, {
   plugins: [createTapPlugin()],
   define: {
     __ARVID_MEETINGS_ROOT__: JSON.stringify("Arvid"),
-    __ARVID_PLUGIN__: JSON.stringify({ page: "https://arvid.help/plugin", name: "Arvid" }),
+    __ARVID_PLUGIN__: JSON.stringify({ page: "https://arvid.help/plugin", name: "Arvid", marketplace: "" }),
   },
   test: {
     include: ["tests/open/**/*.open-test.ts", "tests/open/**/*.open-test.tsx"],

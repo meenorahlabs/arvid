@@ -32,7 +32,7 @@ Example: the admin runs `admin/` and adds five people to the group `Arvid users`
 - Creates a Log Analytics workspace. With `ai = true` the AI resource's audit and request logs go there (default 90 days), and always the storage's read, write and delete logs (`StorageRead`, `StorageWrite`, `StorageDelete`). See "Usage and cost".
 - Sets a monthly budget with email alerts. The budget is required: `budget_amount` and `budget_emails` have no default.
 - Puts a `CanNotDelete` lock on the resource group (`lock_resource_group`, default true).
-- Prints `team_json`, the content of the team file `team.json`: where the team's meetings are kept and which sign-in app reaches them. With `ai = true` it also prints `ai_json`, the content of `ai.json`, which says where the AI is and that team meetings are on.
+- Prints `team_link`, the link to send to the people who use Arvid: where the team's meetings are kept and which sign-in app reaches them (`team_json` holds the same values as JSON, for reading them). With `ai = true` it also prints `ai_json`, the content of `ai.json`, which says where the AI is and that team meetings are on.
 
 ## Before you start
 
@@ -200,7 +200,7 @@ The lock also blocks changes that delete something: setting `ai = false` after a
 
 Keep the state files: `destroy` needs them. The admin state holds your tenant id, object ids and resource ids. The resource-group state holds ids and the usage log's shared keys; with local authentication switched off on the workspace, those keys cannot be used. There is no key for the AI resource. The storage account does have keys, and they are in the resource-group state file, but they cannot be used while shared-key access is off. That is one more reason the state stays outside the repository. Still keep them in a private place, for example an Azure storage account with restricted access.
 
-At the end Terraform prints `team_json`, `ai_json`, `usage_query` and `next_steps`. For step 5, write them to files with `terraform output -raw`; the text printed by apply is escaped.
+At the end Terraform prints `team_json`, `team_link`, `ai_json`, `usage_query` and `next_steps`. For step 5, write them to files with `terraform output -raw`; the text printed by apply is escaped.
 
 ## 3. Steps that are clicks
 
@@ -219,7 +219,7 @@ Conditional Access (for example "only from managed devices", or how often people
 
 ## 5. Give Arvid its settings
 
-Three files can go to the people who use Arvid: `team.json` (the team storage, see "The team file"), `oauth-clients.json` from the admin part, and `ai.json` from the resource-group part. With `ai = false` only `team.json` is handed out: people on Arvid accounts keep their account setup. Write each from the part's own folder:
+What goes to the people who use Arvid is the team link (the team storage, see "The team link") and, with `ai = true`, two files: `oauth-clients.json` from the admin part and `ai.json` from the resource-group part. With `ai = false` only the team link is handed out: people on Arvid accounts keep their account setup. Write each file from the part's own folder:
 
 ```
 terraform -chdir=infra/azure/admin output -raw oauth_clients_json > oauth-clients.json
@@ -264,7 +264,7 @@ There is no secret: the app is a public client and signs in with PKCE. Example `
 - `signIn` says how people sign in. `domain` is `org_domain`; Arvid shows it on the confirm screen.
 - `deployments.chat` is the chat model's deployment, named after `chat_model`. It is left out when `deploy_chat_model` is false.
 - `voiceLive` is live transcription. `endpoint` is the host the app opens a WebSocket to. `phraseList` comes from `phrase_list`: names and terms the transcription should get right. The language is not in the file: it comes from the meeting.
-- `teamMeetings` switches the team meetings on: Arvid then shows the Team meetings part in Settings, where the person connects the team storage with `team.json`. The setup writes `true`. A company on its own cloud that does not want team meetings sets it to `false` in the file it sends; printing the file again writes `true`, so change it again before you send it. A `meetingStorage` block in an `ai.json` still loads and has no effect.
+- `teamMeetings` switches the team meetings on: Arvid then shows the Team meetings part in Settings, where the person connects the team storage with the team link. The setup writes `true`. A company on its own cloud that does not want team meetings sets it to `false` in the file it sends; printing the file again writes `true`, so change it again before you send it. A `meetingStorage` block in an `ai.json` still loads and has no effect.
 
 **Voice Live: what the app sets.** These values live in the app, not in `ai.json`:
 
@@ -280,48 +280,25 @@ After a manual change, restart Arvid. You can print both files again at any time
 
 **Cloud-synced folders.** Arvid keeps each meeting in a folder on the person's computer. On a managed Windows PC the Documents folder is often moved into OneDrive, and on a Mac the iCloud "Desktop & Documents" setting does the same. The meetings folder then also syncs to the company's OneDrive or to the person's iCloud, in addition to the team storage. Tell the people who install Arvid.
 
-### The team file
-
-`team.json` tells Arvid where the team's meetings are kept and which sign-in app reaches them. It holds no secret. It comes from the resource-group part and needs `app_client_id` (the admin part's `oauth_clients_json` shows it as the Microsoft `clientId`) and, if you want, `new_meetings`. In `infra/azure/resources`:
-
-```
-terraform output -raw team_json > team.json
-```
-
-Keep `-raw`, as above. `team.json` is in `.gitignore`. Send it to every person who uses Arvid. Each person opens Arvid, then Settings, then Team meetings, and clicks **Connect team storage…**. They pick `team.json`. Arvid shows the storage name, the directory the person signs in through and how new meetings will start, and asks before saving; they click **Continue** and then **Sign in to team storage**. Example `team.json` for the example values (`acme`, one app registration, one directory):
-
-```
-{
-  "team": {
-    "account": "acmearvidmeetings",
-    "clientId": "00000000-0000-0000-0000-000000000000",
-    "container": "meetings",
-    "newMeetings": "team",
-    "tenantId": "00000000-0000-0000-0000-000000000000",
-    "vendor": "azure"
-  }
-}
-```
-
-Terraform prints the same keys on one line.
-
-- `account` and `container` are the storage account and container that hold the team's meetings. Arvid builds `https://<account>.blob.core.windows.net/<container>/` itself.
-- `clientId` is the sign-in app of the admin part, and `tenantId` is your Entra directory. The person signs in with their work account of that directory.
-- `newMeetings` is `team` or `private` (`new_meetings`): what a new meeting is until its owner chooses. With `team`, a meeting started from the recording screen or the meeting-detected card goes to the team storage when it ends; with `private` it stays on the computer until the person shares it. A person can change it for one meeting at any time.
-
-With `ai = false` this is the only file you hand out. Arvid then shows team meetings when the person uses an Arvid account, or when the `ai.json` of their own AI setup says `"teamMeetings": true`.
-
 ### The team link
 
-The same six values as `team.json` also come as one line, a link that a person pastes into Arvid or clicks. It holds no secret. In `infra/azure/resources`:
+The team link tells Arvid where the team's meetings are kept and which sign-in app reaches them. It is one line, which a person pastes into Arvid or clicks, and it holds no secret. It comes from the resource-group part and needs `app_client_id` (the admin part's `oauth_clients_json` shows it as the Microsoft `clientId`) and, if you want, `new_meetings`. In `infra/azure/resources`:
 
 ```
 terraform output -raw team_link
 ```
 
-The line starts `arvid://connect-team?vendor=azure&` and goes on with `account`, `container`, `tenantId`, `clientId` and `newMeetings`, the same values as in `team.json`. Every part is needed, so send the line whole, on one line, and do not change it.
+Keep `-raw`, as above. The line starts `arvid://connect-team?vendor=azure&` and goes on with these values, by name:
 
-A person opens Arvid, then Settings, then Team meetings, pastes the line into **Paste link** and clicks **Use link**. Where a mail or a web page shows the line as a link, a click does the same. A Teams chat shows it as text: paste it. Arvid shows the same confirm screen as for `team.json` and saves nothing before **Continue**. A person who is already connected can send the link on to a colleague with **Copy link for a colleague**.
+- `account` and `container` are the storage account and container that hold the team's meetings. Arvid builds `https://<account>.blob.core.windows.net/<container>/` itself.
+- `tenantId` is your Entra directory, and `clientId` is the sign-in app of the admin part. The person signs in with their work account of that directory.
+- `newMeetings` is `team` or `private` (`new_meetings`): what a new meeting is until its owner chooses. With `team`, a meeting started from the recording screen or the meeting-detected card goes to the team storage when it ends; with `private` it stays on the computer until the person shares it. A person can change it for one meeting at any time.
+
+For the example values (`acme`, one app registration, one directory) the link is `arvid://connect-team?vendor=azure&account=acmearvidmeetings&container=meetings&tenantId=00000000-0000-0000-0000-000000000000&clientId=00000000-0000-0000-0000-000000000000&newMeetings=team`. Every part is needed, so send the line whole, on one line, and do not change it. `terraform output -raw team_json` prints the same values as JSON, for reading them.
+
+Send the link to every person who uses Arvid. Each person opens Arvid, then Settings, then Team meetings, pastes the line into the field **Paste the link from your IT person** and clicks **Connect** (or presses Enter). Where a mail or a web page shows the line as a link, a click does the same. A Teams chat shows it as text: paste it. Arvid shows the storage name, the directory the person signs in through and how new meetings will start, and saves nothing before **Continue**; then they click **Sign in to team storage**. A person who is already connected can send the link on to a colleague with **Copy link for a colleague**.
+
+With `ai = false` the link is the only thing you hand out. Arvid then shows team meetings when the person uses an Arvid account, or when the `ai.json` of their own AI setup says `"teamMeetings": true`.
 
 ## 6. Test it
 
@@ -381,7 +358,7 @@ az storage blob delete --auth-mode login --account-name acmearvidmeetings --cont
 
 The upload returns an `etag`; the list, the read of another member's file (if the container holds one) and the delete all work: that is what the team role allows. The same calls as a person who is not in the group must fail with `403`, and any call with `--auth-mode key` must fail too, because shared keys are off. The calls show in the workspace as `StorageRead`, `StorageWrite` and `StorageDelete` rows (see "Usage and cost").
 
-Then check it from Arvid. As the person in the group, with `team.json` imported and signed in to the team storage, record a short meeting that starts as Team and stop it. Its folder goes up as `<sign-in name>/<meeting folder>/`: `meeting.json`, the transcript, the notes, the summaries, the photo descriptions (`visual.txt`) and the photos, and last a small marker file, `storage-sync.json`, that records what went up. No sound file goes up. Look in the container, in the portal or with `az storage blob list`, as a member of the group (see below). Then open the meeting's page and click **Make private**: Arvid deletes the folder from the storage, the marker first, and the storage log shows the deletes: `StorageBlobLogs | where OperationName == "DeleteBlob" | project TimeGenerated, RequesterUpn, Uri, StatusCode` (rows can take up to two hours).
+Then check it from Arvid. As the person in the group, connected with the team link and signed in to the team storage, record a short meeting that starts as Team and stop it. Its folder goes up as `<sign-in name>/<meeting folder>/`: `meeting.json`, the transcript, the notes, the summaries, the photo descriptions (`visual.txt`) and the photos, and last a small marker file, `storage-sync.json`, that records what went up. No sound file goes up. Look in the container, in the portal or with `az storage blob list`, as a member of the group (see below). Then open the meeting's page and click **Make private**: Arvid deletes the folder from the storage, the marker first, and the storage log shows the deletes: `StorageBlobLogs | where OperationName == "DeleteBlob" | project TimeGenerated, RequesterUpn, Uri, StatusCode` (rows can take up to two hours).
 
 To look at the files, in the portal or with the CLI, add yourself to the group, and take yourself out of it afterwards. It can take up to about an hour and a half before it works. Only members of the group can open the files: keys are off, and Owner cannot open them.
 

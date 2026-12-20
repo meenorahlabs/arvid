@@ -13,13 +13,14 @@ use super::commands::SCAN_WAIT;
 use super::supervisor::{lock, Supervisor};
 use super::{IndexError, IndexState, SupState, INTERNAL, RESTARTING};
 
-/// Why a fresh scan was asked; its log word is `launch`, `meeting_end`, `assistant_notes` or `team`.
+/// Why a fresh scan was asked; its log word is `launch`, `meeting_end`, `assistant_notes`, `team` or `copy`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Why {
     Launch,
     MeetingEnd,
     AssistantNotes,
     Team,
+    Copy,
 }
 
 impl Why {
@@ -29,6 +30,7 @@ impl Why {
             Why::MeetingEnd => "meeting_end",
             Why::AssistantNotes => "assistant_notes",
             Why::Team => "team",
+            Why::Copy => "copy",
         }
     }
 }

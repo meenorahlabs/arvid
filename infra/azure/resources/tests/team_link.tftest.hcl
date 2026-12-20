@@ -1,6 +1,6 @@
 # The team link: the six values of team_json as named parts of an arvid://connect-team link, which a person pastes
-# in Arvid (Settings, Team meetings, Paste link) or clicks. Arvid reads the kind of storage first (vendor=azure),
-# then that kind's parts, and shows the same confirm screen as for the team file. Plan-only tests with a mocked
+# in Arvid (Settings, Team meetings, "Paste the link from your IT person") or clicks. Arvid reads the kind of storage
+# first (vendor=azure), then that kind's parts, and shows its confirm screen. Plan-only tests with a mocked
 # azurerm provider: no credentials, nothing real. These tests are run with Terraform 1.17.3; Terraform 1.5 cannot
 # run them.
 

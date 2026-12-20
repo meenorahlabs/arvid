@@ -32,7 +32,6 @@ export interface Team {
   view: TeamView | null;
   /** null before Rust has answered about the team's meetings on this computer. */
   area: TeamArea | null;
-  check(text: string): Promise<TeamPreview>;
   checkLink(link: string): Promise<{ text: string; preview: TeamPreview }>;
   save(text: string): Promise<void>;
   /** Puts the link for the saved team file on the clipboard; false when the clipboard did not take it. */
@@ -107,7 +106,6 @@ export function useTeam(open: boolean): Team {
   return {
     view,
     area,
-    check: useCallback((text: string) => invoke<TeamPreview>("team_check", { text }), []),
     checkLink: useCallback((link: string) => invoke<{ text: string; preview: TeamPreview }>("team_link_check", { link }), []),
     save: useCallback((text: string) => invoke<void>("team_save", { text }), []),
     copyLink: useCallback(async () => copyText(await invoke<string>("team_link_get")), []),

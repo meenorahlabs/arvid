@@ -1,5 +1,5 @@
-# The team file Arvid imports (Settings, Team meetings, Connect team storage…),
-# printed as the output team_json, and the settings it is built from.
+# The values of Arvid's team link as JSON (the output team_json, for reading them),
+# the settings they are built from, and the setup's next steps, which send the team link.
 # Plan-only tests with a mocked azurerm provider: no credentials, nothing real.
 # These tests are run with Terraform 1.17.3; Terraform 1.5 cannot run them.
 # The JSON is compared as text, so a value of the wrong JSON type (the string
@@ -167,12 +167,17 @@ run "app_client_id_in_upper_case_is_printed_as_given" {
   }
 }
 
-run "next_steps_say_how_to_save_the_team_file" {
+run "next_steps_send_the_team_link" {
   command = plan
 
   assert {
-    condition     = strcontains(output.next_steps, "terraform output -raw team_json > team.json") && strcontains(output.next_steps, "terraform output -raw ai_json > ai.json")
-    error_message = "With ai on, the next steps save both team.json and ai.json."
+    condition     = strcontains(output.next_steps, "  1. Send this link to the people who use Arvid. They paste it in Settings, Team meetings, or click it in a mail:\n       terraform output -raw team_link\n") && strcontains(output.next_steps, "terraform output -raw ai_json > ai.json")
+    error_message = "With ai on, the next steps send the team link first, then save ai.json."
+  }
+
+  assert {
+    condition     = !strcontains(output.next_steps, "team_json") && !strcontains(output.next_steps, "team.json")
+    error_message = "The next steps never ask for the team file."
   }
 
   assert {
@@ -181,7 +186,7 @@ run "next_steps_say_how_to_save_the_team_file" {
   }
 }
 
-run "next_steps_with_ai_off_name_only_the_team_file" {
+run "next_steps_with_ai_off_send_only_the_team_link" {
   command = plan
 
   variables {
@@ -190,11 +195,18 @@ run "next_steps_with_ai_off_name_only_the_team_file" {
 
   assert {
     condition = (
-      strcontains(output.next_steps, "terraform output -raw team_json > team.json") &&
+      strcontains(output.next_steps, "terraform output -raw team_link") &&
+      !strcontains(output.next_steps, "team_json") &&
+      !strcontains(output.next_steps, "team.json") &&
       !strcontains(output.next_steps, "ai_json") &&
       !strcontains(output.next_steps, "ai.json") &&
       !strcontains(output.next_steps, "oauth-clients.json")
     )
-    error_message = "With ai off, the next steps save team.json and never ask for ai.json or oauth-clients.json."
+    error_message = "With ai off, the next steps send the team link and never ask for a team file, ai.json or oauth-clients.json."
+  }
+
+  assert {
+    condition     = strcontains(output.next_steps, "\n  2. Add people to the Arvid users group")
+    error_message = "With ai off, adding people is step 2."
   }
 }

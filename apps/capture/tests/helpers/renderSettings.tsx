@@ -42,7 +42,7 @@ export function team(view: TeamView | null, over: Partial<Team> = {}): Team {
   const preview = { storage: "acmearvidmeetings", newMeetings: "team" as const, otherDirectory: false };
   return {
     view, area: null, arrived: null,
-    check: vi.fn(async () => preview), checkLink: vi.fn(async () => ({ text: "{}", preview })),
+    checkLink: vi.fn(async () => ({ text: "{}", preview })),
     save: vi.fn(async () => {}), copyLink: vi.fn(async () => true), clearArrived: vi.fn(),
     signIn: vi.fn(async () => {}), cancel: vi.fn(), disconnect: vi.fn(async () => ({ waiting: null, done: true })),
     ...over,

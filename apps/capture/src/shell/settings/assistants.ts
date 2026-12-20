@@ -1,7 +1,7 @@
 // Settings' "Use your meetings in Claude and Codex" part, the data side: one ask to Rust each
-// time Settings opens (`index_assistants_get`: the two lines to copy and whether a copy is needed at all). Arvid runs
-// neither program: Copy puts a line on the clipboard and says whether that worked, "How to add it" opens one https
-// page. No timer, nothing read back from the clipboard.
+// time Settings opens (`index_assistants_get`: the two lines to run and whether the Claude app's plugin can find this
+// Arvid). Arvid runs neither program: Copy puts a line (or the build's marketplace name) on the clipboard and says
+// whether that worked, "The full guide" opens one https page. No timer, nothing read back from the clipboard.
 import { useCallback, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
@@ -23,7 +23,7 @@ export interface Assistants {
   /** null while Settings is closed, before the answer and after a refusal. */
   view: AssistantsView | null;
   /** Resolves true once the clipboard took the line; false when it did not (or there is no view). */
-  copy(which: "claude" | "codex"): Promise<boolean>;
+  copy(which: "claude" | "codex" | "marketplace"): Promise<boolean>;
   openHelp(): void;
 }
 
@@ -49,10 +49,12 @@ export function useAssistants(open: boolean): Assistants {
   }, [open]);
 
   const copy = useCallback(
-    async (which: "claude" | "codex"): Promise<boolean> => {
+    async (which: "claude" | "codex" | "marketplace"): Promise<boolean> => {
       if (view === null) return false;
+      const line = which === "marketplace" ? (PLUGIN.marketplace ?? "") : view[which];
+      if (line === "") return false;
       try {
-        await writeText(view[which]);
+        await writeText(line);
         return true;
       } catch {
         return false;

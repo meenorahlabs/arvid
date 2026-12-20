@@ -16,7 +16,7 @@ use arvid_index::settings::{settings_for, switch, ASSISTANT_NOTES, PRODUCTION, S
 
 const FOLDER: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../settings");
 /// Every key the settings files may hold.
-const KNOWN: [&str; 3] = ["ASSISTANT_NOTES", "OPEN_IN_ASSISTANT", "TEAM_MEETINGS"];
+const KNOWN: [&str; 5] = ["ASSISTANT_NOTES", "OPEN_IN_ASSISTANT", "TEAM_MEETINGS", "COPY_FROM_ARVID", "MENU_BAR_ICON"];
 
 fn file(name: &str) -> String {
     fs::read_to_string(Path::new(FOLDER).join(name)).unwrap_or_else(|e| panic!("{name}: {e}"))
@@ -27,10 +27,14 @@ fn the_settings_folder_holds_one_file_per_edition_with_its_lines() {
     let mut names: Vec<String> = fs::read_dir(FOLDER).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
     names.sort();
     assert_eq!(names, ["production.settings", "staging.settings"]);
-    assert_eq!(file("staging.settings"), "ASSISTANT_NOTES=on\nOPEN_IN_ASSISTANT=on\nTEAM_MEETINGS=on\n", "Arvid Staging has assistant notes, Open in… and team meetings");
-    assert_eq!(file("production.settings"), "ASSISTANT_NOTES=on\nOPEN_IN_ASSISTANT=on\nTEAM_MEETINGS=on\n", "production Arvid has assistant notes, Open in… and team meetings");
+    assert_eq!(file("staging.settings"), "ASSISTANT_NOTES=on\nOPEN_IN_ASSISTANT=on\nTEAM_MEETINGS=on\nCOPY_FROM_ARVID=on\nMENU_BAR_ICON=on\n", "Arvid Staging has assistant notes, Open in…, team meetings, the copy from Arvid and the menu bar icon");
+    assert_eq!(file("production.settings"), "ASSISTANT_NOTES=on\nOPEN_IN_ASSISTANT=on\nTEAM_MEETINGS=on\nCOPY_FROM_ARVID=off\nMENU_BAR_ICON=off\n", "production Arvid has assistant notes, Open in… and team meetings, and no copy from Arvid and no menu bar icon yet");
     assert_eq!(switch(&file("staging.settings"), "TEAM_MEETINGS"), Ok(true));
     assert_eq!(switch(&file("production.settings"), "TEAM_MEETINGS"), Ok(true));
+    assert_eq!(switch(&file("staging.settings"), "COPY_FROM_ARVID"), Ok(true));
+    assert_eq!(switch(&file("production.settings"), "COPY_FROM_ARVID"), Ok(false));
+    assert_eq!(switch(&file("staging.settings"), "MENU_BAR_ICON"), Ok(true));
+    assert_eq!(switch(&file("production.settings"), "MENU_BAR_ICON"), Ok(false));
 }
 
 #[test]
@@ -123,6 +127,32 @@ fn open_in_assistant_is_read_by_the_same_rule() {
         "OPEN_IN_ASSISTANT=on\nOPEN_IN_ASSISTANT=on\n",
         "OPEN_IN_ASSISTANT=on\nnot a setting\n",
     ] {
+        assert!(switch(bad, k).is_err(), "{bad:?} must be an error, never a silent on or off");
+    }
+}
+
+/// `COPY_FROM_ARVID` ("Copy my meetings from Arvid" in Arvid Staging's Settings) is Arvid's own line (the helper does
+/// not read it); its files follow the same rule, and Arvid's `edition_settings_tests.rs` holds this file's pins.
+#[test]
+fn copy_from_arvid_is_read_by_the_same_rule() {
+    let k = "COPY_FROM_ARVID";
+    assert_eq!(switch("COPY_FROM_ARVID=on\n", k), Ok(true));
+    assert_eq!(switch("COPY_FROM_ARVID=off\n", k), Ok(false));
+    assert_eq!(switch("ASSISTANT_NOTES=on\n", k), Ok(false), "a missing line is off");
+    for bad in ["COPY_FROM_ARVID=On\n", "COPY_FROM_ARVID=yes\n", "COPY_FROM_ARVID=\n", "COPY_FROM_ARVID=on \n", "COPY_FROM_ARVID=on\nCOPY_FROM_ARVID=off\n"] {
+        assert!(switch(bad, k).is_err(), "{bad:?} must be an error, never a silent on or off");
+    }
+}
+
+/// `MENU_BAR_ICON` (the Arvid mark in the Mac menu bar and the Windows tray) is Arvid's own line (the helper does not
+/// read it); its files follow the same rule, and Arvid's `edition_settings_tests.rs` holds this file's pins.
+#[test]
+fn menu_bar_icon_is_read_by_the_same_rule() {
+    let k = "MENU_BAR_ICON";
+    assert_eq!(switch("MENU_BAR_ICON=on\n", k), Ok(true));
+    assert_eq!(switch("MENU_BAR_ICON=off\n", k), Ok(false));
+    assert_eq!(switch("ASSISTANT_NOTES=on\n", k), Ok(false), "a missing line is off");
+    for bad in ["MENU_BAR_ICON=On\n", "MENU_BAR_ICON=yes\n", "MENU_BAR_ICON=\n", "MENU_BAR_ICON=on \n", "MENU_BAR_ICON=on\nMENU_BAR_ICON=off\n"] {
         assert!(switch(bad, k).is_err(), "{bad:?} must be an error, never a silent on or off");
     }
 }

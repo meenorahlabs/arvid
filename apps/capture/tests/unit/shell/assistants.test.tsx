@@ -1,10 +1,15 @@
 // @vitest-environment jsdom
-// Settings' "Use your meetings in Claude and Codex" part: the one text and the arvid.help link; the two Copy
-// buttons only when Rust says a copy is needed, with a short "Copied" after the clipboard took it; no command in the
-// page; in English and Norwegian. Arvid runs neither program: Copy puts the line on the clipboard and nothing more.
-// The Tauri modules are mocked.
+// Settings' "Use your meetings in Claude and Codex" part: the steps and the lines right in Settings. On a Mac with this
+// build's Arvid in Applications (Rust's copy_needed false) and a marketplace name in the build: the Claude app (Cowork)
+// block with its four steps and the marketplace line, then the Codex block with this computer's line, then The full
+// guide. Where the Claude app's plugin cannot start this Arvid (copy_needed true: Windows, an Arvid elsewhere, the team
+// build): the Claude Code block in its place, never the Claude app's steps. Without a marketplace name (a build without
+// the owner, or a mock without the member) no Claude app block. The marketplace name is shown whole; a line to run is
+// shown on one line, cut with an ellipsis, whole in its text and on hover. Each button puts exactly its own line on the
+// clipboard and says Copied beside itself for about 2 s. English and Norwegian, with made-up names (example/arvid-plugin,
+// Kari's own paths). The Tauri modules and the build's plugin are mocked.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -14,10 +19,14 @@ const fakes = vi.hoisted(() => ({
   writeText: vi.fn(async () => {}),
   openUrl: vi.fn(async () => {}),
 }));
+const build = vi.hoisted(() => ({
+  PLUGIN: { page: "https://arvid.help/plugin", name: "Arvid", marketplace: "example/arvid-plugin" } as { page: string; name: string; marketplace?: string },
+}));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: fakes.invoke }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn(async () => () => {}) }));
 vi.mock("@tauri-apps/plugin-clipboard-manager", () => ({ writeText: fakes.writeText }));
 vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: fakes.openUrl, openPath: vi.fn() }));
+vi.mock("@/components/blocks/plugin-page", () => build);
 
 import { makeT } from "@/shell/i18n";
 import { en } from "@/shell/i18n/en";
@@ -31,27 +40,43 @@ import {
   type AssistantsView,
 } from "@/shell/settings/assistants";
 
+const PRODUCTION = { page: "https://arvid.help/plugin", name: "Arvid", marketplace: "example/arvid-plugin" };
+const STAGING = { page: "https://staging.arvid.help/plugin", name: "Arvid Staging", marketplace: "example/arvid-plugin-staging" };
+/** The build's plugin as the section reads it, changed in place. */
+function as(plugin: { page: string; name: string; marketplace?: string }) {
+  for (const k of Object.keys(build.PLUGIN)) delete (build.PLUGIN as Record<string, unknown>)[k];
+  Object.assign(build.PLUGIN, plugin);
+}
+
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  as(PRODUCTION);
 });
 
 const t = makeT("en");
-const CLAUDE =
+const MAC_CLAUDE =
   "claude mcp add --scope user arvid-meetings -- /Applications/Arvid.app/Contents/MacOS/arvid-index mcp --index '/Users/kari/Library/Application Support/com.meenorah.arvid.open/index/meetings.sqlite'";
-const CODEX =
+const MAC_CODEX =
   "codex mcp add arvid-meetings -- /Applications/Arvid.app/Contents/MacOS/arvid-index mcp --index '/Users/kari/Library/Application Support/com.meenorah.arvid.open/index/meetings.sqlite'";
-const view = (over: Partial<AssistantsView> = {}): AssistantsView => ({ claude: CLAUDE, codex: CODEX, copy_needed: false, ...over });
+const WIN_CLAUDE = String.raw`claude mcp add --scope user arvid-meetings '--' 'C:\Users\Kari Nordmann\AppData\Local\Arvid\arvid-index.exe' mcp --index 'C:\Users\Kari Nordmann\AppData\Local\com.meenorah.arvid.open\index\meetings.sqlite'`;
+const WIN_CODEX = String.raw`codex mcp add arvid-meetings '--' 'C:\Users\Kari Nordmann\AppData\Local\Arvid\arvid-index.exe' mcp --index 'C:\Users\Kari Nordmann\AppData\Local\com.meenorah.arvid.open\index\meetings.sqlite'`;
+const MAC: AssistantsView = { claude: MAC_CLAUDE, codex: MAC_CODEX, copy_needed: false };
+const WINDOWS: AssistantsView = { claude: WIN_CLAUDE, codex: WIN_CODEX, copy_needed: true };
 
 const TITLE = "Use your meetings in Claude and Codex";
 const SENTENCE = "Add the Arvid plugin to search and read your meetings there. What they read is sent to Anthropic or OpenAI.";
 
-const section = (v: AssistantsView | null) => {
-  const onCopy = vi.fn(async (_which: "claude" | "codex") => true);
+const section = (v: AssistantsView | null, lang: "en" | "nb" = "en") => {
+  const onCopy = vi.fn(async (_which: "claude" | "codex" | "marketplace") => true);
   const onOpenHelp = vi.fn();
-  render(<AssistantsSection view={v} t={t} onCopy={onCopy} onOpenHelp={onOpenHelp} />);
-  return { onCopy, onOpenHelp };
+  const { container } = render(<AssistantsSection view={v} t={makeT(lang)} onCopy={onCopy} onOpenHelp={onOpenHelp} />);
+  return { onCopy, onOpenHelp, container };
 };
+const heads = (c: HTMLElement) => [...c.querySelectorAll("h4")].map((h) => h.textContent);
+const lines = (c: HTMLElement) => [...c.querySelectorAll("code")].map((x) => x.textContent);
+const names = () => screen.getAllByRole("button").map((b) => b.textContent);
+const after = (a: Element, b: Element) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
 
 const modalProps = () => ({
   serverUrl: "", token: "", gatewayLocked: false, t, onServerUrl: vi.fn(), onToken: vi.fn(), onClose: vi.fn(),
@@ -60,122 +85,214 @@ const modalProps = () => ({
   login: null, onLoginSignIn: vi.fn(), onLoginCancel: vi.fn(), onLoginSignOut: vi.fn(),
 });
 
-describe("the part's words and buttons", () => {
-  it("shows the title, the one text and How to add it; no lines, no freshness, no privacy paragraph", () => {
-    section(view());
+describe("the part's forms", () => {
+  it("while Arvid cannot answer: the title, the text and The full guide, and nothing to copy", () => {
+    const { container } = section(null);
     expect(screen.getByRole("region", { name: TITLE })).not.toBeNull();
-    for (const text of [TITLE, SENTENCE]) expect(screen.getByText(text), text).not.toBeNull();
-    expect(screen.getByRole("button", { name: "How to add it" })).not.toBeNull();
-    expect(screen.queryByText(/Index last updated|not been updated|Indexing is off|cannot find Arvid|Arvid itself sends nothing/)).toBeNull();
+    expect(screen.getByText(SENTENCE)).not.toBeNull();
+    expect(names()).toEqual(["The full guide"]);
+    expect(container.querySelector("code")).toBeNull();
+    expect(heads(container)).toEqual([]);
+    expect(screen.queryByRole("status")).toBeNull();
   });
 
-  it("the copy buttons show only when Rust says a copy is needed", () => {
-    section(view());
-    expect(screen.queryByRole("button", { name: /^Copy for/ })).toBeNull();
-    cleanup();
-    section(view({ copy_needed: true }));
-    expect(screen.getByRole("button", { name: "Copy for Claude Code" })).not.toBeNull();
-    expect(screen.getByRole("button", { name: "Copy for Codex" })).not.toBeNull();
-    cleanup();
-    section(null);
-    expect(screen.queryByRole("button", { name: /^Copy for/ })).toBeNull();
-    expect(screen.getByRole("button", { name: "How to add it" })).not.toBeNull();
+  it("form A on a Mac with Arvid in Applications: the Claude app's four steps with the marketplace line, then Codex with this computer's line, then The full guide", () => {
+    const { container } = section(MAC);
+    expect(heads(container)).toEqual(["In the Claude app (Cowork)", "In Codex"]);
+    const cowork = container.querySelector<HTMLElement>('[data-slot="cowork"]');
+    const codex = container.querySelector<HTMLElement>('[data-slot="codex"]');
+    expect(cowork).not.toBeNull();
+    expect(codex).not.toBeNull();
+    const ol = cowork!.querySelector("ol");
+    expect(ol).not.toBeNull();
+    const items = [...ol!.children] as HTMLElement[];
+    expect(items.map((li) => li.tagName)).toEqual(["LI", "LI", "LI", "LI"]);
+    expect(items[0].textContent).toBe("Open Customize › Plugins and choose Add marketplace.");
+    expect(within(items[1]).getByText("Paste this:")).not.toBeNull();
+    expect(items[1].querySelector("code")?.textContent).toBe("example/arvid-plugin");
+    expect(within(items[1]).getByRole("button").textContent).toBe("Copy");
+    expect(items[2].textContent).toBe("Install the plugin called Arvid. If Claude asks you to confirm, say yes.");
+    expect(items[3].textContent).toBe("Start a new Cowork task on this computer and ask about your meetings.");
+    expect(within(codex!).getByText("Run this line in a terminal:")).not.toBeNull();
+    expect(codex!.querySelector("code")?.textContent).toBe(MAC_CODEX);
+    expect(within(codex!).getByText("If Codex is open, start it again.")).not.toBeNull();
+    expect(lines(container)).toEqual(["example/arvid-plugin", MAC_CODEX]);
+    expect(names()).toEqual(["Copy", "Copy for Codex", "The full guide"]);
+    expect(after(cowork!, codex!), "the Claude app first, then Codex").toBe(true);
+    expect(after(codex!, screen.getByRole("button", { name: "The full guide" })), "the guide last").toBe(true);
   });
 
-  it("the two copy buttons sit on one row that may wrap", () => {
-    section(view({ copy_needed: true }));
-    const row = screen.getByRole("button", { name: "Copy for Claude Code" }).parentElement as HTMLElement;
-    expect(row.contains(screen.getByRole("button", { name: "Copy for Codex" }))).toBe(true);
-    expect(row.className.split(/\s+/)).toEqual(expect.arrayContaining(["flex", "flex-wrap"]));
+  it("form A has no Claude Code anywhere and no claude mcp line, on a Mac", () => {
+    const { container } = section(MAC);
+    expect(container.querySelector('[data-slot="codex"]'), "the Codex block is there").not.toBeNull();
+    expect(container.querySelector('[data-slot="claude-code"]')).toBeNull();
+    expect(container.textContent).not.toMatch(/Claude Code|claude mcp/);
+    expect(container.innerHTML).not.toContain("claude mcp add");
   });
 
-  it("each Copy button hands over its own name, and How to add it opens the help page, once each", async () => {
-    const { onCopy, onOpenHelp } = section(view({ copy_needed: true }));
-    fireEvent.click(screen.getByRole("button", { name: "Copy for Claude Code" }));
-    expect(onCopy).toHaveBeenLastCalledWith("claude");
+  it("form A in Norwegian, as Arvid Staging, word for word", () => {
+    as(STAGING);
+    const { container } = section(MAC, "nb");
+    expect(screen.getByRole("region", { name: "Bruk møtene dine i Claude og Codex" })).not.toBeNull();
+    expect(screen.getByText("Legg til Arvid Staging-tillegget for å søke i og lese møtene dine der. Det de leser, sendes til Anthropic eller OpenAI.")).not.toBeNull();
+    expect(heads(container)).toEqual(["I Claude-appen (Cowork)", "I Codex"]);
+    const items = [...container.querySelector('[data-slot="cowork"] ol')!.children] as HTMLElement[];
+    expect(items).toHaveLength(4);
+    expect(items[0].textContent).toBe("Åpne Customize › Plugins, og velg Add marketplace.");
+    expect(within(items[1]).getByText("Lim inn dette:")).not.toBeNull();
+    expect(items[2].textContent).toBe("Installer tillegget som heter Arvid Staging. Hvis Claude ber deg bekrefte, svarer du ja.");
+    expect(items[3].textContent).toBe("Start en ny Cowork-oppgave på denne datamaskinen, og spør om møtene dine.");
+    expect(screen.getByText("Kjør denne linjen i en terminal:")).not.toBeNull();
+    expect(screen.getByText("Hvis Codex er åpen, start den på nytt.")).not.toBeNull();
+    expect(lines(container)).toEqual(["example/arvid-plugin-staging", MAC_CODEX]);
+    expect(names()).toEqual(["Kopier", "Kopier for Codex", "Hele veiledningen"]);
+  });
+
+  it("without a marketplace name, or with none in the build at all, no Claude app block: Codex and The full guide", () => {
+    for (const plugin of [{ ...PRODUCTION, marketplace: "" }, { page: PRODUCTION.page, name: PRODUCTION.name }]) {
+      as(plugin);
+      const { container } = section(MAC);
+      const what = JSON.stringify(plugin);
+      expect(container.querySelector('[data-slot="codex"]'), what).not.toBeNull();
+      expect(container.querySelector('[data-slot="cowork"]'), what).toBeNull();
+      expect(container.textContent, what).not.toMatch(/Cowork|Customize|marketplace|Claude Code/);
+      expect(lines(container), what).toEqual([MAC_CODEX]);
+      expect(names(), what).toEqual(["Copy for Codex", "The full guide"]);
+      cleanup();
+    }
+  });
+
+  it("form B where the Claude app's plugin cannot start this Arvid: Claude Code with this computer's line, then Codex, then The full guide, and never the Claude app's steps", () => {
+    const { container } = section(WINDOWS);
+    expect(heads(container)).toEqual(["In Claude Code", "In Codex"]);
+    const code = container.querySelector<HTMLElement>('[data-slot="claude-code"]');
+    const codex = container.querySelector<HTMLElement>('[data-slot="codex"]');
+    expect(code).not.toBeNull();
+    expect(codex).not.toBeNull();
+    expect(within(code!).getByText("Run this line in a terminal:")).not.toBeNull();
+    expect(code!.querySelector("code")?.textContent).toBe(WIN_CLAUDE);
+    expect(within(code!).getByText("If Claude Code is open, start it again.")).not.toBeNull();
+    expect(within(codex!).getByText("Run this line in a terminal:")).not.toBeNull();
+    expect(codex!.querySelector("code")?.textContent).toBe(WIN_CODEX);
+    expect(within(codex!).getByText("If Codex is open, start it again.")).not.toBeNull();
+    expect(lines(container)).toEqual([WIN_CLAUDE, WIN_CODEX]);
+    expect(names()).toEqual(["Copy for Claude Code", "Copy for Codex", "The full guide"]);
+    expect(container.querySelector('[data-slot="cowork"]')).toBeNull();
+    expect(container.textContent).not.toMatch(/Cowork|Customize|example\/arvid-plugin/);
+    expect(after(code!, codex!), "Claude Code first, then Codex").toBe(true);
+    expect(after(codex!, screen.getByRole("button", { name: "The full guide" })), "the guide last").toBe(true);
+  });
+
+  it("form B in Norwegian, word for word", () => {
+    const { container } = section(WINDOWS, "nb");
+    expect(heads(container)).toEqual(["I Claude Code", "I Codex"]);
+    expect(screen.getAllByText("Kjør denne linjen i en terminal:")).toHaveLength(2);
+    expect(screen.getByText("Hvis Claude Code er åpen, start den på nytt.")).not.toBeNull();
+    expect(screen.getByText("Hvis Codex er åpen, start den på nytt.")).not.toBeNull();
+    expect(names()).toEqual(["Kopier for Claude Code", "Kopier for Codex", "Hele veiledningen"]);
+  });
+
+  it("each line to run is on one line, cut with an ellipsis, whole in its text and on hover; the marketplace name is shown whole", () => {
+    for (const [v, run] of [[MAC, [MAC_CODEX]], [WINDOWS, [WIN_CLAUDE, WIN_CODEX]]] as const) {
+      const { container } = section(v);
+      const boxes = [...container.querySelectorAll("code")].filter((c) => c.textContent !== "example/arvid-plugin");
+      expect(boxes.map((c) => c.textContent)).toEqual(run);
+      for (const c of boxes) {
+        const what = c.textContent!.slice(0, 20);
+        expect(c.getAttribute("title"), `${what}: the whole line on hover`).toBe(c.textContent);
+        expect(c.className.split(/\s+/), what).toEqual(expect.arrayContaining(["truncate", "font-mono", "text-xs"]));
+        expect(c.className, `${what}: never wrapped`).not.toMatch(/break-all|break-words|whitespace-normal|wrap-anywhere/);
+      }
+      const market = [...container.querySelectorAll("code")].find((c) => c.textContent === "example/arvid-plugin");
+      if (!v.copy_needed) {
+        expect(market, "the marketplace box").toBeDefined();
+        expect(market!.className.split(/\s+/)).toEqual(expect.arrayContaining(["font-mono", "text-xs"]));
+        expect(market!.className.split(/\s+/), "shown whole").not.toContain("truncate");
+      }
+      cleanup();
+    }
+  });
+});
+
+describe("Copy", () => {
+  it("each button hands over its own line's name, once, and The full guide opens the guide", async () => {
+    const a = section(MAC);
+    fireEvent.click(screen.getByRole("button", { name: "Copy" }));
     fireEvent.click(screen.getByRole("button", { name: "Copy for Codex" }));
-    expect(onCopy).toHaveBeenLastCalledWith("codex");
-    expect(onCopy).toHaveBeenCalledTimes(2);
-    fireEvent.click(screen.getByRole("button", { name: "How to add it" }));
-    expect(onOpenHelp).toHaveBeenCalledTimes(1);
+    expect(a.onCopy.mock.calls).toEqual([["marketplace"], ["codex"]]);
+    fireEvent.click(screen.getByRole("button", { name: "The full guide" }));
+    expect(a.onOpenHelp).toHaveBeenCalledTimes(1);
+    await act(async () => {});
+    cleanup();
+    const b = section(WINDOWS);
+    fireEvent.click(screen.getByRole("button", { name: "Copy for Claude Code" }));
+    fireEvent.click(screen.getByRole("button", { name: "Copy for Codex" }));
+    expect(b.onCopy.mock.calls).toEqual([["claude"], ["codex"]]);
     await act(async () => {});
   });
 
-  it("Copied shows only after the write succeeded, as a status, and goes away after about 2 seconds; a second press starts it again", async () => {
+  it("Copied shows beside the pressed button only, once the write succeeded, for about 2 seconds; a press on another moves it", async () => {
     vi.useFakeTimers();
     try {
-      const { onCopy } = section(view({ copy_needed: true }));
-      onCopy.mockResolvedValue(true);
-      expect(screen.getByRole("status").textContent).toBe("");
+      section(MAC);
+      const status = (name: string) => {
+        const s = screen.getByRole("button", { name }).nextElementSibling;
+        expect(s?.getAttribute("role"), `${name}: its own status right beside it`).toBe("status");
+        return s!.textContent;
+      };
+      expect([status("Copy"), status("Copy for Codex")]).toEqual(["", ""]);
+      await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Copy" })); });
+      expect([status("Copy"), status("Copy for Codex")]).toEqual(["Copied", ""]);
+      await act(async () => { vi.advanceTimersByTime(1500); });
       await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Copy for Codex" })); });
-      expect(screen.getByRole("status").textContent).toBe("Copied");
+      expect([status("Copy"), status("Copy for Codex")]).toEqual(["", "Copied"]);
       await act(async () => { vi.advanceTimersByTime(1500); });
-      await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Copy for Claude Code" })); });
-      await act(async () => { vi.advanceTimersByTime(1500); });
-      expect(screen.getByRole("status").textContent).toBe("Copied");
+      expect([status("Copy"), status("Copy for Codex")]).toEqual(["", "Copied"]);
       await act(async () => { vi.advanceTimersByTime(600); });
-      expect(screen.getByRole("status").textContent).toBe("");
+      expect([status("Copy"), status("Copy for Codex")]).toEqual(["", ""]);
     } finally {
       vi.useRealTimers();
     }
   });
 
-  it("the status element exists with the copy buttons and not without them", () => {
-    section(view());
-    expect(screen.queryByRole("status")).toBeNull();
+  it("in form B Copied shows beside the pressed button only, and a failed write shows nothing beside any button", async () => {
+    section(WINDOWS);
+    const status = (name: string) => screen.getByRole("button", { name }).nextElementSibling?.textContent;
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Copy for Claude Code" })); });
+    expect([status("Copy for Claude Code"), status("Copy for Codex")], "a good write: Copied beside its own button").toEqual(["Copied", ""]);
     cleanup();
-    section(view({ copy_needed: true }));
-    expect(screen.getByRole("status").textContent).toBe("");
-  });
-
-  it("a failed write shows nothing", async () => {
-    const { onCopy } = section(view({ copy_needed: true }));
+    const { onCopy } = section(WINDOWS);
     onCopy.mockResolvedValue(false);
-    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Copy for Codex" })); });
-    expect(screen.getByRole("status").textContent).toBe("");
+    for (const name of ["Copy for Claude Code", "Copy for Codex"]) {
+      await act(async () => { fireEvent.click(screen.getByRole("button", { name })); });
+      const s = screen.getByRole("button", { name }).nextElementSibling;
+      expect(s?.getAttribute("role"), name).toBe("status");
+      expect(s?.textContent, name).toBe("");
+    }
   });
 
   it("leaving while Copied shows starts no later update (the timer is cleared)", async () => {
     vi.useFakeTimers();
     try {
-      const { onCopy } = section(view({ copy_needed: true }));
-      onCopy.mockResolvedValue(true);
-      await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Copy for Codex" })); });
+      section(MAC);
+      await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Copy" })); });
+      expect(screen.getByRole("button", { name: "Copy" }).nextElementSibling?.textContent).toBe("Copied");
       cleanup();
       expect(vi.getTimerCount()).toBe(0);
     } finally {
       vi.useRealTimers();
     }
   });
-
-  it("no command reaches the page after a press on either Copy button, while Copied shows", async () => {
-    const { onCopy } = section(view({ copy_needed: true }));
-    onCopy.mockResolvedValue(true);
-    for (const name of ["Copy for Claude Code", "Copy for Codex"]) {
-      await act(async () => { fireEvent.click(screen.getByRole("button", { name })); });
-      expect(screen.getByRole("status").textContent).toBe("Copied");
-      expect(document.body.innerHTML).not.toMatch(/mcp add|arvid-index|\.sqlite/);
-    }
-  });
-
-  it("no command reaches the page in any form, with or without a needed copy", () => {
-    for (const copy_needed of [false, true]) {
-      const { container } = render(<AssistantsSection view={view({ copy_needed })} t={t} onCopy={vi.fn()} onOpenHelp={vi.fn()} />);
-      expect(container.querySelector("code")).toBeNull();
-      expect(container.innerHTML).not.toMatch(/mcp add|arvid-index|\.sqlite|title=/);
-      cleanup();
-    }
-  });
 });
 
 describe("useAssistants", () => {
   it("asks Rust once each time Settings opens, and holds nothing while it is closed", async () => {
-    fakes.invoke.mockResolvedValue(view());
+    fakes.invoke.mockResolvedValue(MAC);
     const { result, rerender } = renderHook(({ open }) => useAssistants(open), { initialProps: { open: false } });
     expect(fakes.invoke).not.toHaveBeenCalled();
     expect(result.current.view).toBeNull();
     rerender({ open: true });
-    await waitFor(() => expect(result.current.view).toEqual(view()));
+    await waitFor(() => expect(result.current.view).toEqual(MAC));
     expect(fakes.invoke).toHaveBeenCalledTimes(1);
     expect(fakes.invoke).toHaveBeenCalledWith(ASSISTANTS_COMMAND);
     expect(ASSISTANTS_COMMAND).toBe("index_assistants_get");
@@ -185,17 +302,29 @@ describe("useAssistants", () => {
     await waitFor(() => expect(fakes.invoke).toHaveBeenCalledTimes(2));
   });
 
-  it("Copy puts exactly the line on the clipboard and says whether it worked, and the help page is arvid.help's", async () => {
-    fakes.invoke.mockResolvedValue(view());
+  it("Copy puts exactly the line on the clipboard and says whether it worked; the marketplace line is the build's; the guide is the build's page", async () => {
+    fakes.invoke.mockResolvedValue(MAC);
     const { result } = renderHook(() => useAssistants(true));
     await waitFor(() => expect(result.current.view).not.toBeNull());
     let done: boolean[] = [];
-    await act(async () => { done = [await result.current.copy("claude"), await result.current.copy("codex")]; });
-    expect(done).toEqual([true, true]);
-    expect(fakes.writeText.mock.calls).toEqual([[CLAUDE], [CODEX]]);
+    await act(async () => { done = [await result.current.copy("claude"), await result.current.copy("codex"), await result.current.copy("marketplace")]; });
+    expect(done).toEqual([true, true, true]);
+    expect(fakes.writeText.mock.calls).toEqual([[MAC_CLAUDE], [MAC_CODEX], ["example/arvid-plugin"]]);
     act(() => result.current.openHelp());
     expect(fakes.openUrl).toHaveBeenCalledWith("https://arvid.help/plugin");
     expect(ASSISTANTS_HELP_URL).toBe("https://arvid.help/plugin");
+  });
+
+  it("with no marketplace name in the build, its Copy writes nothing and says so", async () => {
+    for (const plugin of [{ ...PRODUCTION, marketplace: "" }, { page: PRODUCTION.page, name: PRODUCTION.name }]) {
+      as(plugin);
+      fakes.invoke.mockResolvedValue(MAC);
+      const { result, unmount } = renderHook(() => useAssistants(true));
+      await waitFor(() => expect(result.current.view).not.toBeNull());
+      await act(async () => { expect(await result.current.copy("marketplace"), JSON.stringify(plugin)).toBe(false); });
+      expect(fakes.writeText, JSON.stringify(plugin)).not.toHaveBeenCalled();
+      unmount();
+    }
   });
 
   it("a refusal leaves no lines and Copy does nothing; a failing clipboard or opener throws nothing", async () => {
@@ -206,7 +335,7 @@ describe("useAssistants", () => {
     expect(result.current.view).toBeNull();
     await act(async () => { expect(await result.current.copy("claude")).toBe(false); });
     expect(fakes.writeText).not.toHaveBeenCalled();
-    fakes.invoke.mockResolvedValue(view());
+    fakes.invoke.mockResolvedValue(MAC);
     fakes.writeText.mockRejectedValueOnce(new Error("no clipboard"));
     fakes.openUrl.mockRejectedValueOnce(new Error("no opener"));
     const second = renderHook(() => useAssistants(true));
@@ -219,7 +348,7 @@ describe("useAssistants", () => {
 
 describe("in Settings", () => {
   it("sits alone in the Assistants section, apart from the meetings folder and the modules' parts; none without the prop", () => {
-    const assistants = { view: view({ copy_needed: true }), copy: vi.fn(async () => true), openHelp: vi.fn() };
+    const assistants = { view: WINDOWS, copy: vi.fn(async () => true), openHelp: vi.fn() };
     render(
       <SettingsModal
         {...modalProps()}
@@ -240,14 +369,13 @@ describe("in Settings", () => {
     expect(screen.queryByText(TITLE)).toBeNull();
   });
 
-  it("no mcp add, arvid-index or .sqlite anywhere in Settings with a full view, with and without a needed copy", () => {
-    for (const copy_needed of [false, true]) {
-      const assistants = { view: view({ copy_needed }), copy: vi.fn(async () => true), openHelp: vi.fn() };
-      const { container } = render(
-        <SettingsModal {...modalProps()} meetingsFolder={{ text: "~/Documents/Arvid", open: vi.fn() }} assistants={assistants} />,
-      );
-      expect(container.innerHTML).not.toMatch(/mcp add|arvid-index|\.sqlite/);
-      expect(container.textContent).not.toMatch(/mcp add|arvid-index|\.sqlite/);
+  it("Settings shows exactly this computer's lines, and in form A no Claude Code and no claude mcp line", () => {
+    for (const v of [MAC, WINDOWS]) {
+      const assistants = { view: v, copy: vi.fn(async () => true), openHelp: vi.fn() };
+      render(<SettingsModal {...modalProps()} section="assistants" assistants={assistants} />);
+      const panel = screen.getByRole("tabpanel", { name: "Assistants" });
+      expect([...panel.querySelectorAll("code")].map((c) => c.textContent)).toEqual(v.copy_needed ? [WIN_CLAUDE, WIN_CODEX] : ["example/arvid-plugin", MAC_CODEX]);
+      if (!v.copy_needed) expect(panel.textContent).not.toMatch(/Claude Code|claude mcp/);
       cleanup();
     }
   });
@@ -259,17 +387,41 @@ describe("in Settings", () => {
   });
 });
 
+const KEYS = ["Title", "Text", "Help", "CopyClaude", "CopyCodex", "Copied", "Cowork", "CoworkStep1", "CoworkStep2", "CoworkStep3", "CoworkStep4", "ClaudeCode", "Codex", "RunLine", "RestartClaudeCode", "RestartCodex", "Copy"] as const;
+const word = (table: Record<string, string>, k: string) => table[`shell.settings.assistants${k}`];
+
 describe("the words", () => {
   it("the English and Norwegian words, word for word", () => {
-    expect(en["shell.settings.assistantsText"]).toBe("Add the {plugin} plugin to search and read your meetings there. What they read is sent to Anthropic or OpenAI.");
-    expect(nb["shell.settings.assistantsText"]).toBe("Legg til {plugin}-tillegget for å søke i og lese møtene dine der. Det de leser, sendes til Anthropic eller OpenAI.");
-    expect(en["shell.settings.assistantsCopied"]).toBe("Copied");
-    expect(nb["shell.settings.assistantsCopied"]).toBe("Kopiert");
-    expect(en["shell.settings.assistantsTitle"]).toBe(TITLE);
-    expect(nb["shell.settings.assistantsTitle"]).toBe("Bruk møtene dine i Claude og Codex");
-    expect(en["shell.settings.assistantsHelp"]).toBe("How to add it");
-    expect(en["shell.settings.assistantsCopyClaude"]).toBe("Copy for Claude Code");
-    expect(en["shell.settings.assistantsCopyCodex"]).toBe("Copy for Codex");
+    const want: Record<(typeof KEYS)[number], [string, string]> = {
+      Title: [TITLE, "Bruk møtene dine i Claude og Codex"],
+      Text: ["Add the {plugin} plugin to search and read your meetings there. What they read is sent to Anthropic or OpenAI.", "Legg til {plugin}-tillegget for å søke i og lese møtene dine der. Det de leser, sendes til Anthropic eller OpenAI."],
+      Help: ["The full guide", "Hele veiledningen"],
+      CopyClaude: ["Copy for Claude Code", "Kopier for Claude Code"],
+      CopyCodex: ["Copy for Codex", "Kopier for Codex"],
+      Copied: ["Copied", "Kopiert"],
+      Cowork: ["In the Claude app (Cowork)", "I Claude-appen (Cowork)"],
+      CoworkStep1: ["Open Customize › Plugins and choose Add marketplace.", "Åpne Customize › Plugins, og velg Add marketplace."],
+      CoworkStep2: ["Paste this:", "Lim inn dette:"],
+      CoworkStep3: ["Install the plugin called {plugin}. If Claude asks you to confirm, say yes.", "Installer tillegget som heter {plugin}. Hvis Claude ber deg bekrefte, svarer du ja."],
+      CoworkStep4: ["Start a new Cowork task on this computer and ask about your meetings.", "Start en ny Cowork-oppgave på denne datamaskinen, og spør om møtene dine."],
+      ClaudeCode: ["In Claude Code", "I Claude Code"],
+      Codex: ["In Codex", "I Codex"],
+      RunLine: ["Run this line in a terminal:", "Kjør denne linjen i en terminal:"],
+      RestartClaudeCode: ["If Claude Code is open, start it again.", "Hvis Claude Code er åpen, start den på nytt."],
+      RestartCodex: ["If Codex is open, start it again.", "Hvis Codex er åpen, start den på nytt."],
+      Copy: ["Copy", "Kopier"],
+    };
+    for (const k of KEYS) expect([word(en, k), word(nb, k)], k).toEqual(want[k]);
+  });
+
+  it("our own sentences never say marketplace; the Claude app's menu names stay in English in both languages", () => {
+    for (const table of [en, nb] as Record<string, string>[]) {
+      for (const k of KEYS.filter((x) => x !== "CoworkStep1")) {
+        expect(typeof word(table, k), k).toBe("string");
+        expect(word(table, k), k).not.toMatch(/marketplace|markedsplass/i);
+      }
+      expect(word(table, "CoworkStep1")).toMatch(/Customize › Plugins.*Add marketplace\.$/);
+    }
   });
 
   it("the texts that left are gone from both languages", () => {
@@ -278,14 +430,11 @@ describe("the words", () => {
       expect(`shell.settings.assistants${key}` in nb, key).toBe(false);
     }
   });
-});
 
-describe("Settings' words in the Norwegian part", () => {
-  it("every key that is left has its Norwegian words", () => {
-    for (const key of ["Title", "Text", "Help", "CopyClaude", "CopyCodex", "Copied"]) {
-      const k = `shell.settings.assistants${key}` as keyof typeof en;
-      expect(nb[k], key).toBeTruthy();
-      expect(nb[k], key).not.toBe(en[k]);
+  it("every key has its Norwegian words", () => {
+    for (const k of KEYS) {
+      expect(word(nb, k), k).toBeTruthy();
+      expect(word(nb, k), k).not.toBe(word(en, k));
     }
   });
 });

@@ -1,6 +1,6 @@
 // The "Team meetings" part of Settings: drawn only from what Rust answers (`useTeam`). Props-only (shell rule 1).
-// Each state has its one action; the team file is read here (Rust never sees a path) and saved only after Continue.
-import { useRef, useState } from "react";
+// Each state has its one action; the team link is read through `TeamLinkBox` and saved only after Continue.
+import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import type { Translate } from "../i18n";
 import { refusalText, sentenceOf } from "./refusal";
@@ -14,11 +14,10 @@ const localTime = (ms: number) => {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 };
 
-type Step = { kind: "idle" } | { kind: "busy" } | { kind: "confirm"; text: string; preview: TeamPreview; from: "file" | "link" };
+type Step = { kind: "idle" } | { kind: "busy" } | { kind: "confirm"; text: string; preview: TeamPreview };
 type Dialog = { open: false } | { open: true; waiting: number | null };
 
 export function TeamSection({ t, team }: { t: Translate; team: Team }) {
-  const input = useRef<HTMLInputElement>(null);
   const [step, setStep] = useState<Step>({ kind: "idle" });
   const [refusal, setRefusal] = useState<string | null>(null);
   const [dialog, setDialog] = useState<Dialog>({ open: false });
@@ -27,20 +26,6 @@ export function TeamSection({ t, team }: { t: Translate; team: Team }) {
   if (view === null || view.state === "off") return null;
 
   const fail = (e: unknown) => setRefusal(refusalText(t, sentenceOf(e)));
-  const pick = async (file: File | undefined) => {
-    if (input.current) input.current.value = "";
-    if (!file) return;
-    setRefusal(null);
-    setStep({ kind: "busy" });
-    try {
-      // Rust refuses a team file over 64 KiB; one byte more reaches it, so it words the refusal.
-      const text = await file.slice(0, 64 * 1024 + 1).text();
-      setStep({ kind: "confirm", text, preview: await team.check(text), from: "file" });
-    } catch (e) {
-      setStep({ kind: "idle" });
-      fail(e);
-    }
-  };
   const proceed = async (text: string) => {
     setRefusal(null);
     setStep({ kind: "busy" });
@@ -78,21 +63,18 @@ export function TeamSection({ t, team }: { t: Translate; team: Team }) {
 
   return (
     <div className="space-y-2 border-t border-border/70 pt-4">
-      <input ref={input} type="file" accept=".json,application/json" className="hidden" data-testid="team-file"
-        onChange={(e) => { void pick(e.target.files?.[0]); }} />
       {view.action === "connect" && <p className="text-xs text-muted-foreground">{t("shell.team.intro")}</p>}
       {view.line && <p className="text-xs text-amber-700">{t(`shell.team.${view.line}` as const)}</p>}
       {view.line === "accessEnded" && area !== null && <p className="text-xs text-muted-foreground">{t("shell.team.areaGone")}</p>}
       {view.action === "connect" && !confirming && problem}
+      <TeamLinkBox t={t} team={team} idle={step.kind === "idle"} offered={view.action === "connect" && !confirming}
+        onBusy={() => { setRefusal(null); setStep({ kind: "busy" }); }}
+        onRead={(read) => setStep({ kind: "confirm", text: read.text, preview: read.preview })}
+        onRefused={(e) => { setStep({ kind: "idle" }); fail(e); }} />
       {step.kind === "confirm" ? (
         <div className="space-y-2">
           <p className="text-sm" aria-live="polite">
-            {t(
-              step.from === "link"
-                ? step.preview.newMeetings === "team" ? "shell.team.confirmTeamLink" : "shell.team.confirmPrivateLink"
-                : step.preview.newMeetings === "team" ? "shell.team.confirmTeam" : "shell.team.confirmPrivate",
-              { storage: step.preview.storage },
-            )}
+            {t(step.preview.newMeetings === "team" ? "shell.team.confirmTeamLink" : "shell.team.confirmPrivateLink", { storage: step.preview.storage })}
           </p>
           {step.preview.otherDirectory && <p className="text-xs text-amber-700">{t("shell.team.otherDirectory")}</p>}
           <div className="flex gap-2">
@@ -109,9 +91,6 @@ export function TeamSection({ t, team }: { t: Translate; team: Team }) {
         <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
           {view.state === "connected" && <span>{t("shell.team.connected", { account: view.account ?? "", storage: view.storage ?? "" })}</span>}
           <div className="flex flex-wrap items-center gap-2">
-            {view.action === "connect" && (
-              <Button variant="outline" size="sm" disabled={step.kind === "busy"} onClick={() => input.current?.click()}>{t("shell.team.connect")}</Button>
-            )}
             {view.action === "signIn" && (
               <Button variant="outline" size="sm" onClick={() => { void signIn(); }}>{t("shell.team.signIn")}</Button>
             )}
@@ -123,10 +102,6 @@ export function TeamSection({ t, team }: { t: Translate; team: Team }) {
         </div>
       )}
       {copied && view.state === "connected" && <p className="text-xs text-muted-foreground" aria-live="polite">{t("shell.team.linkCopied")}</p>}
-      <TeamLinkBox t={t} team={team} idle={step.kind === "idle"} offered={view.action === "connect" && !confirming}
-        onBusy={() => { setRefusal(null); setStep({ kind: "busy" }); }}
-        onRead={(read) => setStep({ kind: "confirm", text: read.text, preview: read.preview, from: "link" })}
-        onRefused={(e) => { setStep({ kind: "idle" }); fail(e); }} />
       {keptLines && area !== null && (
         <>
           {area.indexOff

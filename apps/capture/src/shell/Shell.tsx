@@ -29,6 +29,7 @@ import { ShellServicesProvider, type ShellDiagnostic, type ShellServices } from 
 import { DEFAULT_ROUTE, isHomeRoute, routableModules, type Route } from "./navigation";
 import { clearStoredLocale, detectLocale, makeT, persistLocale, readLocaleChoice, resolveInitialLocale, type Locale, type LocaleChoice } from "./i18n";
 import { createMeetingBus } from "./meeting";
+import { stopFromMenu, trayMenu } from "./tray";
 import { FRESH_SCAN_COMMAND, watchMeetingEnds } from "./freshScans";
 import { RUNNING_MEETING_COMMAND, watchRunningMeeting } from "./runningMeeting";
 import { QuitModal } from "./quit/QuitModal";
@@ -49,6 +50,7 @@ import { shortSiteName } from "./login/siteName";
 import { useArvidConnect } from "./login/useArvidConnect";
 import { useLogin } from "./login/useLogin";
 import { useAssistants } from "./settings/assistants";
+import { useArvidCopy } from "./settings/arvidCopy";
 import { useTeam } from "./team/useTeam";
 import { useMeetingsFolder } from "./settings/meetingsFolder";
 import { UpdateLine } from "./update/UpdateLine";
@@ -66,6 +68,8 @@ const QUIT_MENU_EVENT = "menu:quit";
 const START_MEETING_EVENT = "shell:start-meeting";
 /** The same, from the card's "Start meeting": the primary action is told it comes from the card, so the box opens with the calendar applied. */
 const RECORD_MEETING_EVENT = "shell:record-meeting";
+/** Rust → main: the menu bar's Stop meeting. The window does not come forward; the stop is the session strip's own. */
+const STOP_MEETING_EVENT = "shell:stop-meeting";
 
 // Shell-owned settings keep their legacy localStorage names (§5.2): renaming
 // them is the factory-reset trap. The shell is the ONLY writer; modules read
@@ -235,6 +239,20 @@ export function Shell({
     });
   }, [anyUnsaved, unsavedSentences, reportDiagnostic]); // a new report sends again what a failed send left unsaid
 
+  // The menu bar icon's menu: Rust draws what this says. Sent at mount, on every change (a language change too), and
+  // again after a failed send; never twice for the same menu.
+  const tray = useMemo(() => trayMenu({ modules, statuses, t }), [modules, statuses, t]);
+  const trayKey = JSON.stringify(tray);
+  const sentTrayKey = useRef<string | null>(null);
+  useEffect(() => {
+    if (sentTrayKey.current === trayKey) return;
+    sentTrayKey.current = trayKey;
+    void invoke("tray_set", { menu: tray }).catch(() => {
+      sentTrayKey.current = null;
+      void reportDiagnostic({ type: "tray_set_failed", data: { state: tray.state } });
+    });
+  }, [tray, trayKey, reportDiagnostic]);
+
   // ---- The quit flow (spec §4.3) ---------------------------------------------
   // Rust emits `menu:quit` instead of terminating while its registry says
   // busy; `window.confirm()` is inert in wry, so the prompt is the in-app
@@ -312,6 +330,8 @@ export function Shell({
   anyBusyRef.current = anyBusy;
   const anyUnsavedRef = useRef(anyUnsaved);
   anyUnsavedRef.current = anyUnsaved;
+  const statusesRef = useRef(statuses);
+  statusesRef.current = statuses;
   useEffect(() => {
     let disposed = false;
     let unlistens: Array<() => void> = [];
@@ -324,6 +344,7 @@ export function Shell({
         listen(RECORD_MEETING_EVENT, () => {
           modules.find((m) => m.home?.primaryAction !== undefined)?.home?.primaryAction?.onInvoke(navigate, "record");
         }),
+        listen(STOP_MEETING_EVENT, () => stopFromMenu(modules, statusesRef.current)),
         listen(QUIT_MENU_EVENT, () => {
           // Rust emits this only while ITS registry says busy. If nothing is
           // busy here, the registry is stale (a set_busy that failed — see the
@@ -342,7 +363,7 @@ export function Shell({
       disposed = true;
       for (const un of unlistens) un();
     };
-  }, [requestQuit, modules, navigate, openSettings]);
+  }, [requestQuit, modules, navigate, openSettings]); // statusesRef is a ref: read at the event, never a dependency
 
   // The calendar connections (MEE-275): Rust owns them, this follows `calendar:status`.
   const calendar = useCalendar({ report: reportDiagnostic });
@@ -353,6 +374,7 @@ export function Shell({
   const homeSetup = useHomeSetup({ view: login.view, signIn: login.signIn, cancelSignIn: login.cancel, connect: arvidConnect, busy: anyBusy, t, openSettings: openAccount });
   const meetingsFolder = useMeetingsFolder({ storage: modules.find((m) => m.storage?.meetings)?.storage ?? null });
   const assistants = useAssistants(settingsOpen);
+  const arvidCopy = useArvidCopy(settingsOpen);
   const team = useTeam(settingsOpen);
   useEffect(() => { if (team.arrived !== null) openSettings("team"); }, [team.arrived, openSettings]);
 
@@ -568,6 +590,8 @@ export function Shell({
           onLoginSave={login.save}
           arvidConnect={arvidConnect}
           meetingsFolder={meetingsFolder}
+          arvidCopy={arvidCopy}
+          busy={anyBusy}
           assistants={assistants}
           team={team}
           language={language}

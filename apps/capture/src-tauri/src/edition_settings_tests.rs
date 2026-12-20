@@ -9,14 +9,14 @@
 use std::path::Path;
 
 use crate::edition_settings::{
-    assistant_notes, open_in_assistant, settings_for, switch, team_meetings, ASSISTANT_NOTES, OPEN_IN_ASSISTANT,
-    PRODUCTION, STAGING, TEAM_MEETINGS,
+    assistant_notes, copy_from_arvid, menu_bar_icon, open_in_assistant, settings_for, switch, team_meetings,
+    ASSISTANT_NOTES, COPY_FROM_ARVID, MENU_BAR_ICON, OPEN_IN_ASSISTANT, PRODUCTION, STAGING, TEAM_MEETINGS,
 };
 use crate::identity::Build;
 
 const FOLDER: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../settings");
 /// Every key the settings files may hold.
-const KNOWN: [&str; 3] = ["ASSISTANT_NOTES", "OPEN_IN_ASSISTANT", "TEAM_MEETINGS"];
+const KNOWN: [&str; 5] = ["ASSISTANT_NOTES", "OPEN_IN_ASSISTANT", "TEAM_MEETINGS", "COPY_FROM_ARVID", "MENU_BAR_ICON"];
 /// Lines that must be an error, never a silent on or off: the helper's own list.
 const BAD: [&str; 15] = [
     "ASSISTANT_NOTES=On\n",
@@ -152,9 +152,13 @@ fn the_helper_and_arvid_read_the_same_line_per_edition() {
         "assert_eq!(settings_for(None), PRODUCTION, \"unset is production\");",
         "assert_eq!(settings_for(Some(\"\")), PRODUCTION, \"empty is production\");",
         "assert_eq!(settings_for(Some(\"staging\")), STAGING);",
-        "assert_eq!(file(\"staging.settings\"), \"ASSISTANT_NOTES=on\\nOPEN_IN_ASSISTANT=on\\nTEAM_MEETINGS=on\\n\"",
-        "assert_eq!(file(\"production.settings\"), \"ASSISTANT_NOTES=on\\nOPEN_IN_ASSISTANT=on\\nTEAM_MEETINGS=on\\n\"",
-        "const KNOWN: [&str; 3] = [\"ASSISTANT_NOTES\", \"OPEN_IN_ASSISTANT\", \"TEAM_MEETINGS\"];",
+        "assert_eq!(file(\"staging.settings\"), \"ASSISTANT_NOTES=on\\nOPEN_IN_ASSISTANT=on\\nTEAM_MEETINGS=on\\nCOPY_FROM_ARVID=on\\nMENU_BAR_ICON=on\\n\"",
+        "assert_eq!(file(\"production.settings\"), \"ASSISTANT_NOTES=on\\nOPEN_IN_ASSISTANT=on\\nTEAM_MEETINGS=on\\nCOPY_FROM_ARVID=off\\nMENU_BAR_ICON=off\\n\"",
+        "const KNOWN: [&str; 5] = [\"ASSISTANT_NOTES\", \"OPEN_IN_ASSISTANT\", \"TEAM_MEETINGS\", \"COPY_FROM_ARVID\", \"MENU_BAR_ICON\"];",
+        "assert_eq!(switch(&file(\"staging.settings\"), \"COPY_FROM_ARVID\"), Ok(true));",
+        "assert_eq!(switch(&file(\"production.settings\"), \"COPY_FROM_ARVID\"), Ok(false));",
+        "assert_eq!(switch(&file(\"staging.settings\"), \"MENU_BAR_ICON\"), Ok(true));",
+        "assert_eq!(switch(&file(\"production.settings\"), \"MENU_BAR_ICON\"), Ok(false));",
     ] {
         assert!(helper.contains(pick), "the helper's settings test no longer holds: {pick}");
     }
@@ -181,6 +185,52 @@ fn the_team_line_is_on_in_both_files_and_an_error_reads_as_off() {
     }
     let own = include_str!("edition_settings.rs");
     assert_eq!(own.matches("switch(settings_for(build), TEAM_MEETINGS) == Ok(true)").count(), 1, "an error must read as off");
+}
+
+/// Copy my meetings from Arvid: on in Arvid Staging, off in production Arvid, and so off in the team build (which
+/// reads production's file). Both files write the line. The rule is the same as for every line, and at run time an
+/// error reads as off. This reader answers the line only; that only Arvid Staging ever copies, whatever a file says,
+/// is the copy's own rule (`arvid_copy::copy_on`).
+#[test]
+fn the_copy_line_is_on_in_staging_and_off_in_production_and_an_error_reads_as_off() {
+    assert_eq!(COPY_FROM_ARVID, "COPY_FROM_ARVID");
+    assert!(copy_from_arvid(Build::Staging), "Arvid Staging copies meetings from Arvid");
+    assert!(!copy_from_arvid(Build::Open), "production Arvid does not");
+    assert!(!copy_from_arvid(Build::Closed), "the team build reads production's file");
+    assert_eq!(switch(STAGING, COPY_FROM_ARVID), Ok(true));
+    assert_eq!(switch(PRODUCTION, COPY_FROM_ARVID), Ok(false));
+    assert!(PRODUCTION.contains("\nCOPY_FROM_ARVID=off\n"), "production's file writes the line, it does not leave it out");
+    assert_eq!(switch("COPY_FROM_ARVID=on\n", COPY_FROM_ARVID), Ok(true));
+    assert_eq!(switch("ASSISTANT_NOTES=on\n", COPY_FROM_ARVID), Ok(false), "not set is off");
+    assert_eq!(switch("COPY_FROM_ARVID=off\n", COPY_FROM_ARVID), Ok(false));
+    for bad in ["COPY_FROM_ARVID=On\n", "COPY_FROM_ARVID=yes\n", "COPY_FROM_ARVID=\n", "COPY_FROM_ARVID=on \n", "COPY_FROM_ARVID=on\nCOPY_FROM_ARVID=off\n"] {
+        assert!(switch(bad, COPY_FROM_ARVID).is_err(), "{bad:?} must be an error, never a silent on or off");
+    }
+    let own = include_str!("edition_settings.rs");
+    assert_eq!(own.matches("switch(settings_for(build), COPY_FROM_ARVID) == Ok(true)").count(), 1, "an error must read as off");
+}
+
+/// The menu bar icon (Mac) and the tray icon (Windows): on in Arvid Staging, off in production Arvid, and so off in
+/// the team build (which reads production's file). Both files write the line, as their last. The rule is the same as
+/// for every line, and at run time an error reads as off, so no icon is made (`tray::refusal`).
+#[test]
+fn the_menu_bar_icon_line_is_on_in_staging_and_off_in_production_and_an_error_reads_as_off() {
+    assert_eq!(MENU_BAR_ICON, "MENU_BAR_ICON");
+    assert!(menu_bar_icon(Build::Staging), "Arvid Staging shows the icon");
+    assert!(!menu_bar_icon(Build::Open), "production Arvid does not, until its line is switched on");
+    assert!(!menu_bar_icon(Build::Closed), "the team build reads production's file");
+    assert_eq!(switch(STAGING, MENU_BAR_ICON), Ok(true));
+    assert_eq!(switch(PRODUCTION, MENU_BAR_ICON), Ok(false));
+    assert!(PRODUCTION.ends_with("\nMENU_BAR_ICON=off\n"), "production's file writes the line, as its last");
+    assert!(STAGING.ends_with("\nMENU_BAR_ICON=on\n"), "Arvid Staging's file writes it, as its last");
+    assert_eq!(switch("MENU_BAR_ICON=on\n", MENU_BAR_ICON), Ok(true));
+    assert_eq!(switch("ASSISTANT_NOTES=on\n", MENU_BAR_ICON), Ok(false), "not set is off");
+    assert_eq!(switch("MENU_BAR_ICON=off\n", MENU_BAR_ICON), Ok(false));
+    for bad in ["MENU_BAR_ICON=On\n", "MENU_BAR_ICON=yes\n", "MENU_BAR_ICON=\n", "MENU_BAR_ICON=on \n", "MENU_BAR_ICON=on\nMENU_BAR_ICON=off\n"] {
+        assert!(switch(bad, MENU_BAR_ICON).is_err(), "{bad:?} must be an error, never a silent on or off");
+    }
+    let own = include_str!("edition_settings.rs");
+    assert_eq!(own.matches("switch(settings_for(build), MENU_BAR_ICON) == Ok(true)").count(), 1, "an error must read as off");
 }
 
 /// `OPEN_IN_ASSISTANT` ("Open in…": a button that opens Claude, Cowork or Codex with a first message) is

@@ -78,18 +78,6 @@ pub fn team_cancel(app: AppHandle, window: Window) {
     app.state::<TeamState>().cancel.store(true, std::sync::atomic::Ordering::Relaxed);
 }
 
-#[tauri::command]
-pub async fn team_check(window: Window, text: String) -> Result<file::TeamPreview, String> {
-    connection::allowed(direct_mode::on(), window.label()).map_err(String::from)?;
-    let app = window.app_handle().clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        admit(&app)?;
-        file::check(&text, ai_tenant(&app).as_deref())
-    })
-    .await
-    .map_err(|_| "team.json: the check was interrupted".to_string())?
-}
-
 /// What the confirm screen needs for a team link: the team file's text and its preview.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]

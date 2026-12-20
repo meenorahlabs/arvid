@@ -105,7 +105,7 @@ fn only_the_schemes_asked_for_are_read_and_a_pasted_link_may_be_either_edition_s
     assert!(file_text(&link("arvid", tail), &["arvid-staging"]).is_err());
     assert!(file_text(&link("arvid", tail), &[]).is_err());
     assert!(file_text(&link("arvid", tail), &["arvid"]).is_ok());
-    assert_eq!(LINK_SCHEMES, BOTH, "the Paste link box reads production Arvid's and Arvid Staging's links");
+    assert_eq!(LINK_SCHEMES, BOTH, "the link field reads production Arvid's and Arvid Staging's links");
 }
 
 #[test]

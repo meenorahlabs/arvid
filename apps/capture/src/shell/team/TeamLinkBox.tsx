@@ -1,6 +1,6 @@
-// The Paste link box of Settings' Team meetings part and its read. Props only (shell rule 1): it talks to Rust
+// The link field of Settings' Team meetings part and its read. Props only (shell rule 1): it talks to Rust
 // through `team` alone, and hands the answer (or the refusal) to the part.
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import type { Translate } from "../i18n";
 import type { Team, TeamPreview } from "./useTeam";
@@ -17,6 +17,7 @@ interface Props {
 
 export function TeamLinkBox({ t, team, idle, offered, onBusy, onRead, onRefused }: Props) {
   const [text, setText] = useState("");
+  const id = useId();
 
   const read = async (link: string, pasted: boolean) => {
     onBusy();
@@ -41,21 +42,28 @@ export function TeamLinkBox({ t, team, idle, offered, onBusy, onRead, onRefused 
 
   if (!offered) return null;
 
-  const use = () => read(text.trim(), true);
+  const empty = text.trim() === "";
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (empty || !idle) return;
+    void read(text.trim(), true);
+  };
 
   return (
-    <div className="flex flex-wrap items-center gap-2 text-sm">
-      <input
-        type="text"
-        value={text}
-        aria-label={t("shell.team.pasteLink")}
-        placeholder={t("shell.team.pasteLink")}
-        onChange={(e) => setText(e.target.value)}
-        className="h-8 min-w-0 flex-1 rounded-md border border-border bg-background px-2 text-xs"
-      />
-      <Button variant="outline" size="sm" disabled={text.trim() === "" || !idle} onClick={() => { void use(); }}>
-        {t("shell.team.useLink")}
-      </Button>
-    </div>
+    <form onSubmit={submit} className="space-y-1 text-sm">
+      <label htmlFor={id} className="block text-xs text-muted-foreground">{t("shell.team.pasteLink")}</label>
+      <div className="flex flex-wrap items-center gap-2">
+        <input
+          id={id}
+          type="text"
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          className="h-8 min-w-0 flex-1 rounded-md border border-border bg-background px-2 text-xs"
+        />
+        <Button type="submit" variant="outline" size="sm" disabled={empty || !idle}>
+          {t("shell.team.connect")}
+        </Button>
+      </div>
+    </form>
   );
 }

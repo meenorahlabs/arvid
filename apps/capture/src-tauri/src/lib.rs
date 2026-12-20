@@ -79,6 +79,8 @@ mod meeting_name_edit;
 // Who sees a meeting: team or private, written into meeting.json with the rename's byte edit and write.
 mod meeting_visibility;
 mod meeting_visibility_edit;
+// Copy my meetings from Arvid (Arvid Staging only): production Arvid's meeting folders copied into this build's own, read only on Arvid's side.
+mod arvid_copy;
 #[cfg(test)]
 mod meeting_name_edit_tests;
 #[cfg(test)]
@@ -165,6 +167,12 @@ mod panel_moves_mac_tests;
 // helper's rule, and the two readers agreeing per edition.
 #[cfg(test)]
 mod edition_settings_tests;
+// The menu bar icon (Mac) and the tray icon (Windows): the ids and the one table, the rows per state, the words, the
+// icon per system and edition, the recording dot, the one decision, and the source rules that hold each item to the
+// path the window's own button runs. Its name holds neither `index_` nor `assistant_link`: the Windows job compiles
+// it, and runs neither.
+#[cfg(test)]
+mod tray_tests;
 // The running meeting's file beside the index: written whole on the main window's call only, removed for none, at
 // launch and at exit, never with the switch off, never on a timer.
 #[cfg(test)]
@@ -202,6 +210,10 @@ mod meeting_storage_names_tests;
 mod meeting_visibility_edit_tests;
 #[cfg(test)]
 mod meeting_visibility_tests;
+// Copy my meetings from Arvid (Arvid Staging only): the copy over two folders, its name rules and the choice, then the
+// two commands' rule. Its name holds neither `index_` nor `assistant_link`: the Windows job compiles it, and runs neither.
+#[cfg(test)]
+mod arvid_copy_tests;
 // Take back, and the pass that deletes again.
 #[cfg(test)]
 mod meeting_storage_take_back_tests;
@@ -242,6 +254,8 @@ mod google;
 // Shell-owned state (spec §4.4): the busy registry the ⌘Q router below and the
 // main window's close rule read, plus `quit_app`.
 mod shell;
+// The menu bar icon (Mac) and the tray icon (Windows): its menu, its picture and the sync command.
+mod tray;
 
 /// Tauri event fired when the user picks App → Settings… (⌘,). Payload-free —
 /// the webview owns the modal; this only says "open it".
@@ -267,6 +281,29 @@ const SHOW_MAIN_MENU_ID: &str = "show-main";
 /// act on directly — these must work even when main is hidden or wedged.
 const PANEL_SHOW_MAIN_EVENT: &str = "panel:show-main";
 const PANEL_MOVE_DISPLAY_EVENT: &str = "panel:move-display";
+
+/// Settings…, from the app menu and from the menu bar icon. Settings is a dialog in main's webview, so main comes
+/// forward first.
+fn open_settings(app: &tauri::AppHandle) {
+    panel::show_main(app);
+    let _ = app.emit(SETTINGS_MENU_EVENT, ());
+}
+
+/// Quit, from the app menu and from the menu bar icon.
+fn quit_from_menu(app: &tauri::AppHandle) {
+    if app.state::<shell::ShellState>().asks_first() {
+        // The confirmation renders in MAIN's webview, so main
+        // must be on screen before it is asked for one. After a
+        // live close main is hidden, and emitting straight at it
+        // put the dialog inside an invisible window: nothing
+        // appeared, nothing responded, and the app never quit —
+        // a hang with no way out but force-quit.
+        panel::show_main(app);
+        let _ = app.emit(QUIT_MENU_EVENT, ());
+    } else {
+        app.exit(0);
+    }
+}
 
 // Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
 #[tauri::command]
@@ -384,22 +421,13 @@ pub fn run() {
             app.on_menu_event(|app_handle, event| {
                 let id = event.id();
                 if id == SETTINGS_MENU_ID {
-                    let _ = app_handle.emit(SETTINGS_MENU_EVENT, ());
+                    open_settings(app_handle);
                 } else if id == QUIT_MENU_ID {
-                    if app_handle.state::<shell::ShellState>().asks_first() {
-                        // The confirmation renders in MAIN's webview, so main
-                        // must be on screen before it is asked for one. After a
-                        // live close main is hidden, and emitting straight at it
-                        // put the dialog inside an invisible window: nothing
-                        // appeared, nothing responded, and the app never quit —
-                        // a hang with no way out but force-quit.
-                        panel::show_main(app_handle);
-                        let _ = app_handle.emit(QUIT_MENU_EVENT, ());
-                    } else {
-                        app_handle.exit(0);
-                    }
+                    quit_from_menu(app_handle);
                 } else if id == SHOW_MAIN_MENU_ID {
                     panel::show_main(app_handle);
+                } else if let Some(action) = tray::action_for(id.as_ref()) {
+                    tray::run(app_handle, action);
                 }
             });
 
@@ -519,7 +547,6 @@ pub fn run() {
             ai::ai_live_audio,
             ai::ai_live_stop,
             meeting_storage::storage_sync_status,
-            team::commands::team_check,
             team::commands::team_link_check,
             team::commands::team_link_get,
             team::commands::team_link_take,
@@ -554,6 +581,9 @@ pub fn run() {
             index::assistant_notes_read,
             assistant_link::assistant_links_get,
             assistant_link::assistant_open,
+            arvid_copy::arvid_copy_offered,
+            arvid_copy::arvid_copy_run,
+            tray::tray_set,
             #[cfg(feature = "full")]
             login::spec_fetch,
             #[cfg(feature = "full")]

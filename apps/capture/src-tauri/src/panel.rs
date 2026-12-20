@@ -299,13 +299,18 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
 
 /// Bring the main window back: after a live close (S9 hides it), from the
 /// Dock (`RunEvent::Reopen`), the Window menu's "Show Capture", or the panel's
-/// button (`panel:show-main`). Checks `is_visible` on MAIN itself — Reopen's
+/// button (`panel:show-main`), or the menu bar icon's Open Arvid. Checks `is_visible` on MAIN itself — Reopen's
 /// `has_visible_windows` is useless here because the panel is a visible
 /// window, so that flag reads true exactly when main is the one hidden.
+/// Unminimises first: tao's `set_focus` does nothing while the window is minimised, and the menu bar icon is
+/// reachable then.
 pub fn show_main(app: &AppHandle) {
     let Some(main) = app.get_webview_window(MAIN_LABEL) else {
         return;
     };
+    if main.is_minimized().unwrap_or(false) {
+        let _ = main.unminimize();
+    }
     if !main.is_visible().unwrap_or(true) {
         let _ = main.show();
     }

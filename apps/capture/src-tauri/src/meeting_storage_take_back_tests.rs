@@ -11,12 +11,13 @@ use std::time::Duration;
 use tauri::async_runtime::block_on;
 use tauri::Url;
 
+use crate::arvid_copy::{copy_meetings, Since};
 use crate::login::access::{Issued, StorageDenied};
 use crate::meeting_storage::page_line::{meeting_line, Facts, Vis};
 use crate::meeting_storage::plan::{By, Marker, Place, Sent, Uploaded, MARKER};
 use crate::meeting_storage::put::{blob_url, classify_delete, delete_headers, list_headers, list_url, name_url};
 use crate::meeting_storage::request::Requests;
-use crate::meeting_storage::run::{sync_folder, StorageIo};
+use crate::meeting_storage::run::{sweep, sync_folder, StorageIo};
 use crate::meeting_storage::take_back::{delete_again, finish_waiting, take_back, taken_back_note, waiting, TakeBack, TakeBackIo, MAX_PAGES};
 use crate::meeting_storage::FolderResult;
 use crate::team::connection::{Conn, Here};
@@ -923,4 +924,29 @@ fn a_file_removed_after_it_was_shared_is_not_named_by_the_note_that_goes_up_afte
         assert_eq!(f.md5s.borrow().get(&format!("{KARI}/{FOLDER}/{n}")), Some(md5), "{n}: the storage holds it with that md5");
     }
     assert_eq!(page_word(&f), Some("shared"));
+}
+
+/// A meeting Arvid Staging copied from Arvid, which production Arvid had shared with the team, is never sent from
+/// here and never deleted from the team's storage by the pass that deletes again: the copy has no `visibility`
+/// member, so the sweep passes over it, and it is not a meeting kept private here. Production's copy in the storage
+/// stays where it is, also when Arvid Staging is connected to the same storage.
+#[test]
+fn a_meeting_copied_from_arvid_is_neither_sent_nor_deleted_again() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (from, to) = (tmp.path().join("Arvid").join("events"), tmp.path().join("Arvid Staging").join("events"));
+    std::fs::create_dir_all(from.join(FOLDER)).unwrap();
+    std::fs::write(from.join(FOLDER).join("meeting.json"), r#"{"recordedBy":"arvid-open","startedAt":"2026-11-20T10:15:00Z","visibility":"team"}"#).unwrap();
+    assert_eq!(copy_meetings(&from, &to, 1_797_681_600, Since::All).map(|c| c.copied), Ok(1));
+    let copied = std::fs::read_to_string(to.join(FOLDER).join("meeting.json")).unwrap();
+    assert_eq!(copied, r#"{"recordedBy":"arvid-open","startedAt":"2026-11-20T10:15:00Z"}"#);
+    let f = Fake::new(3);
+    f.blobs.borrow_mut().extend(under(KARI, FOLDER));
+    f.meetings.borrow_mut().insert(FOLDER.into(), copied);
+    f.local.borrow_mut().insert(FOLDER.into(), LOCAL.iter().map(|(n, m)| (n.to_string(), m.to_string())).collect());
+    let swept = block_on(sweep(&f, BASE, vec![FOLDER.into()], 0, None));
+    assert_eq!((swept.status, swept.uploaded, swept.failed), ("synced", 0, 0));
+    assert!(!f.log.borrow().iter().any(|l| l.starts_with("put:")), "nothing sent: {:?}", f.log.borrow());
+    assert_eq!(block_on(delete_again(&f, BASE, vec![FOLDER.into()])), 0);
+    assert!(f.deletes().is_empty(), "nothing deleted: {:?}", f.deleted.borrow());
+    assert_eq!(f.left(KARI, FOLDER).len(), 5, "production's shared copy is where it was");
 }

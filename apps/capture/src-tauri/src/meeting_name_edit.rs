@@ -156,7 +156,7 @@ pub(crate) fn insert(b: &[u8], s: &Scan, key: &str, value: &str) -> Vec<u8> {
     [&b[..at], &put, &b[at..]].concat()
 }
 
-fn remove(b: &[u8], ms: &[Member], i: usize) -> Vec<u8> {
+pub(crate) fn remove(b: &[u8], ms: &[Member], i: usize) -> Vec<u8> {
     let (from, to) = if ms.len() == 1 {
         (ms[i].key_start, ms[i].val_end)
     } else if i + 1 < ms.len() {

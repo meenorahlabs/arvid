@@ -109,7 +109,7 @@ describe("the entries", () => {
 });
 
 describe("the top", () => {
-  it("the heading reads Arvid in the serif; the mark beside it, hidden from screen readers, reads A in the same serif", () => {
+  it("the heading reads Arvid in the serif; beside it the Arvid mark, a picture 32 px tall, hidden from screen readers, and no letter", () => {
     for (const lang of ["en", "nb"] as const) {
       const { nav, unmount } = draw({ lang });
       const org = nav.querySelector('[data-slot="org"]');
@@ -118,11 +118,19 @@ describe("the top", () => {
       expect(h1.textContent, lang).toBe("Arvid");
       expect(has(h1, "font-display"), lang).toBe(true);
       expect(has(h1, "font-mono"), lang).toBe(false);
-      const marks = [...org!.querySelectorAll('[aria-hidden="true"]')].filter((e) => e.tagName.toLowerCase() !== "svg");
-      expect(marks, `${lang}: one drawn mark`).toHaveLength(1);
-      expect(h1.contains(marks[0]), `${lang}: beside the heading, not in it`).toBe(false);
-      expect(marks[0].textContent, lang).toBe("A");
-      expect(has(marks[0], "font-display"), lang).toBe(true);
+      expect(org!.textContent, `${lang}: the heading is the slot's only text, no drawn letter`).toBe("Arvid");
+      const pictures = [...org!.querySelectorAll("img")];
+      expect(pictures, `${lang}: one picture`).toHaveLength(1);
+      const mark = pictures[0];
+      expect(mark.getAttribute("alt"), `${lang}: no words for screen readers`).toBe("");
+      expect(mark.getAttribute("aria-hidden"), lang).toBe("true");
+      expect(h1.contains(mark), `${lang}: beside the heading, not in it`).toBe(false);
+      expect(mark.compareDocumentPosition(h1) & Node.DOCUMENT_POSITION_FOLLOWING, `${lang}: before the heading`).toBeTruthy();
+      expect(mark.getAttribute("src"), lang).toMatch(/src\/assets\/arvid-mark\.png$/);
+      for (const cls of ["h-8", "w-auto", "shrink-0"]) expect(has(mark, cls), `${lang}: ${cls}`).toBe(true);
+      const hidden = [...org!.querySelectorAll('[aria-hidden="true"]')].filter((e) => e.tagName.toLowerCase() !== "svg");
+      expect(hidden, `${lang}: the mark is the slot's one hidden thing`).toEqual([mark]);
+      expect(screen.getByRole("heading", { name: "Arvid" }), `${lang}: screen readers hear only Arvid`).toBe(h1);
       unmount();
     }
   });

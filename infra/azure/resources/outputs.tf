@@ -47,8 +47,8 @@ locals {
   # The files to save and send, then the step that follows them.
   next_steps_files = join("\n", concat(
     [
-      "  1. Save the team file, and send it to the people who use Arvid. They import it in Settings, Team meetings, \"Connect team storage…\":",
-      "       terraform output -raw team_json > team.json",
+      "  1. Send this link to the people who use Arvid. They paste it in Settings, Team meetings, or click it in a mail:",
+      "       terraform output -raw team_link",
     ],
     var.ai ? [
       "  2. Save ai.json too, and send it with oauth-clients.json (from the admin part). They import both in Settings, Account, \"Import setup files…\":",
@@ -59,12 +59,12 @@ locals {
 }
 
 output "team_json" {
-  description = "The content of Arvid's team.json: where the team's meetings are kept and which sign-in app reaches them. No secret."
+  description = "The values of Arvid's team link as JSON, for reading them. No secret."
   value       = jsonencode(local.team_json)
 }
 
 output "team_link" {
-  description = "The team link for Arvid's Paste link box, with the same values as team_json. No secret."
+  description = "The team link to send to the people who use Arvid: they paste it in Settings, Team meetings, or click it. No secret."
   value       = local.team_link
 }
 

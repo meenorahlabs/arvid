@@ -4,7 +4,8 @@
 use serde_json::Value;
 
 use crate::meeting_name::Refused;
-use crate::meeting_visibility_edit::{with_visibility, Visibility};
+use crate::meeting_storage::plan::{kept_private, shared_with_team};
+use crate::meeting_visibility_edit::{drop_visibility, with_visibility, Visibility};
 
 fn set(src: &str, v: Visibility) -> String {
     String::from_utf8(with_visibility(src.as_bytes(), v).unwrap()).unwrap()
@@ -85,4 +86,62 @@ fn an_escaped_key_keeps_its_spelling_and_an_escaped_value_is_written_plain() {
     assert_eq!(escaped_key, "{\"visibilit\\u0079\":\"private\",\"a\":1}");
     assert!(crate::meeting_storage::plan::kept_private(&escaped_key), "the gate reads the key decoded");
     assert_eq!(set("{\"visibility\":\"te\\u0061m\"}", Visibility::Team), "{\"visibility\":\"team\"}");
+}
+
+fn dropped(src: &str) -> String {
+    String::from_utf8(drop_visibility(src.as_bytes()).unwrap()).unwrap()
+}
+
+/// A copy from Arvid arrives with no `visibility` member: the member is taken out with one comma wherever it stands,
+/// and every other byte stays, the file's first bytes too.
+#[test]
+fn removing_takes_out_the_member_first_in_the_middle_last_or_alone() {
+    assert_eq!(dropped("{\"visibility\":\"team\",\"a\":1}"), "{\"a\":1}", "first");
+    assert_eq!(dropped(TEAM), NONE, "in the middle, in the file's own spacing");
+    assert_eq!(dropped("{\n  \"a\": 1,\n  \"visibility\": \"private\"\n}\n"), "{\n  \"a\": 1\n}\n", "last");
+    assert_eq!(dropped("{\"visibility\":\"team\"}"), "{}", "alone");
+    assert_eq!(dropped(" \t{\"visibility\":\"team\",\"a\":1}"), " \t{\"a\":1}", "the file's first bytes stay");
+}
+
+/// What has no top-level `visibility` member comes back byte for byte, whatever else it says: no version rule here,
+/// and a member of a nested object is not the meeting's.
+#[test]
+fn a_file_without_the_member_is_handed_back_byte_for_byte() {
+    for src in [NONE, "{}", "{\"source\":\"ask\"}", "{\"schemaVersion\":3,\"a\":1}", "{\"future\":{\"visibility\":\"team\"},\"n\":1e2}", "[]", "not json at all", ""] {
+        assert_eq!(dropped(src), src, "{src:?}");
+    }
+}
+
+/// The key is read decoded, as the uploader reads it, so a key written with an escape is found and taken out.
+#[test]
+fn a_key_written_with_an_escape_is_found_and_taken_out() {
+    assert_eq!(dropped("{\"visibilit\\u0079\":\"team\",\"a\":1}"), "{\"a\":1}");
+    assert_eq!(dropped("{\"a\":1,\"vis\\u0069bility\":\"private\"}"), "{\"a\":1}");
+}
+
+/// Two members, or a file that cannot be read as JSON while it holds the word, is refused: such a meeting is not
+/// copied.
+#[test]
+fn two_members_or_an_unreadable_file_holding_the_word_is_refused() {
+    for src in [
+        "{\"visibility\":\"team\",\"visibility\":\"private\"}",
+        "{\"visibility\":\"team\",\"vis\\u0069bility\":\"team\"}",
+        "{\"visibility\":\"team\"",
+        "\u{feff}{\"visibility\":\"team\"}",
+        "{\"visibility\":\"team\",}",
+    ] {
+        assert_eq!(drop_visibility(src.as_bytes()).unwrap_err(), Refused::Damaged, "{src:?}");
+    }
+}
+
+/// Whatever the removal hands back never reads as Team or as Private to the uploader, also for a value that is not
+/// one of the two words, and holds no top-level `visibility` member at all.
+#[test]
+fn what_is_handed_back_never_reads_as_team_or_private() {
+    for src in [TEAM, NONE, "{\"visibility\":\"private\"}", "{\"visibilit\\u0079\":\"team\"}", "{\"visibility\":\"te\\u0061m\"}", "{\"visibility\":true,\"a\":1}", "{\"visibility\":null}"] {
+        let out = dropped(src);
+        assert!(!shared_with_team(&out) && !kept_private(&out), "{src:?} gave {out:?}");
+        let v: Value = serde_json::from_str(&out).unwrap();
+        assert!(v.get("visibility").is_none(), "{out:?}");
+    }
 }

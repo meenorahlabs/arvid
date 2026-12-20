@@ -11,7 +11,7 @@ const teamKeys = (table: Record<string, string>) => Object.keys(table).filter((k
 
 describe("the team part's words", () => {
   it("has the same keys in both languages and none of the words we never show", () => {
-    expect(teamKeys(en).length).toBe(50);
+    expect(teamKeys(en).length).toBe(47);
     expect(teamKeys(nb)).toEqual(teamKeys(en));
     const never = /delet|remov|restor|bring back|recover|30 d|days|slett|gjenopprett|dager|azure|microsoft|entra|blob|container|tenant|directory id|token|guid|json|aadsts|http/i;
     for (const table of [en, nb] as Record<string, string>[]) {
@@ -28,12 +28,29 @@ describe("the team part's words", () => {
     expect(e["shell.team.accessEnded"]).toBe("Your company's storage no longer lets this account in");
     expect(e["shell.team.cannotReach"]).toBe("Arvid cannot reach your company's storage right now");
     expect(e["shell.team.signInAgain"]).toBe("Sign in again to keep team meetings up to date");
-    expect(e["shell.team.connect"]).toBe("Connect team storage…");
+    expect(e["shell.team.connect"]).toBe("Connect");
     expect(e["shell.team.signIn"]).toBe("Sign in to team storage");
     expect(e["shell.team.disconnectStays"]).toBe("Meetings you shared stay in your company's storage.");
     const n = nb as Record<string, string>;
     expect(n["shell.team.signIn"]).toBe("Logg inn på teamlagringen");
     expect(n["shell.team.signInAgain"]).toBe("Logg inn på nytt for å holde teammøtene oppdatert");
+  });
+
+  it("holds the link field's words in both languages, and no word about a team file is left", () => {
+    const e = en as Record<string, string>;
+    const n = nb as Record<string, string>;
+    expect(e["shell.team.intro"]).toBe("Share meetings with your team in your company's storage. Your IT person sends you a link.");
+    expect(n["shell.team.intro"]).toBe("Del møter med teamet ditt i bedriftens lagring. IT-ansvarlig sender deg en lenke.");
+    expect(e["shell.team.pasteLink"]).toBe("Paste the link from your IT person");
+    expect(n["shell.team.pasteLink"]).toBe("Lim inn lenken fra IT-ansvarlig");
+    expect(n["shell.team.connect"]).toBe("Koble til");
+    for (const gone of ["confirmTeam", "confirmPrivate", "useLink"]) {
+      expect(`shell.team.${gone}` in e, gone).toBe(false);
+      expect(`shell.team.${gone}` in n, gone).toBe(false);
+    }
+    for (const table of [e, n]) {
+      for (const k of teamKeys(table)) expect(table[k], k).not.toMatch(/team file|teamfil|this file|denne filen/i);
+    }
   });
 
   it("holds the lines about the team's meetings on this computer, plain, in both languages", () => {

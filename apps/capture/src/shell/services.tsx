@@ -44,7 +44,8 @@ export interface ShellDiagnostic {
     | "apply_update_failed"
     | "detect_settings_failed"
     | "calendar_failed"
-    | "login_failed";
+    | "login_failed"
+    | "tray_set_failed";
   data?: Record<string, unknown>;
 }
 

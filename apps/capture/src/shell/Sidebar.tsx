@@ -1,7 +1,8 @@
 // The sidebar (spec §2.5, §7.3): Hjem as the fixed first entry, then one entry
 // per module WITH a View (plan D3 — a headless module has no route), each with
 // its status badge when the module reports busy. Two reserved slots — org at
-// the top, user at the bottom — render the wordmark, and the signed-in person
+// the top, user at the bottom — the org slot renders the Arvid mark (the
+// logo's picture) and the wordmark, the user slot the signed-in person
 // above the version chip; there is no org model in the client, so the org slot
 // is a slot, not a feature. A Settings row sits in its own slot before the user
 // slot: a way into a window, never a screen, so it never takes the pill.
@@ -11,6 +12,7 @@
 import type { ReactNode } from "react";
 import { HomeIcon, SettingsIcon } from "lucide-react";
 import { cn } from "@arvid/core/lib/utils";
+import mark from "@/assets/arvid-mark.png";
 import { StatusBadge } from "@/components/blocks/status-badge";
 import type { ModuleId, ModuleStatus, Navigate } from "./contract";
 import type { Translate } from "./i18n";
@@ -50,12 +52,7 @@ export function Sidebar({
     >
       {/* Reserved org slot (§7.3): the mark and the wordmark in v1. */}
       <div data-slot="org" className="flex items-center gap-2.5 px-5 pt-5 pb-4">
-        <span
-          aria-hidden="true"
-          className="flex size-[26px] shrink-0 items-center justify-center rounded-full bg-sidebar-primary font-display text-base font-medium text-sidebar-primary-foreground"
-        >
-          {t("shell.wordmark").charAt(0)}
-        </span>
+        <img src={mark} alt="" aria-hidden="true" className="h-8 w-auto shrink-0" />
         <h1 className="font-display text-[22px] font-medium text-sidebar-accent-foreground">{t("shell.wordmark")}</h1>
       </div>
 

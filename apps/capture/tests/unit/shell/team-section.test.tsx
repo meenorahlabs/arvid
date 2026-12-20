@@ -38,7 +38,6 @@ const OTHER = LINK.replace("acmearvidmeetings", "othermeetings");
 function team(view: TeamView | null, over: Partial<Team> = {}): Team {
   return {
     view,
-    check: vi.fn(async () => ({ storage: "acmearvidmeetings", newMeetings: "team" as const, otherDirectory: false })),
     save: vi.fn(async () => {}),
     signIn: vi.fn(async () => {}),
     cancel: vi.fn(),
@@ -52,14 +51,9 @@ function team(view: TeamView | null, over: Partial<Team> = {}): Team {
   };
 }
 
-async function pick(text = TEAM_JSON) {
-  const file = new File([text], "team.json", { type: "application/json" });
-  await act(async () => {
-    fireEvent.change(screen.getByTestId("team-file"), { target: { files: [file] } });
-  });
-}
+const FIELD = "Paste the link from your IT person";
 
-async function pasteLink(text: string, box = "Paste link", button = "Use link") {
+async function pasteLink(text: string, box = FIELD, button = "Connect") {
   fireEvent.change(screen.getByRole("textbox", { name: box }), { target: { value: text } });
   await act(async () => {
     fireEvent.click(screen.getByRole("button", { name: button }));
@@ -75,49 +69,100 @@ describe("the team part", () => {
     }
   });
 
-  it("offers Connect team storage… when not connected, and Disconnect… beside it while a broken file is in place", () => {
+  it("offers one field with its label and Connect when not connected, and Disconnect… after it while a broken file is in place or a team sign-in is held", () => {
     render(<TeamSection t={t} team={team(NOT_CONNECTED)} />);
     expect(screen.queryByText("Team meetings"), "no title of its own: the section's heading names it").toBeNull();
-    expect(buttons()).toEqual(["Connect team storage…", "Use link"]);
+    expect(screen.getByText("Share meetings with your team in your company's storage. Your IT person sends you a link.")).toBeTruthy();
+    expect(screen.getByRole("textbox", { name: FIELD })).toBeTruthy();
+    expect(buttons()).toEqual(["Connect"]);
     cleanup();
-    render(<TeamSection t={t} team={team({ ...NOT_CONNECTED, problem: "team.json: no account", canDisconnect: true })} />);
-    expect(screen.getByText("team.json: no account")).toBeTruthy();
-    expect(buttons()).toEqual(["Connect team storage…", "Disconnect…", "Use link"]);
+    const held: TeamView[] = [{ ...NOT_CONNECTED, problem: "team.json: no account", canDisconnect: true }, { ...NOT_CONNECTED, canDisconnect: true }];
+    for (const view of held) {
+      render(<TeamSection t={t} team={team(view)} />);
+      const what = String(view.problem);
+      if (view.problem) expect(screen.getByText(view.problem)).toBeTruthy();
+      expect(buttons(), what).toEqual(["Connect", "Disconnect…"]);
+      const field = screen.getByRole("textbox", { name: FIELD });
+      const out = screen.getByRole("button", { name: "Disconnect…" });
+      expect(field.compareDocumentPosition(out) & Node.DOCUMENT_POSITION_FOLLOWING, `${what}: the field comes before the row with Disconnect…`).toBeTruthy();
+      cleanup();
+    }
   });
 
-  it("shows the storage and how new meetings start, and saves only on Continue", async () => {
-    const tm = team(NOT_CONNECTED);
-    render(<TeamSection t={t} team={tm} />);
-    await pick();
-    expect(tm.check).toHaveBeenCalledWith(TEAM_JSON);
-    await screen.findByText("Team meetings will be copied to your company's storage acmearvidmeetings. New meetings will start as Team. Only continue if your IT person sent you this file.");
-    expect(document.body.textContent).not.toContain(ZERO);
-    expect(screen.queryByText("This is a different company account from the one you use for AI.")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-    expect(tm.save).not.toHaveBeenCalled();
-    await pick();
-    await screen.findByRole("button", { name: "Continue" });
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Continue" }));
-    });
-    expect(tm.save).toHaveBeenCalledWith(TEAM_JSON);
+  it("names the field by a visible label above it, with no hint text inside, in English and Norwegian", () => {
+    for (const [lang, words] of [["en", FIELD], ["nb", "Lim inn lenken fra IT-ansvarlig"]] as const) {
+      render(<TeamSection t={makeT(lang)} team={team(NOT_CONNECTED)} />);
+      const field = screen.getByRole("textbox", { name: words }) as HTMLInputElement;
+      const label = screen.getByText(words);
+      expect(label.tagName, lang).toBe("LABEL");
+      expect(label.className, `${lang}: the label is seen, not hidden from the eye`).not.toMatch(/sr-only|hidden|invisible/);
+      expect(label.contains(field) || (field.id !== "" && (label as HTMLLabelElement).htmlFor === field.id), `${lang}: the label is bound to the field`).toBe(true);
+      expect(label.compareDocumentPosition(field) & Node.DOCUMENT_POSITION_FOLLOWING, `${lang}: the label comes first`).toBeTruthy();
+      expect(field.getAttribute("placeholder"), `${lang}: no hint text inside`).toBeNull();
+      expect(field.getAttribute("aria-label"), `${lang}: named by its visible label`).toBeNull();
+      expect(field.value, lang).toBe("");
+      cleanup();
+    }
   });
 
-  it("says when new meetings start as Private and when the account is another company account", async () => {
-    const tm = team(NOT_CONNECTED, { check: vi.fn(async () => ({ storage: "acmearvidmeetings", newMeetings: "private" as const, otherDirectory: true })) });
-    render(<TeamSection t={t} team={tm} />);
-    await pick();
-    await screen.findByText(/New meetings will start as Private\./);
-    expect(screen.getByText("This is a different company account from the one you use for AI.")).toBeTruthy();
+  it("Enter in the field connects; an empty or blank field does nothing; Connect is greyed while the field is empty and while a read is busy", async () => {
+    let answer: (v: typeof LINK_READ) => void = () => {};
+    const checkLink = vi.fn(() => new Promise<typeof LINK_READ>((r) => { answer = r; }));
+    render(<TeamSection t={t} team={team(NOT_CONNECTED, { checkLink })} />);
+    const field = screen.getByRole("textbox", { name: FIELD }) as HTMLInputElement;
+    const go = () => screen.getByRole("button", { name: "Connect" }) as HTMLButtonElement;
+    const form = field.closest("form");
+    expect(form, "the field and Connect sit in one form, so Enter connects").not.toBeNull();
+    expect(form!.contains(go())).toBe(true);
+    expect(go().type).toBe("submit");
+    expect(go().disabled, "empty").toBe(true);
+    fireEvent.submit(form!);
+    fireEvent.change(field, { target: { value: "   " } });
+    expect(go().disabled, "blank").toBe(true);
+    fireEvent.submit(form!);
+    expect(checkLink, "Enter on an empty or blank field reads nothing").not.toHaveBeenCalled();
+    fireEvent.change(field, { target: { value: ` ${LINK} ` } });
+    expect(go().disabled).toBe(false);
+    await act(async () => { fireEvent.submit(form!); });
+    expect(checkLink.mock.calls).toEqual([[LINK]]);
+    expect(go().disabled, "busy").toBe(true);
+    await act(async () => { fireEvent.submit(form!); });
+    expect(checkLink, "Enter again while a read is busy reads nothing more").toHaveBeenCalledTimes(1);
+    await act(async () => { answer(LINK_READ); });
+    await screen.findByText(/Only continue if your IT person sent you this link\./);
   });
 
-  it("shows a refused file as one line and saves nothing", async () => {
-    const tm = team(NOT_CONNECTED, { check: vi.fn(async () => Promise.reject("team.json: the file is not a team file")) });
-    render(<TeamSection t={t} team={tm} />);
-    await pick("not json");
-    await screen.findByText("team.json: the file is not a team file");
-    expect(screen.queryByRole("button", { name: "Continue" })).toBeNull();
-    expect(tm.save).not.toHaveBeenCalled();
+  it("has no file input and no Connect team storage… in any state", () => {
+    const views: TeamView[] = [
+      NOT_CONNECTED, { ...NOT_CONNECTED, problem: "team.json: no account", canDisconnect: true }, AFTER_CONTINUE,
+      { ...AFTER_CONTINUE, action: "signingIn", canDisconnect: false }, CONNECTED, LOST, { ...LOST, action: "signIn", line: "signInAgain" },
+    ];
+    for (const view of views) {
+      const { container } = render(<TeamSection t={t} team={team(view)} />);
+      const what = `${view.state} ${view.action}`;
+      expect(container.textContent, `${what}: the part is drawn`).not.toBe("");
+      expect(container.querySelector('input[type="file"]'), what).toBeNull();
+      expect(screen.queryByRole("button", { name: /Connect team storage/ }), what).toBeNull();
+      expect(container.textContent, what).not.toMatch(/team file/);
+      cleanup();
+    }
+  });
+
+  it("opens the confirm screen for a link that arrived where the field is not drawn, and saves only on Continue", async () => {
+    for (const view of [AFTER_CONTINUE, CONNECTED, LOST]) {
+      const save = vi.fn(async () => {});
+      const checkLink = vi.fn(async () => LINK_READ);
+      render(<TeamSection t={t} team={team(view, { arrived: LINK, checkLink, save })} />);
+      expect(screen.queryByRole("textbox"), `${view.state}: no field here`).toBeNull();
+      await screen.findByText(/Only continue if your IT person sent you this link\./);
+      expect(checkLink).toHaveBeenCalledWith(LINK);
+      expect(save).not.toHaveBeenCalled();
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+      });
+      expect(save, view.state).toHaveBeenCalledWith(TEAM_JSON);
+      cleanup();
+    }
   });
 
   it("offers Sign in to team storage after Continue with Disconnect… as the way back, and only Cancel while the browser is open", () => {
@@ -242,18 +287,20 @@ describe("the team part", () => {
     expect(screen.getByText("Koblet til acmearvidmeetings som kari@example.com")).toBeTruthy();
   });
 
-  it("offers Paste link only where Connect team storage… is offered", () => {
+  it("draws the field and Connect only where connecting is offered", () => {
     render(<TeamSection t={t} team={team(NOT_CONNECTED)} />);
-    expect(screen.getByRole("textbox", { name: "Paste link" })).toBeTruthy();
-    expect((screen.getByRole("button", { name: "Use link" }) as HTMLButtonElement).disabled).toBe(true);
-    fireEvent.change(screen.getByRole("textbox", { name: "Paste link" }), { target: { value: "   " } });
-    expect((screen.getByRole("button", { name: "Use link" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByRole("textbox", { name: FIELD })).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Connect" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(screen.getByRole("textbox", { name: FIELD }), { target: { value: "   " } });
+    expect((screen.getByRole("button", { name: "Connect" }) as HTMLButtonElement).disabled).toBe(true);
     cleanup();
     const views: TeamView[] = [AFTER_CONTINUE, { ...AFTER_CONTINUE, action: "signingIn", canDisconnect: false }, CONNECTED, LOST, { ...LOST, action: "signIn", line: "signInAgain" }];
     for (const view of views) {
-      render(<TeamSection t={t} team={team(view)} />);
-      expect(screen.queryByRole("textbox", { name: "Paste link" }), `${view.state} ${view.action}`).toBeNull();
-      expect(screen.queryByRole("button", { name: "Use link" }), `${view.state} ${view.action}`).toBeNull();
+      const { container } = render(<TeamSection t={t} team={team(view)} />);
+      const what = `${view.state} ${view.action}`;
+      expect(container.textContent, `${what}: the part is drawn`).not.toBe("");
+      expect(screen.queryByRole("textbox"), what).toBeNull();
+      expect(screen.queryByRole("button", { name: "Connect" }), what).toBeNull();
       cleanup();
     }
     const { container } = render(<TeamSection t={t} team={team(OFF)} />);
@@ -265,13 +312,12 @@ describe("the team part", () => {
     render(<TeamSection t={t} team={tm} />);
     await pasteLink(`  ${LINK}\n`);
     expect(tm.checkLink).toHaveBeenCalledWith(LINK);
-    expect(tm.check).not.toHaveBeenCalled();
     await screen.findByText("Team meetings will be copied to your company's storage acmearvidmeetings. New meetings will start as Team. Only continue if your IT person sent you this link.");
     expect(document.body.textContent).not.toContain(ZERO);
-    expect(screen.queryByRole("textbox", { name: "Paste link" })).toBeNull();
+    expect(screen.queryByRole("textbox", { name: FIELD })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(tm.save).not.toHaveBeenCalled();
-    expect((screen.getByRole("textbox", { name: "Paste link" }) as HTMLInputElement).value).toBe("");
+    expect((screen.getByRole("textbox", { name: FIELD }) as HTMLInputElement).value).toBe("");
     await pasteLink(LINK);
     await screen.findByRole("button", { name: "Continue" });
     await act(async () => {
@@ -291,11 +337,11 @@ describe("the team part", () => {
   it("shows a refused link as one line in the person's language, keeps what was pasted and saves nothing", async () => {
     const tm = team(NOT_CONNECTED, { checkLink: vi.fn(async () => Promise.reject("This link cannot connect team storage. Ask your IT person for the link again.")) });
     render(<TeamSection t={makeT("nb")} team={tm} />);
-    await pasteLink("arvid://x", "Lim inn lenke", "Bruk lenken");
+    await pasteLink("arvid://x", "Lim inn lenken fra IT-ansvarlig", "Koble til");
     await screen.findByText("Denne lenken kan ikke koble til teamlagring. Be IT-ansvarlig om å sende lenken på nytt.");
     expect(screen.queryByText("This link cannot connect team storage. Ask your IT person for the link again.")).toBeNull();
     expect(screen.queryByRole("button", { name: "Fortsett" })).toBeNull();
-    expect((screen.getByRole("textbox", { name: "Lim inn lenke" }) as HTMLInputElement).value).toBe("arvid://x");
+    expect((screen.getByRole("textbox", { name: "Lim inn lenken fra IT-ansvarlig" }) as HTMLInputElement).value).toBe("arvid://x");
     expect(tm.save).not.toHaveBeenCalled();
   });
 
@@ -378,11 +424,11 @@ describe("the team part", () => {
     }
   });
 
-  it("shows the line for a link that arrived and cannot be read, and never puts the link in the Paste link box", async () => {
+  it("shows the line for a link that arrived and cannot be read, and never puts the link in the field", async () => {
     const DAMAGED = LINK.slice(0, -40);
     const cases: ["en" | "nb", string, string, string][] = [
-      ["en", "This link cannot connect team storage. Ask your IT person for the link again.", "This link cannot connect team storage. Ask your IT person for the link again.", "Paste link"],
-      ["nb", "This version of Arvid cannot use this kind of storage yet.", "Denne versjonen av Arvid kan ikke bruke denne typen lagring ennå.", "Lim inn lenke"],
+      ["en", "This link cannot connect team storage. Ask your IT person for the link again.", "This link cannot connect team storage. Ask your IT person for the link again.", FIELD],
+      ["nb", "This version of Arvid cannot use this kind of storage yet.", "Denne versjonen av Arvid kan ikke bruke denne typen lagring ennå.", "Lim inn lenken fra IT-ansvarlig"],
     ];
     for (const [lang, why, line, box] of cases) {
       const tm = team(NOT_CONNECTED, { arrived: DAMAGED, checkLink: vi.fn(async () => Promise.reject(why)) });
@@ -420,31 +466,36 @@ describe("the team part", () => {
     for (const f of files) expect(readFileSync(f, "utf8"), f).not.toMatch(/deep-link:\/\/|plugin-deep-link/);
   });
 
-  it("reads no more of the file than Rust takes", () => {
-    const src = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), "../../../src/shell/team/TeamSection.tsx"), "utf8");
-    expect(src).toContain(".slice(0, 64 * 1024 + 1).text()");
+  it("no file of the team part reads a file or asks for team_check", () => {
+    const dir = resolve(dirname(fileURLToPath(import.meta.url)), "../../../src/shell/team");
+    const files = readdirSync(dir).filter((f) => /\.tsx?$/.test(f));
+    expect(files).toEqual(expect.arrayContaining(["TeamSection.tsx", "TeamLinkBox.tsx", "useTeam.ts"]));
+    for (const f of files) {
+      expect(readFileSync(resolve(dir, f), "utf8"), f).not.toMatch(/type="file"|\.text\(\)|FileReader|"team_check"/);
+    }
   });
 });
 
 describe("useTeam and Settings", () => {
-  it("asks Rust when Settings opens and sends each action to its command", async () => {
+  it("asks Rust when Settings opens and sends each action to its command; there is no team file command", async () => {
     fakes.invoke.mockImplementation(async (cmd: string) => (cmd === "team_status_get" ? CONNECTED : cmd === "team_disconnect" ? { waiting: null, done: true } : undefined));
     const { result, rerender } = renderHook(({ open }) => useTeam(open), { initialProps: { open: false } });
     expect(fakes.invoke).not.toHaveBeenCalledWith("team_status_get");
     rerender({ open: true });
     await waitFor(() => expect(result.current.view).toEqual(CONNECTED));
     expect(fakes.listen).toHaveBeenCalledWith("team:status", expect.any(Function));
+    expect("check" in result.current, "the part reads no team file").toBe(false);
     await act(async () => {
-      await result.current.check(TEAM_JSON);
       await result.current.save(TEAM_JSON);
       await result.current.signIn();
       result.current.cancel();
       await result.current.disconnect(true);
     });
     const called = fakes.invoke.mock.calls.map((c) => c[0]);
-    for (const cmd of ["team_check", "team_save", "team_sign_in", "team_cancel", "team_disconnect"]) {
+    for (const cmd of ["team_save", "team_sign_in", "team_cancel", "team_disconnect"]) {
       expect(called).toContain(cmd);
     }
+    expect(called).not.toContain("team_check");
     expect(called).not.toContain("storage_sync_retry");
     expect(fakes.invoke).toHaveBeenCalledWith("team_disconnect", { anyway: true });
   });

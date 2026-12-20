@@ -200,9 +200,12 @@ fn something_not_added_yet_asks_before_quitting_and_is_no_running_meeting() {
     assert!(state.asks_first() && !state.any_busy(), "the setup import and the updater read any_busy");
     state.note_unsaved(false);
     assert!(!state.asks_first());
-    // The Quit item and the close rule of every system ask.
-    let quit = include_str!("lib.rs").split("id == QUIT_MENU_ID").nth(1).unwrap().split("SHOW_MAIN_MENU_ID").next().unwrap();
-    assert!(quit.contains(".asks_first()"));
+    // The Quit item (the app menu's and the tray's: one function) and the close rule of every system ask.
+    let lib = include_str!("lib.rs");
+    let quit = lib.split("fn quit_from_menu(").nth(1).expect("the one quit path").split("\n}\n").next().unwrap();
+    assert!(quit.contains(".asks_first()"), "the one quit path asks first: {quit}");
+    let menu = lib.split("id == QUIT_MENU_ID").nth(1).unwrap().split("SHOW_MAIN_MENU_ID").next().unwrap();
+    assert!(menu.contains("quit_from_menu(app_handle)"), "the app menu's Quit runs it: {menu}");
     for (name, src) in [("panel.rs", include_str!("panel.rs")), ("panel_win.rs", include_str!("panel_win.rs")), ("panel_stub.rs", include_str!("panel_stub.rs"))] {
         let close = src.split("WindowEvent::CloseRequested { api, .. }").last().unwrap();
         assert!(close.contains(".asks_first()"), "{name}");

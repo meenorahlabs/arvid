@@ -6,7 +6,7 @@
 use serde_json::Value;
 
 use crate::meeting_name::Refused;
-use crate::meeting_name_edit::{insert, parse_meeting, scan};
+use crate::meeting_name_edit::{insert, parse_meeting, remove, scan};
 
 const KEY: &str = "visibility";
 
@@ -40,6 +40,31 @@ fn without_visibility(v: &Value) -> Value {
         o.remove(KEY);
     }
     v
+}
+
+/// The file's bytes with no top-level `visibility` member, for a copy that must arrive Private and never be sent: the
+/// member is taken out with one comma, every other byte stays. A file without it comes back byte for byte.
+pub(crate) fn drop_visibility(bytes: &[u8]) -> Result<Vec<u8>, Refused> {
+    let old = match serde_json::from_slice::<Value>(bytes) {
+        Ok(v) if v.is_object() => v,
+        _ => {
+            let word = KEY.as_bytes();
+            return if bytes.windows(word.len()).any(|w| w == word) { Err(Refused::Damaged) } else { Ok(bytes.to_vec()) };
+        }
+    };
+    let s = scan(bytes).ok_or(Refused::Failed)?;
+    let own: Vec<usize> = (0..s.members.len()).filter(|&i| s.members[i].key == KEY).collect();
+    let i = match own.as_slice() {
+        [] => return Ok(bytes.to_vec()),
+        [i] => *i,
+        _ => return Err(Refused::Damaged),
+    };
+    let out = remove(bytes, &s.members, i);
+    let new = serde_json::from_slice::<Value>(&out).map_err(|_| Refused::Failed)?;
+    if !new.is_object() || new != without_visibility(&old) {
+        return Err(Refused::Failed);
+    }
+    Ok(out)
 }
 
 /// The file's bytes with `visibility` as asked. The same raw value gives the same bytes.

@@ -43,6 +43,9 @@ mod log;
 /// registered primary action, telling it the card asked, and the setup box
 /// opens with the calendar's event and the last choices already in it.
 pub const RECORD_MEETING_EVENT: &str = "shell:record-meeting";
+/// Rust → main: the menu bar icon's Start meeting. Payload-free; the shell runs the primary action, which opens the
+/// setup box, as Home's Start meeting does.
+pub const START_MEETING_EVENT: &str = "shell:start-meeting";
 /// Rust → card, payload `CardPayload`.
 pub const CARD_SHOW_EVENT: &str = "detect:show";
 /// Card → Rust (global emits, `listen_any`, like the panel's `panel:show-main`).
@@ -400,7 +403,7 @@ fn register_card_events(app: &AppHandle) {
 /// [Start recording]: the card goes, main comes forward (it may be
 /// hidden — S9 hid it at a live close, or ⌘H did), and the shell is told. All on the main
 /// thread; `show_main` is `show` + `set_focus` on MAIN, never on the card.
-fn start_meeting(app: &AppHandle, main_event: &'static str) {
+pub(crate) fn start_meeting(app: &AppHandle, main_event: &'static str) {
     hide_card(app);
     let h = app.clone();
     let _ = app.run_on_main_thread(move || {

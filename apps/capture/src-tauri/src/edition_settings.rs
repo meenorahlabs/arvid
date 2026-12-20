@@ -12,6 +12,8 @@ pub(crate) const PRODUCTION: &str = include_str!("../../settings/production.sett
 pub(crate) const ASSISTANT_NOTES: &str = "ASSISTANT_NOTES";
 pub(crate) const OPEN_IN_ASSISTANT: &str = "OPEN_IN_ASSISTANT";
 pub(crate) const TEAM_MEETINGS: &str = "TEAM_MEETINGS";
+pub(crate) const COPY_FROM_ARVID: &str = "COPY_FROM_ARVID";
+pub(crate) const MENU_BAR_ICON: &str = "MENU_BAR_ICON";
 
 /// The settings text the build reads.
 pub(crate) fn settings_for(build: identity::Build) -> &'static str {
@@ -68,4 +70,16 @@ pub(crate) fn open_in_assistant(build: identity::Build) -> bool {
 /// Whether the build has team meetings. An error in the file reads as off, never as on.
 pub(crate) fn team_meetings(build: identity::Build) -> bool {
     switch(settings_for(build), TEAM_MEETINGS) == Ok(true)
+}
+
+/// Whether the build's settings file switches Copy my meetings from Arvid on. Only Arvid Staging ever copies, whatever
+/// a file says (`arvid_copy::copy_on`).
+pub(crate) fn copy_from_arvid(build: identity::Build) -> bool {
+    switch(settings_for(build), COPY_FROM_ARVID) == Ok(true)
+}
+
+/// Whether the build shows the Arvid mark in the Mac menu bar and the Windows tray. An error in the file reads as off,
+/// never as on.
+pub(crate) fn menu_bar_icon(build: identity::Build) -> bool {
+    switch(settings_for(build), MENU_BAR_ICON) == Ok(true)
 }

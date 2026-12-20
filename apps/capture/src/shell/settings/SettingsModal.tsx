@@ -17,7 +17,7 @@
 // Controlled on purpose — no local draft copy. A draft would introduce exactly
 // the class of bug this app keeps hitting: a value that looks applied and isn't.
 
-import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { PathText } from "@/components/blocks/path-text";
 import { Input } from "@/components/ui/input";
@@ -35,6 +35,7 @@ import { AssistantsSection } from "./AssistantsSection";
 import { DetectRow } from "./DetectRow";
 import { LanguageSection } from "./LanguageSection";
 import type { Assistants } from "./assistants";
+import { copyLine, type ArvidCopy, type CopySince } from "./arvidCopy";
 import type { MeetingsFolder } from "./meetingsFolder";
 import { SETTINGS_SECTIONS, shownSections } from "./sections";
 import type { DetectSettingsView, DetectSwitches } from "./useDetectSettings";
@@ -63,6 +64,8 @@ export function SettingsModal({
   onLoginSave,
   arvidConnect,
   meetingsFolder,
+  arvidCopy,
+  busy,
   assistants,
   team,
   sections,
@@ -110,6 +113,10 @@ export function SettingsModal({
   arvidConnect?: ArvidConnect;
   /** Where the meetings are saved; no row while `text` is null or this is absent. */
   meetingsFolder?: MeetingsFolder;
+  /** Copy my meetings from Arvid, in Arvid Staging; no part when null or absent. */
+  arvidCopy?: ArvidCopy | null;
+  /** A module reports busy: a meeting runs. */
+  busy?: boolean;
   /** The "Use your meetings in Claude and Codex" part; none without it. */
   assistants?: Assistants;
   /** The Team part; none without it. */
@@ -131,6 +138,9 @@ export function SettingsModal({
   // The section asked for, or the person's last pick; it shows when it is listed, else Account.
   const [picked, setPicked] = useState<SettingsSectionId | null>(section ?? null);
   const selected: SettingsSectionId = picked !== null && listed.includes(picked) ? picked : "account";
+  const [copySince, setCopySince] = useState<CopySince>("30d");
+  const copyLabelId = useId();
+  const copyName = `${copyLabelId}-since`;
   const dialogRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -213,6 +223,33 @@ export function SettingsModal({
                 <Button variant="outline" size="sm" onClick={meetingsFolder.open}>{t("shell.settings.openFolder")}</Button>
               </div>
             )}
+            {arvidCopy && (() => {
+              const line = busy ? { text: t("shell.settings.arvidCopyWait"), notice: true } : arvidCopy.result ? copyLine(arvidCopy.result, t) : null;
+              return (
+                <div className="space-y-3 border-t border-border/70 pt-4">
+                  <p className="text-sm text-muted-foreground">{t("shell.settings.arvidCopyText")}</p>
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
+                    <span id={copyLabelId}>{t("shell.settings.arvidCopyLabel")}</span>
+                    <div role="radiogroup" aria-labelledby={copyLabelId} className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                      <label className="flex items-center gap-1.5">
+                        <input type="radio" className="accent-foreground" name={copyName} checked={copySince === "30d"} disabled={arvidCopy.copying} onChange={() => setCopySince("30d")} />
+                        <span className={arvidCopy.copying ? "opacity-50" : undefined}>{t("shell.settings.arvidCopyRecent")}</span>
+                      </label>
+                      <label className="flex items-center gap-1.5">
+                        <input type="radio" className="accent-foreground" name={copyName} checked={copySince === "all"} disabled={arvidCopy.copying} onChange={() => setCopySince("all")} />
+                        <span className={arvidCopy.copying ? "opacity-50" : undefined}>{t("shell.settings.arvidCopyAll")}</span>
+                      </label>
+                    </div>
+                  </div>
+                  <div>
+                    <Button variant="outline" size="sm" disabled={arvidCopy.copying || busy === true} onClick={() => arvidCopy.run(copySince)}>
+                      {t(arvidCopy.copying ? "shell.settings.arvidCopyCopying" : "shell.settings.arvidCopyButton")}
+                    </Button>
+                  </div>
+                  <p role="status" className={`text-sm${line?.notice ? " text-amber-700" : ""}`}>{line?.text ?? ""}</p>
+                </div>
+              );
+            })()}
           </>
         );
       case "calendar":
