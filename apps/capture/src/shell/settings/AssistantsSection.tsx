@@ -1,9 +1,12 @@
 // Settings' "Use your meetings in Claude and Codex" part: pure display over props (shell rule 1:
 // no useShell(), no Tauri import). Form A (the Claude app's plugin can start this Arvid and the build names its
-// marketplace): the Claude app's four steps with the marketplace name to copy, then Codex's line. Form B (the plugin
-// cannot start this Arvid): Claude Code's line, then Codex's line. Without a marketplace name in form A: Codex only.
+// marketplace): the Claude app's five steps with the marketplace name to copy, the last but one turning on Sync
+// automatically, then Codex's line. Form B (the plugin cannot start this Arvid): Claude Code's line, then Codex's line.
+// Without a marketplace name in form A: Codex only. While the plugin on this computer is old, one quiet line under the
+// title says how to update it.
 // Each button copies its own line and says "Copied" beside itself once the clipboard took it.
 import { useEffect, useRef, useState } from "react";
+import { RefreshCwIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { PLUGIN } from "@/components/blocks/plugin-page";
 import type { Translate } from "../i18n";
@@ -65,6 +68,12 @@ export function AssistantsSection({
   return (
     <section aria-labelledby="assistants-title" className="flex flex-col gap-3 border-t border-border/70 pt-4">
       <h3 id="assistants-title" className="text-sm font-medium">{t("shell.settings.assistantsTitle")}</h3>
+      {view?.plugin_old === true && (
+        <p role="status" className="flex items-start gap-2 border-l-2 border-[#314753] pl-2.5 text-sm text-[#1F3440]">
+          <RefreshCwIcon aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 text-[#314753]" />
+          <span>{t("shell.settings.assistantsPluginOld", { plugin: PLUGIN.name })}</span>
+        </p>
+      )}
       <p className="text-sm text-muted-foreground">{t("shell.settings.assistantsText", { plugin: PLUGIN.name })}</p>
       {formA && (
         <div data-slot="cowork" className="flex flex-col gap-2">
@@ -80,6 +89,7 @@ export function AssistantsSection({
               </div>
             </li>
             <li>{t("shell.settings.assistantsCoworkStep3", { plugin: PLUGIN.name })}</li>
+            <li>{t("shell.settings.assistantsCoworkStepSync")}</li>
             <li>{t("shell.settings.assistantsCoworkStep4")}</li>
           </ol>
         </div>

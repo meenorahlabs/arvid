@@ -19,6 +19,8 @@ pub mod mcp_tools;
 pub mod note_file;
 pub mod outcomes;
 pub mod passages;
+pub mod plugin_seen;
+pub mod plugin_version;
 pub mod previews;
 pub mod protocol;
 pub mod scan;

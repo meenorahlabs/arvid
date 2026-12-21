@@ -17,6 +17,8 @@ export interface AssistantsView {
   codex: string;
   /** False when the plugin of this build already finds this Arvid's helper: then no line is offered. */
   copy_needed: boolean;
+  /** True when this build gives the plugin update notice and the plugin on this computer last started Arvid's tools at an older version: Settings shows the update line. */
+  plugin_old: boolean;
 }
 
 export interface Assistants {

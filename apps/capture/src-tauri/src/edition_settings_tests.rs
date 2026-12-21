@@ -9,14 +9,15 @@
 use std::path::Path;
 
 use crate::edition_settings::{
-    assistant_notes, copy_from_arvid, menu_bar_icon, open_in_assistant, settings_for, switch, team_meetings,
-    ASSISTANT_NOTES, COPY_FROM_ARVID, MENU_BAR_ICON, OPEN_IN_ASSISTANT, PRODUCTION, STAGING, TEAM_MEETINGS,
+    assistant_notes, copy_from_arvid, menu_bar_icon, open_in_assistant, plugin_update_notice, settings_for, switch,
+    team_meetings, ASSISTANT_NOTES, COPY_FROM_ARVID, MENU_BAR_ICON, OPEN_IN_ASSISTANT, PLUGIN_UPDATE_NOTICE, PRODUCTION,
+    STAGING, TEAM_MEETINGS,
 };
 use crate::identity::Build;
 
 const FOLDER: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../settings");
 /// Every key the settings files may hold.
-const KNOWN: [&str; 5] = ["ASSISTANT_NOTES", "OPEN_IN_ASSISTANT", "TEAM_MEETINGS", "COPY_FROM_ARVID", "MENU_BAR_ICON"];
+const KNOWN: [&str; 6] = ["ASSISTANT_NOTES", "OPEN_IN_ASSISTANT", "TEAM_MEETINGS", "COPY_FROM_ARVID", "MENU_BAR_ICON", "PLUGIN_UPDATE_NOTICE"];
 /// Lines that must be an error, never a silent on or off: the helper's own list.
 const BAD: [&str; 15] = [
     "ASSISTANT_NOTES=On\n",
@@ -152,13 +153,15 @@ fn the_helper_and_arvid_read_the_same_line_per_edition() {
         "assert_eq!(settings_for(None), PRODUCTION, \"unset is production\");",
         "assert_eq!(settings_for(Some(\"\")), PRODUCTION, \"empty is production\");",
         "assert_eq!(settings_for(Some(\"staging\")), STAGING);",
-        "assert_eq!(file(\"staging.settings\"), \"ASSISTANT_NOTES=on\\nOPEN_IN_ASSISTANT=on\\nTEAM_MEETINGS=on\\nCOPY_FROM_ARVID=on\\nMENU_BAR_ICON=on\\n\"",
-        "assert_eq!(file(\"production.settings\"), \"ASSISTANT_NOTES=on\\nOPEN_IN_ASSISTANT=on\\nTEAM_MEETINGS=on\\nCOPY_FROM_ARVID=off\\nMENU_BAR_ICON=off\\n\"",
-        "const KNOWN: [&str; 5] = [\"ASSISTANT_NOTES\", \"OPEN_IN_ASSISTANT\", \"TEAM_MEETINGS\", \"COPY_FROM_ARVID\", \"MENU_BAR_ICON\"];",
+        "assert_eq!(file(\"staging.settings\"), \"ASSISTANT_NOTES=on\\nOPEN_IN_ASSISTANT=on\\nTEAM_MEETINGS=on\\nCOPY_FROM_ARVID=on\\nMENU_BAR_ICON=on\\nPLUGIN_UPDATE_NOTICE=on\\n\"",
+        "assert_eq!(file(\"production.settings\"), \"ASSISTANT_NOTES=on\\nOPEN_IN_ASSISTANT=on\\nTEAM_MEETINGS=on\\nCOPY_FROM_ARVID=off\\nMENU_BAR_ICON=on\\nPLUGIN_UPDATE_NOTICE=on\\n\"",
+        "const KNOWN: [&str; 6] = [\"ASSISTANT_NOTES\", \"OPEN_IN_ASSISTANT\", \"TEAM_MEETINGS\", \"COPY_FROM_ARVID\", \"MENU_BAR_ICON\", \"PLUGIN_UPDATE_NOTICE\"];",
+        "assert_eq!(switch(&file(\"staging.settings\"), \"PLUGIN_UPDATE_NOTICE\"), Ok(true));",
+        "assert_eq!(switch(&file(\"production.settings\"), \"PLUGIN_UPDATE_NOTICE\"), Ok(true));",
         "assert_eq!(switch(&file(\"staging.settings\"), \"COPY_FROM_ARVID\"), Ok(true));",
         "assert_eq!(switch(&file(\"production.settings\"), \"COPY_FROM_ARVID\"), Ok(false));",
         "assert_eq!(switch(&file(\"staging.settings\"), \"MENU_BAR_ICON\"), Ok(true));",
-        "assert_eq!(switch(&file(\"production.settings\"), \"MENU_BAR_ICON\"), Ok(false));",
+        "assert_eq!(switch(&file(\"production.settings\"), \"MENU_BAR_ICON\"), Ok(true));",
     ] {
         assert!(helper.contains(pick), "the helper's settings test no longer holds: {pick}");
     }
@@ -210,19 +213,19 @@ fn the_copy_line_is_on_in_staging_and_off_in_production_and_an_error_reads_as_of
     assert_eq!(own.matches("switch(settings_for(build), COPY_FROM_ARVID) == Ok(true)").count(), 1, "an error must read as off");
 }
 
-/// The menu bar icon (Mac) and the tray icon (Windows): on in Arvid Staging, off in production Arvid, and so off in
-/// the team build (which reads production's file). Both files write the line, as their last. The rule is the same as
+/// The menu bar icon (Mac) and the tray icon (Windows): on in Arvid Staging and in production Arvid, and so in the
+/// team build (which reads production's file). Both files write the line, as their last. The rule is the same as
 /// for every line, and at run time an error reads as off, so no icon is made (`tray::refusal`).
 #[test]
-fn the_menu_bar_icon_line_is_on_in_staging_and_off_in_production_and_an_error_reads_as_off() {
+fn the_menu_bar_icon_line_is_on_in_both_files_and_an_error_reads_as_off() {
     assert_eq!(MENU_BAR_ICON, "MENU_BAR_ICON");
     assert!(menu_bar_icon(Build::Staging), "Arvid Staging shows the icon");
-    assert!(!menu_bar_icon(Build::Open), "production Arvid does not, until its line is switched on");
-    assert!(!menu_bar_icon(Build::Closed), "the team build reads production's file");
+    assert!(menu_bar_icon(Build::Open), "production Arvid shows the icon");
+    assert!(menu_bar_icon(Build::Closed), "the team build reads production's file");
     assert_eq!(switch(STAGING, MENU_BAR_ICON), Ok(true));
-    assert_eq!(switch(PRODUCTION, MENU_BAR_ICON), Ok(false));
-    assert!(PRODUCTION.ends_with("\nMENU_BAR_ICON=off\n"), "production's file writes the line, as its last");
-    assert!(STAGING.ends_with("\nMENU_BAR_ICON=on\n"), "Arvid Staging's file writes it, as its last");
+    assert_eq!(switch(PRODUCTION, MENU_BAR_ICON), Ok(true));
+    assert!(PRODUCTION.contains("\nMENU_BAR_ICON=on\n"), "production's file writes the line, it does not leave it out");
+    assert!(STAGING.contains("\nMENU_BAR_ICON=on\n"), "Arvid Staging's file writes it");
     assert_eq!(switch("MENU_BAR_ICON=on\n", MENU_BAR_ICON), Ok(true));
     assert_eq!(switch("ASSISTANT_NOTES=on\n", MENU_BAR_ICON), Ok(false), "not set is off");
     assert_eq!(switch("MENU_BAR_ICON=off\n", MENU_BAR_ICON), Ok(false));
@@ -231,6 +234,36 @@ fn the_menu_bar_icon_line_is_on_in_staging_and_off_in_production_and_an_error_re
     }
     let own = include_str!("edition_settings.rs");
     assert_eq!(own.matches("switch(settings_for(build), MENU_BAR_ICON) == Ok(true)").count(), 1, "an error must read as off");
+}
+
+/// The plugin update notice: on in Arvid Staging and in production Arvid, and so in the team build (which reads
+/// production's file). Both files write the line, as their last. With it on, the helper tells an assistant started by
+/// an older plugin to have the person update it and writes its start record, and Settings shows the same advice while
+/// that record says old; at run time an error reads as off, so neither happens.
+#[test]
+fn the_plugin_update_notice_line_is_on_in_both_files_and_an_error_reads_as_off() {
+    assert_eq!(PLUGIN_UPDATE_NOTICE, "PLUGIN_UPDATE_NOTICE");
+    assert!(plugin_update_notice(Build::Staging), "Arvid Staging gives the notice");
+    assert!(plugin_update_notice(Build::Open), "production Arvid gives the notice");
+    assert!(plugin_update_notice(Build::Closed), "the team build reads production's file");
+    assert_eq!(switch(STAGING, PLUGIN_UPDATE_NOTICE), Ok(true));
+    assert_eq!(switch(PRODUCTION, PLUGIN_UPDATE_NOTICE), Ok(true));
+    assert!(PRODUCTION.ends_with("\nPLUGIN_UPDATE_NOTICE=on\n"), "production's file writes the line, as its last");
+    assert!(STAGING.ends_with("\nPLUGIN_UPDATE_NOTICE=on\n"), "Arvid Staging's file writes it, as its last");
+    assert_eq!(switch("PLUGIN_UPDATE_NOTICE=on\n", PLUGIN_UPDATE_NOTICE), Ok(true));
+    assert_eq!(switch("ASSISTANT_NOTES=on\n", PLUGIN_UPDATE_NOTICE), Ok(false), "not set is off");
+    assert_eq!(switch("PLUGIN_UPDATE_NOTICE=off\n", PLUGIN_UPDATE_NOTICE), Ok(false));
+    for bad in [
+        "PLUGIN_UPDATE_NOTICE=On\n",
+        "PLUGIN_UPDATE_NOTICE=yes\n",
+        "PLUGIN_UPDATE_NOTICE=\n",
+        "PLUGIN_UPDATE_NOTICE=on \n",
+        "PLUGIN_UPDATE_NOTICE=on\nPLUGIN_UPDATE_NOTICE=off\n",
+    ] {
+        assert!(switch(bad, PLUGIN_UPDATE_NOTICE).is_err(), "{bad:?} must be an error, never a silent on or off");
+    }
+    let own = include_str!("edition_settings.rs");
+    assert_eq!(own.matches("switch(settings_for(build), PLUGIN_UPDATE_NOTICE) == Ok(true)").count(), 1, "an error must read as off");
 }
 
 /// `OPEN_IN_ASSISTANT` ("Open in…": a button that opens Claude, Cowork or Codex with a first message) is

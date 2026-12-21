@@ -5,11 +5,14 @@
 //! over to be copied; it runs neither program. The view also says whether a copy is needed: whether this Arvid's helper
 //! is not the program of its build's plugin. Wired from `lib.rs` as `#[cfg(test)] mod index_assistants_tests;`.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use serde_json::json;
 
-use crate::index::{assistants_get, claude_line, codex_line, copy_needed, plugin_program, quote, server_name, CopyShell, SupState, SERVER_NAME};
+use crate::index::{
+    assistants_get, claude_line, codex_line, copy_needed, plugin_old, plugin_program, quote, record_path, record_says_old, server_name,
+    CopyShell, SupState, READ_CAP, RECORD_FILE, SERVER_NAME,
+};
 use crate::index_fake::{eventually, rig, rig_at, Behaviour, INDEX, PROGRAM};
 
 const MAC_HELPER: &str = "/Applications/Arvid.app/Contents/MacOS/arvid-index";
@@ -183,8 +186,9 @@ fn the_view_gives_both_lines_for_this_arvid_s_helper_and_index_and_whether_a_cop
     assert_eq!(view.copy_needed, copy_needed(crate::identity::BUILD, PROGRAM));
     assert!(r.spawner.last().methods().is_empty(), "the view asked the helper something");
     let json = serde_json::to_value(&view).unwrap();
-    assert_eq!(json.as_object().unwrap().len(), 3, "{json}");
+    assert_eq!(json.as_object().unwrap().len(), 4, "{json}");
     assert_eq!(json["copy_needed"], json!(view.copy_needed));
+    assert_eq!(json["plugin_old"], json!(view.plugin_old));
 }
 
 #[test]
@@ -228,5 +232,128 @@ fn the_command_is_registered_once_and_arvid_runs_no_program_for_the_lines() {
     assert!(src.contains("cfg!(windows)"), "the shell follows the computer Arvid runs on");
     for word in ["std::process", "Command::new", "std::fs", "open_path", "open_url", "println!", "dbg!", "log("] {
         assert!(!src.contains(word), "index/assistants.rs holds {word}");
+    }
+}
+
+/// The helper's start record as Arvid reads it: `plugin-start.json` in the folder above the index's folder, under the
+/// name the helper writes and found by the helper's own expression, from the index path Arvid already has. The helper
+/// looks for its index where Arvid writes it, so both name the same folder.
+#[test]
+fn the_start_record_is_beside_the_index_folder_under_the_helper_s_own_name() {
+    assert_eq!(RECORD_FILE, "plugin-start.json");
+    assert_eq!(READ_CAP, 64);
+    let helper = include_str!("../../index-helper/src/plugin_seen.rs");
+    assert_eq!(helper.matches("pub const RECORD_FILE: &str = \"plugin-start.json\";").count(), 1, "the helper writes the file Arvid reads");
+    assert!(helper.contains("index.parent()?.parent()?.join(RECORD_FILE)"), "the helper's record is two folders above its index file, as Arvid's");
+    let helper_index = include_str!("../../index-helper/src/mcp.rs");
+    assert_eq!(
+        helper_index.matches(".join(app_id).join(\"index\").join(\"meetings.sqlite\")").count(),
+        2,
+        "the helper looks for its index in <app data>/index, on the Mac and on Windows"
+    );
+    assert!(
+        include_str!("index/paths.rs").contains("app_local_data.join(if debug { \"index-dev\" } else { \"index\" }).join(\"meetings.sqlite\")"),
+        "Arvid writes its index there"
+    );
+    let app = "/Users/kari/Library/Application Support/com.meenorah.arvid.open";
+    assert_eq!(record_path(Path::new(MAC_INDEX)), Some(PathBuf::from(format!("{app}/plugin-start.json"))));
+    assert_eq!(
+        record_path(Path::new(&format!("{app}/index-dev/meetings.sqlite"))),
+        Some(PathBuf::from(format!("{app}/plugin-start.json"))),
+        "a debug build's index folder is in the same app folder"
+    );
+    assert_eq!(record_path(Path::new("meetings.sqlite")), None, "no folder above the index's folder: no record");
+}
+
+/// Settings shows the update line only when the build's line is on, the build has a plugin of its own, and the
+/// helper's record says old.
+#[test]
+fn plugin_old_needs_the_line_on_a_plugin_build_and_a_record_that_says_old() {
+    use crate::identity::Build;
+    let tmp = tempfile::tempdir().unwrap();
+    let index = tmp.path().join("index").join("meetings.sqlite");
+    let at = record_path(&index).unwrap();
+    assert!(!plugin_old(Build::Staging, true, &index), "no record: not old");
+    std::fs::write(&at, br#"{"old": true}"#).unwrap();
+    assert!(plugin_old(Build::Staging, true, &index));
+    assert!(plugin_old(Build::Open, true, &index));
+    assert!(!plugin_old(Build::Staging, false, &index), "the line off");
+    assert!(!plugin_old(Build::Open, false, &index), "the line off");
+    assert!(!plugin_old(Build::Closed, true, &index), "the team build has no plugin of its own");
+    std::fs::write(&at, br#"{"old": false}"#).unwrap();
+    assert!(!plugin_old(Build::Staging, true, &index), "a record that says new");
+}
+
+#[test]
+fn only_the_exact_old_text_counts_and_more_than_64_bytes_is_never_old() {
+    let tmp = tempfile::tempdir().unwrap();
+    let at = tmp.path().join(RECORD_FILE);
+    assert!(!record_says_old(&at), "no file");
+    let says = |bytes: &[u8]| {
+        std::fs::write(&at, bytes).unwrap();
+        record_says_old(&at)
+    };
+    assert!(says(br#"{"old": true}"#));
+    assert!(says(b"  {\"old\": true}\n"), "white space around it is trimmed");
+    let others: [&[u8]; 8] = [
+        br#"{"old": false}"#,
+        br#"{"old":true}"#,
+        br#"{"old": true, "version": "1.4.1"}"#,
+        br#"{"OLD": true}"#,
+        b"true",
+        b"",
+        b"{\"old\": true}\0",
+        b"\xff\xfe",
+    ];
+    for other in others {
+        assert!(!says(other), "{:?}", String::from_utf8_lossy(other));
+    }
+    let padded = |n: usize| {
+        let mut v = vec![b' '; n - 13];
+        v.extend_from_slice(br#"{"old": true}"#);
+        v
+    };
+    assert_eq!(padded(64).len(), 64);
+    assert!(says(&padded(64)), "64 bytes are read");
+    assert!(!says(&padded(65)), "65 bytes are more than Arvid reads: never old");
+    assert!(!says(&vec![b' '; 1 << 20]), "a large file is never read whole");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_link_or_a_folder_at_the_record_s_place_reads_as_not_old() {
+    let tmp = tempfile::tempdir().unwrap();
+    let real = tmp.path().join("elsewhere.json");
+    std::fs::write(&real, br#"{"old": true}"#).unwrap();
+    assert!(record_says_old(&real), "the file itself says old");
+    let at = tmp.path().join(RECORD_FILE);
+    std::os::unix::fs::symlink(&real, &at).unwrap();
+    assert!(!record_says_old(&at), "a link is never followed");
+    std::fs::remove_file(&at).unwrap();
+    std::fs::create_dir(&at).unwrap();
+    assert!(!record_says_old(&at), "a folder");
+}
+
+#[test]
+fn the_view_says_whether_the_plugin_is_old_from_this_build_s_line_and_record() {
+    let tmp = tempfile::tempdir().unwrap();
+    let index = tmp.path().join("index").join("meetings.sqlite");
+    std::fs::write(record_path(&index).unwrap(), br#"{"old": true}"#).unwrap();
+    let r = rig_at(Some(Behaviour::default()), index.clone());
+    r.sup.start();
+    eventually("the helper runs", || r.sup.state() == SupState::Running);
+    let view = assistants_get(Some(&r.sup), "main", CopyShell::Posix).unwrap();
+    let want = plugin_old(crate::identity::BUILD, crate::edition_settings::plugin_update_notice(crate::identity::BUILD), &index);
+    assert_eq!(view.plugin_old, want);
+    assert_eq!(serde_json::to_value(&view).unwrap()["plugin_old"], json!(want));
+    let src = include_str!("index/assistants.rs");
+    assert_eq!(
+        src.matches("plugin_old(crate::identity::BUILD, crate::edition_settings::plugin_update_notice(crate::identity::BUILD), &index)").count(),
+        1,
+        "the view asks the build's own line and the record beside this Arvid's index"
+    );
+    let reader = include_str!("index/plugin_start.rs");
+    for word in ["std::process", "Command::new", "println!", "eprintln!", "log(", ".write(", "fs::write", "create_dir", "remove_file"] {
+        assert!(!reader.contains(word), "index/plugin_start.rs holds {word}: Arvid only reads the record");
     }
 }

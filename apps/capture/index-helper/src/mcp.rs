@@ -10,8 +10,9 @@ use serde_json::{json, Map, Value};
 
 use crate::mcp_team::team_mode;
 use crate::mcp_tools::{call, instructions_for, is_tool, tools_for, Ctx, Outcome};
+use crate::plugin_version::{plugin_name, plugin_start, update_text, VERSION_VAR};
 use crate::protocol::{parse, read_line, ErrorCode, Line, Parsed};
-use crate::settings::{settings_for, switch, ASSISTANT_NOTES, TEAM_MEETINGS};
+use crate::settings::{settings_for, switch, ASSISTANT_NOTES, PLUGIN_UPDATE_NOTICE, TEAM_MEETINGS};
 
 /// The app id for an edition value: unset or empty is open Arvid, `staging` is Arvid Staging, any other value stops the
 /// build (this runs at compile time for `APP_ID`). A byte compare, as `identity.rs::same`: `==` on `str` is not `const`.
@@ -56,6 +57,12 @@ pub fn assistant_notes() -> bool {
 /// Whether the door has team meetings: this edition's `TEAM_MEETINGS` line. An error in the file reads as off.
 pub fn team_meetings() -> bool {
     switch(SETTINGS, TEAM_MEETINGS) == Ok(true)
+}
+
+/// Whether the door tells an assistant started by an older plugin to have the person update it, and writes its start
+/// record: this edition's `PLUGIN_UPDATE_NOTICE` line. An error in the file reads as off.
+pub fn plugin_update_notice() -> bool {
+    switch(SETTINGS, PLUGIN_UPDATE_NOTICE) == Ok(true)
 }
 
 /// `private` where the build's team line is on, since the list and the instructions then follow this computer's
@@ -160,7 +167,14 @@ pub fn tool_line(name: &str, out: &Outcome, ms: u128) -> String {
 }
 
 /// The result of one request, without the keys the modern era adds around it.
-fn answer(method: &str, params: &Value, modern: bool, index: Option<&Path>, client: Option<&str>) -> Result<Map<String, Value>, Failure> {
+fn answer(
+    method: &str,
+    params: &Value,
+    modern: bool,
+    index: Option<&Path>,
+    client: Option<&str>,
+    plugin_update: &mut Option<String>,
+) -> Result<Map<String, Value>, Failure> {
     let mut r = Map::new();
     match method {
         "initialize" if !modern => {
@@ -195,7 +209,12 @@ fn answer(method: &str, params: &Value, modern: bool, index: Option<&Path>, clie
                 Some(_) => return Err(ErrorCode::InvalidParams.into()),
             };
             let started = Instant::now();
-            let out = call(name, &args, index, &Ctx::new(assistant_notes(), client, now_ms()));
+            let carries = matches!(name, "list_meetings" | "search_meetings" | "get_meeting");
+            let ctx = Ctx { plugin_update: plugin_update.as_deref().filter(|_| carries), ..Ctx::new(assistant_notes(), client, now_ms()) };
+            let out = call(name, &args, index, &ctx);
+            if carries && out.word == "ok" {
+                *plugin_update = None;
+            }
             log(&tool_line(name, &out, started.elapsed().as_millis()));
             r.extend(out.result.as_object().cloned().unwrap_or_default());
         }
@@ -205,10 +224,18 @@ fn answer(method: &str, params: &Value, modern: bool, index: Option<&Path>, clie
 }
 
 /// One request's answer line, and the era line the first time an era serves a request.
-fn handle(id: Value, method: &str, params: &Value, index: Option<&Path>, logged: &mut Logged, kept: &mut Option<String>) -> Value {
+fn handle(
+    id: Value,
+    method: &str,
+    params: &Value,
+    index: Option<&Path>,
+    logged: &mut Logged,
+    kept: &mut Option<String>,
+    plugin_update: &mut Option<String>,
+) -> Value {
     let served = era(params).and_then(|modern| {
         let client = client_name(method, params, modern, kept);
-        let mut r = answer(method, params, modern, index, client.as_deref())?;
+        let mut r = answer(method, params, modern, index, client.as_deref(), plugin_update)?;
         let (seen, version) = if modern {
             (&mut logged.modern, MODERN)
         } else {
@@ -241,7 +268,11 @@ fn failure(id: Value, Failure(code, word, data): Failure) -> Value {
 /// Runs until stdin closes; the exit code. `index` is `--index`, else the default index, decided once here. One
 /// thread: each answer is one line, written and flushed before the next request is read.
 pub fn run(index: Option<PathBuf>) -> i32 {
+    let started = plugin_start(index.is_some(), plugin_update_notice(), &|| std::env::var_os(VERSION_VAR));
+    let mut plugin_update = (started == Some(true)).then(|| update_text(plugin_name(EDITION)));
     let index = index.or_else(|| default_index(APP_ID, &|k| std::env::var_os(k)));
+    #[cfg(target_os = "macos")]
+    let mut record = started.zip(index.as_deref()).and_then(|(old, i)| crate::plugin_seen::record_path(i).map(|p| (p, old)));
     let mut input = io::stdin().lock();
     let mut logged = Logged::default();
     let mut kept = None;
@@ -250,7 +281,17 @@ pub fn run(index: Option<PathBuf>) -> i32 {
             Ok(Line::Text(bytes)) => match parse(&bytes) {
                 Parsed::Ignore => None,
                 Parsed::Bad(id, code) => Some(failure(id, code.into())),
-                Parsed::Call(id, method, params) => Some(handle(id, &method, &params, index.as_deref(), &mut logged, &mut kept)),
+                Parsed::Call(id, method, params) => {
+                    #[cfg(target_os = "macos")]
+                    if matches!(method.as_str(), "initialize" | "server/discover" | "tools/call") {
+                        if let Some((path, old)) = record.take() {
+                            if crate::plugin_seen::write(&path, old).is_err() {
+                                log("plugin_start=not_written");
+                            }
+                        }
+                    }
+                    Some(handle(id, &method, &params, index.as_deref(), &mut logged, &mut kept, &mut plugin_update))
+                }
             },
             Ok(Line::TooLong) => Some(failure(Value::Null, Failure(ErrorCode::InvalidRequest.code(), ErrorCode::RequestTooLarge.message(), None))),
             Ok(Line::Eof) | Err(_) => return 0,

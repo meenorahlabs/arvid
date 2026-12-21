@@ -125,6 +125,8 @@ Ignore the `.thumbnails` folder: it holds smaller copies of the pictures that Ar
 - `index_older` means Arvid's index is from an older Arvid: open Arvid once so it updates the index. `index_newer` means
   Arvid was updated after this app started Arvid's tools: ask the person to quit the app completely (not just this
   chat) and open it again.
+- An answer that carries `plugin_update` means this plugin is out of date. Answer the question first, then tell the
+  person once, in their language, how to update it, as the field says. Do not say it again in this chat.
 - When no Arvid tool answers, the meetings are in `~/Documents/Arvid/events/` on a Mac, and in the Documents folder under
   `Arvid\events\` on Windows. If the folder is not there, ask the person where it is.
 

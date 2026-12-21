@@ -14,6 +14,7 @@ pub(crate) const OPEN_IN_ASSISTANT: &str = "OPEN_IN_ASSISTANT";
 pub(crate) const TEAM_MEETINGS: &str = "TEAM_MEETINGS";
 pub(crate) const COPY_FROM_ARVID: &str = "COPY_FROM_ARVID";
 pub(crate) const MENU_BAR_ICON: &str = "MENU_BAR_ICON";
+pub(crate) const PLUGIN_UPDATE_NOTICE: &str = "PLUGIN_UPDATE_NOTICE";
 
 /// The settings text the build reads.
 pub(crate) fn settings_for(build: identity::Build) -> &'static str {
@@ -82,4 +83,10 @@ pub(crate) fn copy_from_arvid(build: identity::Build) -> bool {
 /// never as on.
 pub(crate) fn menu_bar_icon(build: identity::Build) -> bool {
     switch(settings_for(build), MENU_BAR_ICON) == Ok(true)
+}
+
+/// Whether Settings may show the plugin update line (the helper's start record says old). An error in the file reads
+/// as off, never as on.
+pub(crate) fn plugin_update_notice(build: identity::Build) -> bool {
+    switch(settings_for(build), PLUGIN_UPDATE_NOTICE) == Ok(true)
 }

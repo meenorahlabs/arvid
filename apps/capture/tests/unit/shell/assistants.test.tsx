@@ -61,8 +61,11 @@ const MAC_CODEX =
   "codex mcp add arvid-meetings -- /Applications/Arvid.app/Contents/MacOS/arvid-index mcp --index '/Users/kari/Library/Application Support/com.meenorah.arvid.open/index/meetings.sqlite'";
 const WIN_CLAUDE = String.raw`claude mcp add --scope user arvid-meetings '--' 'C:\Users\Kari Nordmann\AppData\Local\Arvid\arvid-index.exe' mcp --index 'C:\Users\Kari Nordmann\AppData\Local\com.meenorah.arvid.open\index\meetings.sqlite'`;
 const WIN_CODEX = String.raw`codex mcp add arvid-meetings '--' 'C:\Users\Kari Nordmann\AppData\Local\Arvid\arvid-index.exe' mcp --index 'C:\Users\Kari Nordmann\AppData\Local\com.meenorah.arvid.open\index\meetings.sqlite'`;
-const MAC: AssistantsView = { claude: MAC_CLAUDE, codex: MAC_CODEX, copy_needed: false };
-const WINDOWS: AssistantsView = { claude: WIN_CLAUDE, codex: WIN_CODEX, copy_needed: true };
+const MAC: AssistantsView = { claude: MAC_CLAUDE, codex: MAC_CODEX, copy_needed: false, plugin_old: false };
+const WINDOWS: AssistantsView = { claude: WIN_CLAUDE, codex: WIN_CODEX, copy_needed: true, plugin_old: false };
+/** The same, when the plugin on this computer last started Arvid's tools at an older version. */
+const MAC_OLD: AssistantsView = { ...MAC, plugin_old: true };
+const WINDOWS_OLD: AssistantsView = { ...WINDOWS, plugin_old: true };
 
 const TITLE = "Use your meetings in Claude and Codex";
 const SENTENCE = "Add the Arvid plugin to search and read your meetings there. What they read is sent to Anthropic or OpenAI.";
@@ -96,7 +99,7 @@ describe("the part's forms", () => {
     expect(screen.queryByRole("status")).toBeNull();
   });
 
-  it("form A on a Mac with Arvid in Applications: the Claude app's four steps with the marketplace line, then Codex with this computer's line, then The full guide", () => {
+  it("form A on a Mac with Arvid in Applications: the Claude app's five steps with the marketplace line and Sync automatically, then Codex with this computer's line, then The full guide", () => {
     const { container } = section(MAC);
     expect(heads(container)).toEqual(["In the Claude app (Cowork)", "In Codex"]);
     const cowork = container.querySelector<HTMLElement>('[data-slot="cowork"]');
@@ -106,13 +109,16 @@ describe("the part's forms", () => {
     const ol = cowork!.querySelector("ol");
     expect(ol).not.toBeNull();
     const items = [...ol!.children] as HTMLElement[];
-    expect(items.map((li) => li.tagName)).toEqual(["LI", "LI", "LI", "LI"]);
+    expect(items.map((li) => li.tagName)).toEqual(["LI", "LI", "LI", "LI", "LI"]);
     expect(items[0].textContent).toBe("Open Customize › Plugins and choose Add marketplace.");
     expect(within(items[1]).getByText("Paste this:")).not.toBeNull();
     expect(items[1].querySelector("code")?.textContent).toBe("example/arvid-plugin");
     expect(within(items[1]).getByRole("button").textContent).toBe("Copy");
     expect(items[2].textContent).toBe("Install the plugin called Arvid. If Claude asks you to confirm, say yes.");
-    expect(items[3].textContent).toBe("Start a new Cowork task on this computer and ask about your meetings.");
+    expect(items[3].textContent, "while the person is still in Customize › Plugins").toBe(
+      "In Customize › Plugins, turn on Sync automatically for this marketplace, so updates to the plugin come by themselves.",
+    );
+    expect(items[4].textContent, "the new task stays last").toBe("Start a new Cowork task on this computer and ask about your meetings.");
     expect(within(codex!).getByText("Run this line in a terminal:")).not.toBeNull();
     expect(codex!.querySelector("code")?.textContent).toBe(MAC_CODEX);
     expect(within(codex!).getByText("If Codex is open, start it again.")).not.toBeNull();
@@ -137,11 +143,12 @@ describe("the part's forms", () => {
     expect(screen.getByText("Legg til Arvid Staging-tillegget for å søke i og lese møtene dine der. Det de leser, sendes til Anthropic eller OpenAI.")).not.toBeNull();
     expect(heads(container)).toEqual(["I Claude-appen (Cowork)", "I Codex"]);
     const items = [...container.querySelector('[data-slot="cowork"] ol')!.children] as HTMLElement[];
-    expect(items).toHaveLength(4);
+    expect(items).toHaveLength(5);
     expect(items[0].textContent).toBe("Åpne Customize › Plugins, og velg Add marketplace.");
     expect(within(items[1]).getByText("Lim inn dette:")).not.toBeNull();
     expect(items[2].textContent).toBe("Installer tillegget som heter Arvid Staging. Hvis Claude ber deg bekrefte, svarer du ja.");
-    expect(items[3].textContent).toBe("Start en ny Cowork-oppgave på denne datamaskinen, og spør om møtene dine.");
+    expect(items[3].textContent).toBe("Slå på Sync automatically for denne markedsplassen i Customize › Plugins, så oppdateres tillegget av seg selv.");
+    expect(items[4].textContent).toBe("Start en ny Cowork-oppgave på denne datamaskinen, og spør om møtene dine.");
     expect(screen.getByText("Kjør denne linjen i en terminal:")).not.toBeNull();
     expect(screen.getByText("Hvis Codex er åpen, start den på nytt.")).not.toBeNull();
     expect(lines(container)).toEqual(["example/arvid-plugin-staging", MAC_CODEX]);
@@ -387,7 +394,7 @@ describe("in Settings", () => {
   });
 });
 
-const KEYS = ["Title", "Text", "Help", "CopyClaude", "CopyCodex", "Copied", "Cowork", "CoworkStep1", "CoworkStep2", "CoworkStep3", "CoworkStep4", "ClaudeCode", "Codex", "RunLine", "RestartClaudeCode", "RestartCodex", "Copy"] as const;
+const KEYS = ["Title", "Text", "PluginOld", "Help", "CopyClaude", "CopyCodex", "Copied", "Cowork", "CoworkStep1", "CoworkStep2", "CoworkStep3", "CoworkStepSync", "CoworkStep4", "ClaudeCode", "Codex", "RunLine", "RestartClaudeCode", "RestartCodex", "Copy"] as const;
 const word = (table: Record<string, string>, k: string) => table[`shell.settings.assistants${k}`];
 
 describe("the words", () => {
@@ -403,7 +410,15 @@ describe("the words", () => {
       CoworkStep1: ["Open Customize › Plugins and choose Add marketplace.", "Åpne Customize › Plugins, og velg Add marketplace."],
       CoworkStep2: ["Paste this:", "Lim inn dette:"],
       CoworkStep3: ["Install the plugin called {plugin}. If Claude asks you to confirm, say yes.", "Installer tillegget som heter {plugin}. Hvis Claude ber deg bekrefte, svarer du ja."],
+      CoworkStepSync: [
+        "In Customize › Plugins, turn on Sync automatically for this marketplace, so updates to the plugin come by themselves.",
+        "Slå på Sync automatically for denne markedsplassen i Customize › Plugins, så oppdateres tillegget av seg selv.",
+      ],
       CoworkStep4: ["Start a new Cowork task on this computer and ask about your meetings.", "Start en ny Cowork-oppgave på denne datamaskinen, og spør om møtene dine."],
+      PluginOld: [
+        "Update the {plugin} plugin. In the Claude app, open Customize › Plugins and choose Check for updates, then start a new Cowork task.",
+        "Oppdater {plugin}-tillegget. Åpne Customize › Plugins i Claude-appen, velg Check for updates, og start en ny Cowork-oppgave.",
+      ],
       ClaudeCode: ["In Claude Code", "I Claude Code"],
       Codex: ["In Codex", "I Codex"],
       RunLine: ["Run this line in a terminal:", "Kjør denne linjen i en terminal:"],
@@ -414,9 +429,13 @@ describe("the words", () => {
     for (const k of KEYS) expect([word(en, k), word(nb, k)], k).toEqual(want[k]);
   });
 
-  it("our own sentences never say marketplace; the Claude app's menu names stay in English in both languages", () => {
+  it("our own sentences say marketplace only where they point at the Claude app's own marketplace; the Claude app's menu names stay in English in both languages", () => {
     for (const table of [en, nb] as Record<string, string>[]) {
-      for (const k of KEYS.filter((x) => x !== "CoworkStep1")) {
+      expect(word(table, "CoworkStepSync")).toMatch(/Customize › Plugins/);
+      expect(word(table, "CoworkStepSync")).toContain("Sync automatically");
+      expect(word(table, "PluginOld")).toContain("Customize › Plugins");
+      expect(word(table, "PluginOld")).toContain("Check for updates");
+      for (const k of KEYS.filter((x) => x !== "CoworkStep1" && x !== "CoworkStepSync")) {
         expect(typeof word(table, k), k).toBe("string");
         expect(word(table, k), k).not.toMatch(/marketplace|markedsplass/i);
       }
@@ -436,5 +455,62 @@ describe("the words", () => {
       expect(word(nb, k), k).toBeTruthy();
       expect(word(nb, k), k).not.toBe(word(en, k));
     }
+  });
+});
+
+describe("the update line", () => {
+  const LINE_EN = "Update the Arvid plugin. In the Claude app, open Customize › Plugins and choose Check for updates, then start a new Cowork task.";
+  const LINE_NB = "Oppdater Arvid Staging-tillegget. Åpne Customize › Plugins i Claude-appen, velg Check for updates, og start en ny Cowork-oppgave.";
+
+  it("while the plugin is old: one quiet line first under the title, before the text, in both forms", () => {
+    for (const v of [MAC_OLD, WINDOWS_OLD]) {
+      section(v);
+      const what = v.copy_needed ? "form B" : "form A";
+      const title = screen.getByRole("heading", { name: TITLE });
+      const line = screen.getByText(LINE_EN).closest("p");
+      expect(line, `${what}: a paragraph holds the words`).not.toBeNull();
+      expect(line!.getAttribute("role"), `${what}: it appears without the person doing anything`).toBe("status");
+      expect(title.nextElementSibling, `${what}: the first thing under the part's title`).toBe(line);
+      expect(after(line!, screen.getByText(SENTENCE)), `${what}: before the text`).toBe(true);
+      expect(line!.className.split(/\s+/), what).toEqual(expect.arrayContaining(["text-sm", "border-l-2", "border-[#314753]", "text-[#1F3440]"]));
+      expect(line!.className, `${what}: no box and no warning colour`).not.toMatch(/\bbg-|amber|red-|yellow|orange|destructive|rounded|shadow/);
+      const mark = line!.querySelector("svg");
+      expect(mark?.getAttribute("aria-hidden"), `${what}: a small mark, not read aloud`).toBe("true");
+      expect(line!.querySelectorAll("button, a"), `${what}: nothing to press on the line`).toHaveLength(0);
+      cleanup();
+    }
+  });
+
+  it("in Norwegian, with Arvid Staging's name, word for word", () => {
+    as(STAGING);
+    section(MAC_OLD, "nb");
+    const line = screen.getByText(LINE_NB).closest("p");
+    expect(line?.getAttribute("role")).toBe("status");
+    expect(screen.getByRole("heading", { name: "Bruk møtene dine i Claude og Codex" }).nextElementSibling).toBe(line);
+  });
+
+  it("no line while the plugin is new enough, or while Arvid has not answered", () => {
+    for (const v of [MAC, WINDOWS, null]) {
+      const { container } = section(v);
+      const what = JSON.stringify(v);
+      expect(container.textContent, what).not.toMatch(/Check for updates|Update the/);
+      expect(container.querySelector("p[role='status']"), what).toBeNull();
+      cleanup();
+    }
+  });
+
+  it("the line and the new step hold no number and no technical word, in either language", () => {
+    for (const table of [en, nb] as Record<string, string>[]) {
+      for (const k of ["PluginOld", "CoworkStepSync"]) {
+        expect(word(table, k), k).not.toMatch(/\d|server|MCP|\benv\b|helper|version|plugin_update|ARVID_|stdio/i);
+      }
+    }
+  });
+
+  it("useAssistants hands over Rust's plugin_old as it came", async () => {
+    fakes.invoke.mockResolvedValue(MAC_OLD);
+    const { result } = renderHook(() => useAssistants(true));
+    await waitFor(() => expect(result.current.view).toEqual(MAC_OLD));
+    expect(result.current.view?.plugin_old).toBe(true);
   });
 });

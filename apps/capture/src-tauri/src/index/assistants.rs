@@ -11,6 +11,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Manager};
 
 use super::commands::WRONG_WINDOW;
+use super::plugin_start::plugin_old;
 use super::{IndexError, IndexState, Supervisor, INTERNAL, RESTARTING, UNAVAILABLE};
 
 /// The server's name in both tools, the plugin's `.mcp.json` key of this build's plugin: Arvid Staging has its own, so
@@ -105,6 +106,7 @@ pub struct AssistantsView {
     pub claude: String,
     pub codex: String,
     pub copy_needed: bool,
+    pub plugin_old: bool,
 }
 
 fn path_text(p: &Path) -> String {
@@ -124,11 +126,13 @@ pub(crate) fn assistants_get(
     if program.as_os_str().is_empty() || index.as_os_str().is_empty() {
         return Err(IndexError::new(UNAVAILABLE, "unavailable"));
     }
+    let old = plugin_old(crate::identity::BUILD, crate::edition_settings::plugin_update_notice(crate::identity::BUILD), &index);
     let (program, index) = (path_text(&program), path_text(&index));
     Ok(AssistantsView {
         claude: claude_line(&program, &index, shell),
         codex: codex_line(&program, &index, shell),
         copy_needed: copy_needed(crate::identity::BUILD, &program),
+        plugin_old: old,
     })
 }
 

@@ -1,7 +1,7 @@
 {
   "name": "arvid",
   "displayName": "Arvid",
-  "version": "1.4.1",
+  "version": "1.5.0",
   "description": "Search and read your Arvid meetings on this computer, and save short notes in them. Works in Cowork tasks that run on your computer; tasks that run in the cloud are not promised to reach Arvid.",
   "author": {
     "name": "Arvid"

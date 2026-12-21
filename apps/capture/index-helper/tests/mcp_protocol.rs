@@ -437,7 +437,7 @@ fn tools_md_names_every_tool_input_and_field() {
         "TOOLS.md says when the note tools are listed"
     );
     assert!(
-        flat.contains("changes nothing, except that `add_assistant_note` adds a note to one file, `assistant-notes.txt`, in one meeting folder"),
+        flat.contains("changes nothing, except that `add_assistant_note` adds a note to one file, `assistant-notes.txt`, in one meeting folder, and that a door a plugin started writes its start record, `plugin-start.json`, beside the index's folder"),
         "TOOLS.md says what the door writes"
     );
     assert!(md.contains("/Applications/Arvid.app/Contents/MacOS/arvid-index"), "TOOLS.md names the program the plugin starts");

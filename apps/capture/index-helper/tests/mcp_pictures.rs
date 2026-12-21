@@ -673,8 +673,9 @@ fn the_door_only_reads() {
 fn the_one_append_is_alone_in_note_file_rs() {
     // The door's one write is `note_file::append`: one append-mode open and one `write` call, so an entry is never
     // two appends another writer could come between. No other source file gains a writing call: the writers are the
-    // index's, its log's, `check`'s and `.thumbnails`', and this one. The tool call reaches it only through its
-    // context (`Ctx::new`), so a test can hand in a recording appender (`mcp_notes.rs`).
+    // index's, its log's, `check`'s and `.thumbnails`', this one, and the door's start record (`plugin_seen.rs`, one
+    // write of one of two constant texts, held by `mcp_plugin_start.rs`). The tool call reaches the append only through
+    // its context (`Ctx::new`), so a test can hand in a recording appender (`mcp_notes.rs`).
     let src = concat!(env!("CARGO_MANIFEST_DIR"), "/src");
     let writing = [
         "OpenOptions", "File::create", "File::options", "fs::write", "create_dir", "rename(", "remove_file", "remove_dir",
@@ -698,7 +699,7 @@ fn the_one_append_is_alone_in_note_file_rs() {
         }
     }
     writers.sort();
-    assert_eq!(writers, ["check.rs", "index_log.rs", "note_file.rs", "previews.rs", "store.rs"], "the files that write");
+    assert_eq!(writers, ["check.rs", "index_log.rs", "note_file.rs", "plugin_seen.rs", "previews.rs", "store.rs"], "the files that write");
     assert_eq!(callers, ["mcp_tools.rs"], "only the tool call's context names the append (Ctx::new)");
     let note = fs::read_to_string(format!("{src}/note_file.rs")).unwrap();
     assert_eq!(note.matches("OpenOptions::new(").count(), 1, "one open");

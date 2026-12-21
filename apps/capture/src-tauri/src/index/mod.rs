@@ -13,6 +13,7 @@ mod child;
 mod commands;
 mod fresh;
 mod paths;
+mod plugin_start;
 // `CREATE_NO_WINDOW` is read by the Windows spawn only and the tests pin it everywhere.
 #[allow(dead_code)]
 mod process;
@@ -47,6 +48,8 @@ pub use settings::*;
 pub(crate) use child::{Child, Clock, Spawner, SystemClock};
 #[allow(unused_imports)]
 pub(crate) use paths::{events_dir, helper_file, helper_path, index_file, logs_dir, prepare_index_dir, HELPER_NAME, TRIPLE};
+#[allow(unused_imports)]
+pub(crate) use plugin_start::{plugin_old, record_path, record_says_old, READ_CAP, RECORD_FILE};
 #[allow(unused_imports)]
 pub(crate) use process::{ProcessSpawner, CREATE_NO_WINDOW};
 pub(crate) use supervisor::Supervisor;

@@ -8,7 +8,8 @@ with the person's own rights, reads only Arvid's meeting index, the picture file
 running meeting's own notes and, in team mode (below), the file `.fetched.json` of the team's meetings, asks the
 running Arvid of the same edition for a colleague's picture over a local connection that only this person's Arvid
 answers, opens no network connection, and changes nothing, except that `add_assistant_note` adds a note to one file,
-`assistant-notes.txt`, in one meeting folder. The
+`assistant-notes.txt`, in one meeting folder, and that a door a plugin started writes its start record,
+`plugin-start.json`, beside the index's folder (below). The
 two note tools, `get_running_meeting` and `add_assistant_note`, are listed only by an Arvid whose `ASSISTANT_NOTES` is
 on (a line of its edition's settings file, read when it is built); any other Arvid answers their names as unknown
 tools. It speaks
@@ -29,6 +30,10 @@ Every meeting in every answer carries its local date and time as `YYYY-MM-DD HH:
 `add_assistant_note` is read only, and none sends more than 20,000 bytes of text per answer: lists and pictures are cut at a whole item and lines at a whole line, so a single meeting, picture or line that is alone longer than 20,000 bytes comes whole.
 
 `list_meetings`, `search_meetings` and `get_meeting` also carry `unreadable_meetings`: how many meeting folders Arvid couldn't read the last time it looked. Those meetings are missing from the answers, or are there as Arvid last read them. Arvid's Meetings screen names them and says why.
+
+`list_meetings`, `search_meetings` and `get_meeting` may also carry `plugin_update`, in the first answer of a run only. A plugin hands the door its own version as the environment value `ARVID_PLUGIN_VERSION` (three numbers, `N.N.N`). A door started without `--index`, in an Arvid whose `PLUGIN_UPDATE_NOTICE` is on (a line of its edition's settings file, read when it is built), reads it once at start; when there is none, or it is older than the version this Arvid wants, the first of those answers that is not an error carries `plugin_update`: one sentence, in English, telling the assistant to have the person update the plugin, once, as one line in bold before its answer. No later answer of that run carries it, and an error answer does not use it up. The value itself is never logged or sent back.
+
+On a Mac, such a door also writes its start record, `plugin-start.json`, in the folder above the index's folder (Arvid's app data folder; never the index folder or a meeting folder): exactly `{"old": true}` or `{"old": false}`, written whole once, at the run's first `initialize`, `server/discover` or tool call. It makes no folder, never follows or replaces a link or anything that is not a plain file there, and a write that fails changes no answer; the log then says `plugin_start=not_written`. Arvid's Settings reads the record to show the same advice.
 
 A meeting folder's `assistant-notes.txt` holds the notes an assistant saved in that meeting at the person's request.
 Its source is `assistant`, in `get_meeting`'s files, in `read_meeting` and in every hit, and each note is one hit.
@@ -55,7 +60,7 @@ A transcript may start with a header line holding the name the meeting had when 
 
 Inputs: `from`, `to`, `person`, `kind`, `whose`, `has_photos`, `has_screenshots`, `order`, `limit`, `cursor`
 
-Answer fields: `index_updated`, `events_folder`, `unreadable_meetings`, `total`, `meetings`, `next_cursor`, `cut`, `meeting_id`, `title`, `date`, `length_min`, `topic`, `kind`, `people`, `photos`, `screenshots`, `recorded_by`, `team_fetched_at`
+Answer fields: `index_updated`, `events_folder`, `unreadable_meetings`, `total`, `meetings`, `next_cursor`, `cut`, `meeting_id`, `title`, `date`, `length_min`, `topic`, `kind`, `people`, `photos`, `screenshots`, `recorded_by`, `team_fetched_at`, `plugin_update`
 
 ## `search_meetings`
 
@@ -68,7 +73,7 @@ characters; `get_meeting` has the whole topic.
 
 Inputs: `query`, `from`, `to`, `person`, `kind`, `whose`, `order`, `limit`
 
-Answer fields: `index_updated`, `events_folder`, `unreadable_meetings`, `meetings`, `meeting_id`, `title`, `topic`, `date`, `length_min`, `people`, `hits`, `source`, `file`, `lines`, `at`, `speaker`, `text`, `more_hits`, `close_spellings`, `hit`, `meetings_with_hits`, `dropped_words`, `cut`, `recorded_by`, `team_fetched_at`
+Answer fields: `index_updated`, `events_folder`, `unreadable_meetings`, `meetings`, `meeting_id`, `title`, `topic`, `date`, `length_min`, `people`, `hits`, `source`, `file`, `lines`, `at`, `speaker`, `text`, `more_hits`, `close_spellings`, `hit`, `meetings_with_hits`, `dropped_words`, `cut`, `recorded_by`, `team_fetched_at`, `plugin_update`
 
 ## `get_meeting`
 
@@ -76,7 +81,7 @@ Gets one meeting: its details, the files `read_meeting` can read, its pictures a
 
 Inputs: `meeting_id`
 
-Answer fields: `index_updated`, `unreadable_meetings`, `meeting_id`, `title`, `date`, `length_min`, `ended`, `kind`, `topic`, `references`, `people`, `name`, `role`, `folder`, `files`, `source`, `lang`, `pictures`, `file`, `description`, `bytes`, `photos`, `screenshots`, `summaries`, `text`, `summaries_cut`, `cut`, `recorded_by`, `team_fetched_at`
+Answer fields: `index_updated`, `unreadable_meetings`, `meeting_id`, `title`, `date`, `length_min`, `ended`, `kind`, `topic`, `references`, `people`, `name`, `role`, `folder`, `files`, `source`, `lang`, `pictures`, `file`, `description`, `bytes`, `photos`, `screenshots`, `summaries`, `text`, `summaries_cut`, `cut`, `recorded_by`, `team_fetched_at`, `plugin_update`
 
 ## `read_meeting`
 

@@ -11,7 +11,9 @@ The plugin starts `/Applications/Arvid.app/Contents/MacOS/arvid-index` with the 
 your own rights, reads only Arvid's meeting index, the picture files of your own meetings and, where team meetings are
 on, when Arvid last fetched the team's meetings; where assistant notes are on, it also reads the running meeting's own
 notes and adds notes to one file of a meeting when you ask, and it changes nothing else. For a colleague's picture it
-asks Arvid, which must be open, and it opens no network connection. It needs Arvid in Applications on a Mac.
+asks Arvid, which must be open, and it opens no network connection. It needs Arvid in Applications on a Mac. Where
+Arvid asks for it, it also writes one small file of its own beside Arvid's index, `plugin-start.json`, which says
+whether this plugin is up to date.
 
 Claude and Codex send what they read to Anthropic or OpenAI, as with any file you show them, and keep it in their own
 history. Arvid itself sends nothing.
@@ -29,6 +31,11 @@ For a company:
 - Claude Code: put the marketplace in the managed settings.
 - Cowork: add the plugin to the organization's plugins as the ZIP from arvid.help/plugin.
 - Codex: add the marketplace in the managed configuration.
+
+To keep the plugin up to date in the Claude app, open Customize › Plugins and turn on Sync automatically for this
+marketplace, so updates to the plugin come by themselves. Without it, choose Check for updates there now and then,
+then start a new task. The plugin tells Arvid its version when it starts Arvid's search; when your Arvid wants a newer
+plugin, it may say so in its Settings, and the assistant may tell you once.
 
 ## Windows, or Arvid somewhere else
 

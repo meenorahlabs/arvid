@@ -127,13 +127,16 @@ fn summaries(conn: &Connection, id: &str, files: &[Value]) -> rusqlite::Result<(
 
 /// One meeting by id. `root` is the team folder in team mode: the answer then says who recorded the meeting and when the
 /// team's meetings were last fetched, and outside it a colleague's id is no meeting.
-pub fn get_meeting(conn: &Connection, id: &str, root: Option<&Path>) -> Answer {
+pub fn get_meeting(conn: &Connection, id: &str, root: Option<&Path>, notice: Option<&str>) -> Answer {
     let found = list::get_meeting(conn, id)?.filter(|_| !mcp_team::hidden(root, id));
     let Some(found) = found else { return Err(Fail::NotFound(not_found_meeting(id))) };
     let row = &found["meeting"];
     let files = found["files"].as_array().cloned().unwrap_or_default();
     let (mut summaries, cut) = summaries(conn, id, &files)?;
     let mut b = meeting(conn, row);
+    if let Some(text) = notice {
+        b.insert("plugin_update".into(), json!(text));
+    }
     mcp_team::mark(root, row, &mut b);
     mcp_team::stamp(conn, root, &mut b);
     b.insert("index_updated".into(), local(conn, meta(conn, "last_read_at").and_then(|s| s.parse().ok())));

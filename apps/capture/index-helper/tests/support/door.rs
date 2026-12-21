@@ -90,6 +90,15 @@ pub fn team_on() -> bool {
     text.lines().any(|l| l.trim_end_matches('\r') == "TEAM_MEETINGS=on")
 }
 
+/// Whether this build gives the plugin update notice and writes its start record: the line `PLUGIN_UPDATE_NOTICE=on`
+/// in its edition's settings file, read here apart from the helper's own reader.
+pub fn plugin_notice_on() -> bool {
+    let name = if option_env!("ARVID_EDITION") == Some("staging") { "staging" } else { "production" };
+    let path = format!("{}/../settings/{name}.settings", env!("CARGO_MANIFEST_DIR"));
+    let text = fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path}: {e}"));
+    text.lines().any(|l| l.trim_end_matches('\r') == "PLUGIN_UPDATE_NOTICE=on")
+}
+
 /// The golden list as this build's door answers `tools/list` in team mode (`team` true: the line on and the index's
 /// team folder there) or outside it: without the note tools when `notes_on` is false, and without the `whose` input
 /// outside team mode.
@@ -133,7 +142,7 @@ pub const FIELDS: [(&str, &[&str]); 7] = [
         &[
             "index_updated", "events_folder", "unreadable_meetings", "total", "meetings", "next_cursor", "cut", "meeting_id",
             "title", "topic", "date",
-            "length_min", "kind", "people", "photos", "screenshots", "recorded_by", "team_fetched_at",
+            "length_min", "kind", "people", "photos", "screenshots", "recorded_by", "team_fetched_at", "plugin_update",
         ],
     ),
     (
@@ -142,7 +151,7 @@ pub const FIELDS: [(&str, &[&str]); 7] = [
             "index_updated", "events_folder", "unreadable_meetings", "meetings", "meeting_id", "title", "topic", "date", "length_min",
             "people", "hits",
             "source", "file", "lines", "at", "speaker", "text", "more_hits", "close_spellings", "hit",
-            "meetings_with_hits", "dropped_words", "cut", "recorded_by", "team_fetched_at",
+            "meetings_with_hits", "dropped_words", "cut", "recorded_by", "team_fetched_at", "plugin_update",
         ],
     ),
     (
@@ -152,6 +161,7 @@ pub const FIELDS: [(&str, &[&str]); 7] = [
             "references",
             "people", "name", "role", "folder", "files", "source", "lang", "pictures", "file", "description", "bytes",
             "photos", "screenshots", "summaries", "text", "summaries_cut", "cut", "recorded_by", "team_fetched_at",
+            "plugin_update",
         ],
     ),
     (
@@ -228,7 +238,8 @@ pub fn other_format(path: &str) -> String {
 
 fn door_env(c: &mut Command, env: &[(&str, Option<&OsStr>)]) {
     c.env("TZ", TZ);
-    for k in ["LANG", "LC_ALL", "LC_MESSAGES"] {
+    // The plugin's version too: a value in the shell that runs the tests must never change a door's answers.
+    for k in ["LANG", "LC_ALL", "LC_MESSAGES", "ARVID_PLUGIN_VERSION"] {
         c.env_remove(k);
     }
     for (k, v) in env {

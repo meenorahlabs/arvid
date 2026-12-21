@@ -326,7 +326,14 @@ fn filters_for(a: &Args, root: Option<&Path>) -> Option<Map<String, Value>> {
     Some(f)
 }
 
-fn list_answer(conn: &Connection, a: &Args, root: Option<&Path>) -> Answer {
+/// Puts the plugin update sentence into a body that is still to be cut to the byte cap.
+fn with_notice(b: &mut Map<String, Value>, notice: Option<&str>) {
+    if let Some(text) = notice {
+        b.insert("plugin_update".into(), json!(text));
+    }
+}
+
+fn list_answer(conn: &Connection, a: &Args, root: Option<&Path>, notice: Option<&str>) -> Answer {
     let r = match filters_for(a, root) {
         Some(filters) => {
             let q = json!({
@@ -352,6 +359,7 @@ fn list_answer(conn: &Connection, a: &Args, root: Option<&Path>) -> Answer {
         .collect();
     let build = |n: usize, cut: bool| {
         let mut b = head(conn, root);
+        with_notice(&mut b, notice);
         b.insert("total".into(), json!(total));
         b.insert("meetings".into(), json!(&items[..n]));
         if a.offset + (n as i64) < total {
@@ -383,7 +391,7 @@ fn hit(p: &Value) -> Value {
     json!({"source": p["source"], "file": p["file"], "lines": lines, "at": p["at"], "speaker": p["speaker"], "text": text})
 }
 
-fn search_answer(conn: &Connection, a: &Args, root: Option<&Path>) -> Answer {
+fn search_answer(conn: &Connection, a: &Args, root: Option<&Path>, notice: Option<&str>) -> Answer {
     let r = match filters_for(a, root) {
         Some(filters) => {
             let q = json!({"q": a.query, "filters": filters, "sort": if a.order == "newest" { "date" } else { "relevance" }, "limit": a.limit});
@@ -416,6 +424,7 @@ fn search_answer(conn: &Connection, a: &Args, root: Option<&Path>) -> Answer {
         .collect();
     let build = |n: usize, c: usize, cut: bool| {
         let mut b = head(conn, root);
+        with_notice(&mut b, notice);
         b.insert("meetings".into(), json!(&meetings[..n]));
         b.insert("close_spellings".into(), json!(&close[..c]));
         b.insert("meetings_with_hits".into(), r["meeting_count"].clone());
@@ -449,11 +458,14 @@ pub struct Ctx<'a> {
     pub resolve: &'a dyn Fn(&Path, &str) -> Option<PathBuf>,
     /// Adds bytes to the end of a file and gives the count written: the program's is `note_file::append`.
     pub append: &'a dyn Fn(&Path, &[u8]) -> std::io::Result<usize>,
+    /// The sentence for an assistant started by an older plugin, given to the first `list_meetings`, `search_meetings` or
+    /// `get_meeting` of a run; `None` otherwise.
+    pub plugin_update: Option<&'a str>,
 }
 
 impl<'a> Ctx<'a> {
     pub fn new(notes: bool, client: Option<&'a str>, now_ms: i64) -> Ctx<'a> {
-        Ctx { notes, team: team_meetings(), client, now_ms, resolve: &folder::resolve, append: &crate::note_file::append }
+        Ctx { notes, team: team_meetings(), client, now_ms, resolve: &folder::resolve, append: &crate::note_file::append, plugin_update: None }
     }
 }
 
@@ -469,13 +481,14 @@ pub fn call(name: &str, args: &Value, index: Option<&Path>, ctx: &Ctx) -> Outcom
             match check(list, args, team) {
                 Ok(a) => Box::new(move |c| {
                     let root = mcp_team::team_root(c, team);
-                    plain(if list { list_answer(c, &a, root.as_deref()) } else { search_answer(c, &a, root.as_deref()) })
+                    let notice = ctx.plugin_update;
+                    plain(if list { list_answer(c, &a, root.as_deref(), notice) } else { search_answer(c, &a, root.as_deref(), notice) })
                 }),
                 Err(sentence) => return failure("invalid_arguments", &sentence),
             }
         }
         "get_meeting" => match mcp_meeting::check_get(args) {
-            Ok(id) => Box::new(move |c| plain(mcp_meeting::get_meeting(c, &id, mcp_team::team_root(c, team).as_deref()))),
+            Ok(id) => Box::new(move |c| plain(mcp_meeting::get_meeting(c, &id, mcp_team::team_root(c, team).as_deref(), ctx.plugin_update))),
             Err(sentence) => return failure("invalid_arguments", &sentence),
         },
         "read_meeting" => match mcp_meeting::check_read(args) {

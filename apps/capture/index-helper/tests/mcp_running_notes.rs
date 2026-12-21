@@ -131,7 +131,7 @@ fn a_stale_running_file_reads_no_folder_and_no_file() {
         folder::resolve(events, id)
     };
     let append = |_: &Path, _: &[u8]| -> std::io::Result<usize> { panic!("get_running_meeting never writes") };
-    let ctx = Ctx { notes: true, team: false, client: None, now_ms: NOW, resolve: &resolve, append: &append };
+    let ctx = Ctx { notes: true, team: false, client: None, now_ms: NOW, resolve: &resolve, append: &append, plugin_update: None };
     let (b, text) = ask_with(&f, &ctx);
     assert_eq!(b["running"], false);
     assert_eq!(looked.get(), 0, "no meeting folder is looked for");

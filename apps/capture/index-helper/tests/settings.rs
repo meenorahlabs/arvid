@@ -16,7 +16,7 @@ use arvid_index::settings::{settings_for, switch, ASSISTANT_NOTES, PRODUCTION, S
 
 const FOLDER: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../settings");
 /// Every key the settings files may hold.
-const KNOWN: [&str; 5] = ["ASSISTANT_NOTES", "OPEN_IN_ASSISTANT", "TEAM_MEETINGS", "COPY_FROM_ARVID", "MENU_BAR_ICON"];
+const KNOWN: [&str; 6] = ["ASSISTANT_NOTES", "OPEN_IN_ASSISTANT", "TEAM_MEETINGS", "COPY_FROM_ARVID", "MENU_BAR_ICON", "PLUGIN_UPDATE_NOTICE"];
 
 fn file(name: &str) -> String {
     fs::read_to_string(Path::new(FOLDER).join(name)).unwrap_or_else(|e| panic!("{name}: {e}"))
@@ -27,14 +27,16 @@ fn the_settings_folder_holds_one_file_per_edition_with_its_lines() {
     let mut names: Vec<String> = fs::read_dir(FOLDER).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
     names.sort();
     assert_eq!(names, ["production.settings", "staging.settings"]);
-    assert_eq!(file("staging.settings"), "ASSISTANT_NOTES=on\nOPEN_IN_ASSISTANT=on\nTEAM_MEETINGS=on\nCOPY_FROM_ARVID=on\nMENU_BAR_ICON=on\n", "Arvid Staging has assistant notes, Open in…, team meetings, the copy from Arvid and the menu bar icon");
-    assert_eq!(file("production.settings"), "ASSISTANT_NOTES=on\nOPEN_IN_ASSISTANT=on\nTEAM_MEETINGS=on\nCOPY_FROM_ARVID=off\nMENU_BAR_ICON=off\n", "production Arvid has assistant notes, Open in… and team meetings, and no copy from Arvid and no menu bar icon yet");
+    assert_eq!(file("staging.settings"), "ASSISTANT_NOTES=on\nOPEN_IN_ASSISTANT=on\nTEAM_MEETINGS=on\nCOPY_FROM_ARVID=on\nMENU_BAR_ICON=on\nPLUGIN_UPDATE_NOTICE=on\n", "Arvid Staging has assistant notes, Open in…, team meetings, the copy from Arvid, the menu bar icon and the plugin update notice");
+    assert_eq!(file("production.settings"), "ASSISTANT_NOTES=on\nOPEN_IN_ASSISTANT=on\nTEAM_MEETINGS=on\nCOPY_FROM_ARVID=off\nMENU_BAR_ICON=on\nPLUGIN_UPDATE_NOTICE=on\n", "production Arvid has assistant notes, Open in…, team meetings, the menu bar icon and the plugin update notice, and no copy from Arvid");
     assert_eq!(switch(&file("staging.settings"), "TEAM_MEETINGS"), Ok(true));
     assert_eq!(switch(&file("production.settings"), "TEAM_MEETINGS"), Ok(true));
     assert_eq!(switch(&file("staging.settings"), "COPY_FROM_ARVID"), Ok(true));
     assert_eq!(switch(&file("production.settings"), "COPY_FROM_ARVID"), Ok(false));
     assert_eq!(switch(&file("staging.settings"), "MENU_BAR_ICON"), Ok(true));
-    assert_eq!(switch(&file("production.settings"), "MENU_BAR_ICON"), Ok(false));
+    assert_eq!(switch(&file("production.settings"), "MENU_BAR_ICON"), Ok(true));
+    assert_eq!(switch(&file("staging.settings"), "PLUGIN_UPDATE_NOTICE"), Ok(true));
+    assert_eq!(switch(&file("production.settings"), "PLUGIN_UPDATE_NOTICE"), Ok(true));
 }
 
 #[test]
@@ -157,6 +159,27 @@ fn menu_bar_icon_is_read_by_the_same_rule() {
     }
 }
 
+/// `PLUGIN_UPDATE_NOTICE` (the door tells an assistant started by an older plugin to have the person update it, and
+/// writes its start record for Arvid's Settings) is read by the door and by Arvid with the same rule; Arvid's
+/// `edition_settings_tests.rs` holds this file's pins.
+#[test]
+fn plugin_update_notice_is_read_by_the_same_rule() {
+    let k = arvid_index::settings::PLUGIN_UPDATE_NOTICE;
+    assert_eq!(k, "PLUGIN_UPDATE_NOTICE");
+    assert_eq!(switch("PLUGIN_UPDATE_NOTICE=on\n", k), Ok(true));
+    assert_eq!(switch("PLUGIN_UPDATE_NOTICE=off\n", k), Ok(false));
+    assert_eq!(switch("ASSISTANT_NOTES=on\n", k), Ok(false), "a missing line is off");
+    for bad in [
+        "PLUGIN_UPDATE_NOTICE=On\n",
+        "PLUGIN_UPDATE_NOTICE=yes\n",
+        "PLUGIN_UPDATE_NOTICE=\n",
+        "PLUGIN_UPDATE_NOTICE=on \n",
+        "PLUGIN_UPDATE_NOTICE=on\nPLUGIN_UPDATE_NOTICE=off\n",
+    ] {
+        assert!(switch(bad, k).is_err(), "{bad:?} must be an error, never a silent on or off");
+    }
+}
+
 #[test]
 fn both_files_read_without_error_and_hold_only_known_keys() {
     for (name, text) in [("staging.settings", STAGING), ("production.settings", PRODUCTION)] {
@@ -179,7 +202,13 @@ fn the_build_s_switch_is_its_edition_s_line() {
     let src = fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/mcp.rs")).unwrap();
     assert_eq!(src.matches("switch(SETTINGS, ASSISTANT_NOTES) == Ok(true)").count(), 1, "an error in the settings file reads as off");
     assert_eq!(src.matches("switch(SETTINGS, TEAM_MEETINGS) == Ok(true)").count(), 1, "the team line: an error reads as off");
-    assert_eq!(src.matches("switch(").count(), 2, "the door asks the settings reader in two places, one per line");
+    assert_eq!(src.matches("switch(SETTINGS, PLUGIN_UPDATE_NOTICE) == Ok(true)").count(), 1, "the plugin update line: an error reads as off");
+    assert_eq!(src.matches("switch(").count(), 3, "the door asks the settings reader in three places, one per line");
+    assert_eq!(
+        mcp::plugin_update_notice(),
+        switch(own, arvid_index::settings::PLUGIN_UPDATE_NOTICE).unwrap(),
+        "the door's plugin update switch is its own edition's line"
+    );
     assert_eq!(
         mcp::team_meetings(),
         switch(own, arvid_index::settings::TEAM_MEETINGS).unwrap(),

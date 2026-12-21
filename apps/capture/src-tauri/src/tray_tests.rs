@@ -350,8 +350,8 @@ fn only_main_may_set_the_menu_and_with_the_line_off_nothing_is_made() {
         assert_eq!(refusal(other, false), Some("wrong_window"), "{other:?}: the window is asked first");
     }
     assert!(crate::edition_settings::menu_bar_icon(Build::Staging), "Arvid Staging has the icon");
-    assert!(!crate::edition_settings::menu_bar_icon(Build::Open), "production Arvid has none yet");
-    assert!(!crate::edition_settings::menu_bar_icon(Build::Closed), "nor the team build");
+    assert!(crate::edition_settings::menu_bar_icon(Build::Open), "production Arvid has the icon");
+    assert!(crate::edition_settings::menu_bar_icon(Build::Closed), "and the team build, which reads production's file");
 }
 
 #[test]
